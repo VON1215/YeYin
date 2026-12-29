@@ -1,0 +1,40 @@
+{
+  "purpose": "原创公开测试书；仅作回归数据，答案不送入模型提示词。引文应由指定人物朗读，其余动作叙述为旁白。",
+  "roles": [
+    { "name": "旁白", "gender": "未知", "age": "" },
+    { "name": "林夏", "gender": "女", "age": "青年" },
+    { "name": "周伯", "gender": "男", "age": "老年" },
+    { "name": "阿远", "gender": "男", "age": "儿童" },
+    { "name": "许岚", "gender": "女", "age": "中年" }
+  ],
+  "checks": [
+    { "chapter": 0, "text": "周伯，早上好。", "role": "林夏" },
+    { "chapter": 0, "text": "我来还昨天借的那本书。", "role": "林夏" },
+    { "chapter": 0, "text": "你觉得故事的结尾怎么样？", "role": "周伯" },
+    { "chapter": 0, "text": "我原来以为他会离开。", "role": "林夏" },
+    { "chapter": 0, "text": "读到最后一页，我才明白", "role": "林夏" },
+    { "chapter": 0, "text": "周伯点点头，没有立刻说话。", "role": "旁白" },
+    { "chapter": 0, "text": "爷爷，我找到那张照片啦！", "role": "阿远" },
+    { "chapter": 0, "text": "信先不要拆。", "role": "周伯" },
+    { "chapter": 1, "text": "这只盒子，你们是从哪里找到的？", "role": "许岚" },
+    { "chapter": 1, "text": "是我找到的！", "role": "阿远" },
+    { "chapter": 1, "text": "您看过里面的照片？", "role": "林夏" },
+    { "chapter": 1, "text": "照片里靠左的女孩，是我的母亲。", "role": "许岚" },
+    { "chapter": 1, "text": "许岚把照片翻过来", "role": "旁白" },
+    { "chapter": 1, "text": "等雨停了，我们就在老地方见。", "role": "林夏" },
+    { "chapter": 1, "text": "只是记错了一天？", "role": "阿远" },
+    { "chapter": 1, "text": "就这么简单吗？", "role": "阿远" },
+    { "chapter": 1, "text": "可等我赶到的时候，船已经开走了。", "role": "周伯" },
+    { "chapter": 2, "text": "我来念。", "role": "周伯" },
+    { "chapter": 2, "text": "我们不急。", "role": "许岚" },
+    { "chapter": 2, "text": "您慢慢念，我们都在听。", "role": "许岚" },
+    { "chapter": 2, "text": "爷爷，我保证不插嘴。", "role": "阿远" },
+    { "chapter": 2, "text": "那我负责给大家倒水。", "role": "林夏" },
+    { "chapter": 2, "text": "他停了一会儿", "role": "旁白" },
+    { "chapter": 2, "text": "我母亲也一直留着一本书。", "role": "许岚" },
+    { "chapter": 2, "text": "所以，他们其实都没有忘记？", "role": "阿远" },
+    { "chapter": 2, "text": "我带相机。", "role": "林夏" },
+    { "chapter": 2, "text": "我带点心！", "role": "阿远" },
+    { "chapter": 2, "text": "好，就这么说定了。", "role": "周伯" }
+  ]
+}

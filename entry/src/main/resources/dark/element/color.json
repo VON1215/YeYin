@@ -1,0 +1,20 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#121212"
+    },
+    {
+      "name": "app_dialog_cancel",
+      "value": "#bebebe"
+    },
+    {
+      "name": "app_dialog_danger",
+      "value": "#f1b3a7"
+    },
+    {
+      "name": "app_dialog_positive",
+      "value": "#a9c8f3"
+    }
+  ]
+}

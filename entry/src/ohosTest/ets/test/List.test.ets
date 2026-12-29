@@ -1,0 +1,45 @@
+import abilityTest from './Ability.test';
+import quickJsAudioTest from './QuickJsAudio.test';
+import serviceIntegrationTest from './ServiceIntegration.test';
+import stateRegressionTest from './StateRegression.test';
+import narrationRegressionTest from './NarrationRegression.test';
+import txtIndexRegressionTest from './TxtIndexRegression.test';
+import folderUiFixture from './FolderUiFixture.test';
+import dialogueAnalysisTest from './DialogueAnalysis.test';
+import globalReplacementsTest from './GlobalReplacements.test';
+import narrationConfigRegressionTest from './NarrationConfigRegression.test';
+import readerTextLayoutRegressionTest from './ReaderTextLayoutRegression.test';
+import chineseConversionRegressionTest from './ChineseConversionRegression.test';
+import readerFontRegressionTest from './ReaderFontRegression.test';
+import audioResumeFixture from './AudioResumeFixture.test';
+import readerBottomAlignFixture from './ReaderBottomAlignFixture.test';
+import shelfBatchFixture from './ShelfBatchFixture.test';
+import round3LocalTtsTest from './Round3LocalTts.test';
+import round3ImportTest from './Round3Import.test';
+import round3UiFixtureTest from './Round3UiFixture.test';
+import round3ShelfLayoutFixture from './Round3ShelfLayoutFixture.test';
+import round3PlayerFixture from './Round3PlayerFixture.test';
+
+export default function testsuite() {
+  abilityTest();
+  quickJsAudioTest();
+  serviceIntegrationTest();
+  stateRegressionTest();
+  narrationRegressionTest();
+  txtIndexRegressionTest();
+  folderUiFixture();
+  dialogueAnalysisTest();
+  globalReplacementsTest();
+  narrationConfigRegressionTest();
+  readerTextLayoutRegressionTest();
+  chineseConversionRegressionTest();
+  readerFontRegressionTest();
+  audioResumeFixture();
+  readerBottomAlignFixture();
+  shelfBatchFixture();
+  round3LocalTtsTest();
+  round3ImportTest();
+  round3UiFixtureTest();
+  round3ShelfLayoutFixture();
+  round3PlayerFixture();
+}

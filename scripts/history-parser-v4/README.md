@@ -1,0 +1,1 @@
+Exact immutable source snapshots of only the parser files required by the standalone Duokan migration adapters. Origin commit IDs and SHA-256 are in manifest.json. They are not built into the application, contain no user data, and preserve historical layout-consensus and Git-blob-hash checks without requiring the original repository history.

@@ -1,0 +1,12 @@
+{
+  "app": {
+    "bundleName": "com.yueting.reader",
+    "vendor": "王远强",
+    "versionCode": 205,
+    "versionName": "0.2.5",
+    "buildVersion": "1",
+    "cloudStructuredDataSyncEnabled": true,
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

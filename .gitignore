@@ -1,0 +1,27 @@
+/node_modules
+/oh_modules
+**/oh_modules/
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+
+# Device-bound signing material is local and must not enter source control.
+/build-profile.json5
+/signing/
+/dist/
+
+/test-results/
+*.p12
+*.p7b
+*.key
+*.hap
+*.app
+.env
+*.dpapi.xml

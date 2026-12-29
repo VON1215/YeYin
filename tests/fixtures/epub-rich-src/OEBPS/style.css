@@ -1,0 +1,26 @@
+@font-face { font-family: "MissingReaderFont"; src: url("Fonts/missing.ttf"); }
+@page { margin: 0; }
+body { margin: 0; padding: 0; color: #2b2b2b; font-family: "NoSuchFont"; font-size: 100%; }
+p { font-size: 100%; line-height: 150%; text-indent: 2em; }
+p.a { text-indent: 0em; }
+h2.title-l2 { color: #b50a02; margin: 10% 0 10% 0; text-align: center; font-size: 110%; }
+span.num { color: white; background-color: rgba(181, 10, 2, 0.7); font-size: 100%; padding: 2px; }
+span.subtitle { color: #b50a02; font-size: 80%; }
+div.logo { margin: 0; text-align: center; text-indent: 0em; }
+.image { width: 100%; }
+.fenge { display: block; width: 50%; margin: 0 auto; }
+body.p-intro { background-color: #f2efe4; padding: 18% 8% 0; }
+div.card { border: 1.5px solid #474747; border-radius: 12px; padding: 0.5em; background-color: rgba(236, 236, 236, 0.85); }
+h2.intro-title { color: #5b4636; text-align: center; font-size: 130%; }
+span.intro-accent { color: #0080c0; }
+p.intro-note { color: #006a88; font-size: 75%; text-indent: 0em; }
+strong { color: #ab372f; }
+hr.deco { border: dashed #144a74; margin: 15px 0; }
+.small { font-size: 75%; color: #555555; }
+.lede { font-size: 120%; color: #1d4e89; }
+.center { text-align: center; }
+.right { text-align: right; }
+.note-box { color: #245c5a; background-color: #e2f1ea; padding: 6px; }
+.badge { color: #ffffff; background-color: #b50a02; font-size: 90%; }
+blockquote { color: #6b4a2b; }
+h3.chapter-three { color: #5b4636; text-align: center; font-size: 120%; }

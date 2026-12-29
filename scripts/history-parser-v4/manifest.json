@@ -1,0 +1,162 @@
+[
+  {
+    "rev": "e8a9bd29cb9b1b36a47f498346d53ff67f114004",
+    "file": "entry/src/main/ets/model/Books.ets",
+    "sha256": "749f18b9931daf06c113f241d590ce3d0e66faaec3f7c6ec52f1e91d6715a084"
+  },
+  {
+    "rev": "e8a9bd29cb9b1b36a47f498346d53ff67f114004",
+    "file": "entry/src/main/ets/service/BookParsing.ets",
+    "sha256": "2d106040d6c4ef54fa6b9c005b4aa3c251dde074fcd47deb2e1192433d87151a"
+  },
+  {
+    "rev": "e8a9bd29cb9b1b36a47f498346d53ff67f114004",
+    "file": "entry/src/main/ets/service/TxtStructure.ts",
+    "sha256": "e58dd93d299778efd721cc69840833756abd8a77edb0f748b592d467c17398ac"
+  },
+  {
+    "rev": "e8a9bd29cb9b1b36a47f498346d53ff67f114004",
+    "file": "entry/src/main/ets/service/TxtMetadata.ts",
+    "sha256": "757b1e27f832eb0b6fea99ce319a54aab8cde406043747a2953ca86a3496f0f9"
+  },
+  {
+    "rev": "e8a9bd29cb9b1b36a47f498346d53ff67f114004",
+    "file": "entry/src/main/ets/service/EpubText.ts",
+    "sha256": "b05340f63ec454be1cccc1c2019e4ff1540b98b0149015c3a2279f160a8ffbb4"
+  },
+  {
+    "rev": "e8a9bd29cb9b1b36a47f498346d53ff67f114004",
+    "file": "entry/src/main/ets/model/EpubToc.ts",
+    "sha256": "e4147b77744df3cef5494ff466dec558773136d5d5580392c87bc99be7f2e335"
+  },
+  {
+    "rev": "dc0432ee739b087b8148432934f1909e6452bd5e",
+    "file": "entry/src/main/ets/model/Books.ets",
+    "sha256": "41c0eea73bd91846421aca9bee6121a558653c0c7f0b7173054204e0351c6f95"
+  },
+  {
+    "rev": "dc0432ee739b087b8148432934f1909e6452bd5e",
+    "file": "entry/src/main/ets/service/BookParsing.ets",
+    "sha256": "8aeb5cece2382f048552865422b11257ae921638835e9ca26ef68ac5066732d3"
+  },
+  {
+    "rev": "dc0432ee739b087b8148432934f1909e6452bd5e",
+    "file": "entry/src/main/ets/service/TxtStructure.ts",
+    "sha256": "8a019c8c2115e455acbd7cb9639bf9005cef7d60464b4dd51640738d476c0561"
+  },
+  {
+    "rev": "dc0432ee739b087b8148432934f1909e6452bd5e",
+    "file": "entry/src/main/ets/service/TxtMetadata.ts",
+    "sha256": "d55a67cf2202f4201c0aa7ecf7efe8f5f9a722a8651bf1819a026069eebb046e"
+  },
+  {
+    "rev": "dc0432ee739b087b8148432934f1909e6452bd5e",
+    "file": "entry/src/main/ets/service/EpubText.ts",
+    "sha256": "b05340f63ec454be1cccc1c2019e4ff1540b98b0149015c3a2279f160a8ffbb4"
+  },
+  {
+    "rev": "dc0432ee739b087b8148432934f1909e6452bd5e",
+    "file": "entry/src/main/ets/model/EpubToc.ts",
+    "sha256": "e4147b77744df3cef5494ff466dec558773136d5d5580392c87bc99be7f2e335"
+  },
+  {
+    "rev": "6554bdcaa58ac03417733ef41d3558c656b23c71",
+    "file": "entry/src/main/ets/model/Books.ets",
+    "sha256": "41c0eea73bd91846421aca9bee6121a558653c0c7f0b7173054204e0351c6f95"
+  },
+  {
+    "rev": "6554bdcaa58ac03417733ef41d3558c656b23c71",
+    "file": "entry/src/main/ets/service/BookParsing.ets",
+    "sha256": "61aebd0b9cc4d433c997d172ce0211197750ef1b9f0f6c7632b240d4046e56f1"
+  },
+  {
+    "rev": "6554bdcaa58ac03417733ef41d3558c656b23c71",
+    "file": "entry/src/main/ets/service/TxtStructure.ts",
+    "sha256": "8a019c8c2115e455acbd7cb9639bf9005cef7d60464b4dd51640738d476c0561"
+  },
+  {
+    "rev": "6554bdcaa58ac03417733ef41d3558c656b23c71",
+    "file": "entry/src/main/ets/service/TxtMetadata.ts",
+    "sha256": "25c82b8a823a2645346cd2f553d766c5bcd93d8a23e4a33ddbfa960cfd4692e1"
+  },
+  {
+    "rev": "6554bdcaa58ac03417733ef41d3558c656b23c71",
+    "file": "entry/src/main/ets/service/EpubText.ts",
+    "sha256": "b05340f63ec454be1cccc1c2019e4ff1540b98b0149015c3a2279f160a8ffbb4"
+  },
+  {
+    "rev": "6554bdcaa58ac03417733ef41d3558c656b23c71",
+    "file": "entry/src/main/ets/model/EpubToc.ts",
+    "sha256": "e4147b77744df3cef5494ff466dec558773136d5d5580392c87bc99be7f2e335"
+  },
+  {
+    "rev": "9034e2b9439fe7a6410dee12ea6e7b9eef5c14bf",
+    "file": "entry/src/main/ets/model/Books.ets",
+    "sha256": "28fd4cfe654ff717900326fd2d50c1b13466ce6fef7d2523545aef57a92a53d7"
+  },
+  {
+    "rev": "9034e2b9439fe7a6410dee12ea6e7b9eef5c14bf",
+    "file": "entry/src/main/ets/service/BookParsing.ets",
+    "sha256": "a6a591cc9f490f0f43d916b29ca5e1bc67fb43a79cb3e9ad009eb0076be24924"
+  },
+  {
+    "rev": "9034e2b9439fe7a6410dee12ea6e7b9eef5c14bf",
+    "file": "entry/src/main/ets/service/TxtStructure.ts",
+    "sha256": "8a019c8c2115e455acbd7cb9639bf9005cef7d60464b4dd51640738d476c0561"
+  },
+  {
+    "rev": "9034e2b9439fe7a6410dee12ea6e7b9eef5c14bf",
+    "file": "entry/src/main/ets/service/TxtMetadata.ts",
+    "sha256": "4b88b55c35364514dde1164911c41e02991af29198e13a4d6a98f9910a50f599"
+  },
+  {
+    "rev": "a836407f56a52d408d0b8384e9ea40acb39995f7",
+    "file": "entry/src/main/ets/model/Books.ets",
+    "sha256": "161491531ff2bb593bf69b2eb91b3967aae9d52051be1e4fe481db4d2a430839"
+  },
+  {
+    "rev": "a836407f56a52d408d0b8384e9ea40acb39995f7",
+    "file": "entry/src/main/ets/service/BookParsing.ets",
+    "sha256": "356a7e5ba5cba321783bf50d0db1a4bc35f1b5e421b0dcc00234988a285a1252"
+  },
+  {
+    "rev": "a836407f56a52d408d0b8384e9ea40acb39995f7",
+    "file": "entry/src/main/ets/service/TxtStructure.ts",
+    "sha256": "8a019c8c2115e455acbd7cb9639bf9005cef7d60464b4dd51640738d476c0561"
+  },
+  {
+    "rev": "a836407f56a52d408d0b8384e9ea40acb39995f7",
+    "file": "entry/src/main/ets/service/TxtMetadata.ts",
+    "sha256": "4b88b55c35364514dde1164911c41e02991af29198e13a4d6a98f9910a50f599"
+  },
+  {
+    "rev": "a836407f56a52d408d0b8384e9ea40acb39995f7",
+    "file": "entry/src/main/ets/model/BookFilenameTitle.ts",
+    "sha256": "2507243b69aeecb0386788cc4d35efd6666af29b3ee26286f6dadea77c8f9a33"
+  },
+  {
+    "rev": "d45a2abe854031097e7edc91d4b1d4707e6f7828",
+    "file": "entry/src/main/ets/model/Books.ets",
+    "sha256": "161491531ff2bb593bf69b2eb91b3967aae9d52051be1e4fe481db4d2a430839"
+  },
+  {
+    "rev": "d45a2abe854031097e7edc91d4b1d4707e6f7828",
+    "file": "entry/src/main/ets/service/BookParsing.ets",
+    "sha256": "356a7e5ba5cba321783bf50d0db1a4bc35f1b5e421b0dcc00234988a285a1252"
+  },
+  {
+    "rev": "d45a2abe854031097e7edc91d4b1d4707e6f7828",
+    "file": "entry/src/main/ets/service/TxtStructure.ts",
+    "sha256": "8a019c8c2115e455acbd7cb9639bf9005cef7d60464b4dd51640738d476c0561"
+  },
+  {
+    "rev": "d45a2abe854031097e7edc91d4b1d4707e6f7828",
+    "file": "entry/src/main/ets/service/TxtMetadata.ts",
+    "sha256": "4b88b55c35364514dde1164911c41e02991af29198e13a4d6a98f9910a50f599"
+  },
+  {
+    "rev": "d45a2abe854031097e7edc91d4b1d4707e6f7828",
+    "file": "entry/src/main/ets/model/BookFilenameTitle.ts",
+    "sha256": "2507243b69aeecb0386788cc4d35efd6666af29b3ee26286f6dadea77c8f9a33"
+  }
+]

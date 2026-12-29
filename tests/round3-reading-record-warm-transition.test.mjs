@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import{stripTypeScriptTypes}from'node:module';
+const read=p=>fs.readFileSync('entry/src/main/ets/'+p,'utf8');
+test('records warm handoff is one-shot, inactive menu cancels without mutating storage',async()=>{
+const s=read('service/ReadingRecordsWarm.ets').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');let resolve;let reads=0;const src=[{book:{id:'a',shelfChapterCount:1}}];const ctx={shelfRevisionSame:()=>true,Library:{shelfStamp:async()=>({accountGeneration:9}),readingRecordDisplayGeneration:()=>9,readingRecords:async active=>{reads++;await new Promise(r=>resolve=r);return active()?src:[]},totalReadingMs:async()=>120}};vm.runInNewContext(stripTypeScriptTypes(s+';globalThis.W=ReadingRecordsWarm'),ctx);const w=ctx.W;w.prepare();await new Promise(r=>setImmediate(r));w.cancelUnclaimed();resolve();await Promise.resolve();await Promise.resolve();assert.equal(w.take(),undefined);w.prepare();await new Promise(r=>setImmediate(r));w.claim();resolve();await new Promise(r=>setImmediate(r));assert.equal(w.take().records[0].book.id,'a');assert.equal(w.take(),undefined);assert.equal(reads,2);
+});
+test('warm first frame retains actual cards and strict refresh only replaces changed projection',()=>{
+const s=read('pages/ReadingRecords.ets');assert.match(s,/ReadingRecordsWarm\.take\(\)/);assert.match(s,/if \(!readingRecordSnapshotsEqual\(this\.records, records\)\)/);assert.match(s,/if \(this\.loading \|\| !this\.pageShown\)/);assert.match(s,/\.id\('readingRecordsSummary'\)/);assert.match(s,/allowUpgrade:false/);assert.match(read('pages/Index.ets'),/onWillAppear: \(\): void => ReadingRecordsWarm\.prepare\(\)/);
+});

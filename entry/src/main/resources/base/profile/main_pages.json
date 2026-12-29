@@ -1,0 +1,17 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/Reader",
+    "pages/Settings",
+    "pages/Listening",
+    "pages/VoiceManager",
+    "pages/AnalysisSettings",
+    "pages/CastLibrary",
+    "pages/ReplacementRules",
+    "pages/ReadingRecords",
+    "pages/Player",
+    "pages/DataStorage",
+    "pages/WebDavSettings",
+    "pages/About"
+  ]
+}

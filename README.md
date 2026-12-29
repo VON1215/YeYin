@@ -1,0 +1,42 @@
+# 阅听 · Yueting
+
+HarmonyOS 原生本地阅读与听书应用。本仓库为 0.2.5（版本号 205）的源码快照，采用 ArkTS / ArkUI，适配 HarmonyOS API 20 及以上，构建 SDK 26.0.1。正式手机包仅 ARM64，调试构建支持 ARM64 / x86_64 模拟器。
+
+## 功能
+
+- 本地 TXT、EPUB、PDF、MOBI、AZW3、ZIP / CBZ 导入、阅读、分组管理与章节目录。受 DRM 保护或不兼容的文件不保证可读取。
+- 阅读字体、背景、排版、搜索、书签、笔记、离线词典、替换规则、阅读记录与进度恢复。
+- 漫画与 PDF 连续阅读、缩放；支持的图片可长按保存至相册或文件。
+- 本地系统语音及可配置音色、多角色朗读；联网音色、分析服务需要用户配置及授权。实际服务可用性取决于设备、提供方和网络。
+- 本地阅读数据导入导出、WebDAV 阅读数据同步；华为账号云同步阅读位置与时长需满足设备及服务条件。原书文件不参与阅读数据备份。
+
+## 开发与构建
+
+1. 安装 DevEco Studio 或官方 DevEco CLI，配置 HarmonyOS 26.0.1 SDK（最低兼容 API 20）、Node.js、OHPM、Hvigor 和所需原生工具链。
+2. 克隆仓库后，在仓库根目录执行：
+
+```powershell
+Copy-Item build-profile.example.json5 build-profile.json5
+ohpm install
+hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
+```
+
+也可在 DevEco Studio 中打开仓库，使用同步依赖与构建功能。调试 HAP 输出位于 `entry/build/default/outputs/default/`。仓库不提供任何签名私钥、证书、发布 Profile 或设备授权；上述模板用于未签名构建。安装到设备需要使用开发者自己的合法签名配置。不要提交本地 `build-profile.json5`。
+
+正式 ARM64 未签名 release 构建可使用同样的命令，将 `buildMode=debug` 改成 `buildMode=release`。如需完整应用归档，可按 DevEco 官方流程执行 `hvigorw --mode project -p product=default -p buildMode=release assembleApp --no-daemon`，发布及签名由自己的开发者帐号处理。
+
+## 测试
+
+使用 Node.js 24+（维护时使用 Node.js 26）的内置测试运行器：
+
+```powershell
+node --test tests/round3-*.test.mjs
+```
+
+其余旧代次的测试保留为历史回归参考，部分断言针对旧界面或旧解析器版本。独立的设备测试脚本只面向已安装调试包的隔离测试模拟器；旧脚本需要显式设置环境变量 `YUETING_DISPOSABLE_EMULATOR=1`，并通过参数或 `YUETING_TEST_DEVICE` 指定本地模拟器目标。不得对真实手机或有个人数据的模拟器运行这些测试。测试报告存入本地忽略目录。
+
+## 数据与第三方组件
+
+本仓库不包含开发者个人书籍、阅读记录、笔记、登录凭据、云备份、真实设备识别信息或发布签名。部分测试使用合成测试数据。隐私声明入口、应用注册标识等为应用正常运行所需的公开配置。
+
+第三方组件、数据字典、字体及相关声明见 [THIRD_PARTY.md](THIRD_PARTY.md)、[licenses/](licenses/) 及各模块附带的许可文件；它们分别遵循各自的许可条件。本应用源码公开可查阅，当前尚未声明项目整体开源许可证；公开仓库本身不代表对应用原创代码授予第三方开源许可。

@@ -1,0 +1,30 @@
+import * as mobiFormats from '../entry/src/main/ets/model/BookFormats.ts';
+import {MOBI_PARSER_VERSION,MOBI_TOC_VERSION} from '../entry/src/main/ets/model/MobiBookModel.ts';
+const formatHelpers={...mobiFormats,MOBI_PARSER_VERSION,MOBI_TOC_VERSION};
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import {stripTypeScriptTypes} from 'node:module';
+const moduleSource=fs.readFileSync(new URL('../entry/src/main/ets/model/EpubVisualResume.ts',import.meta.url),'utf8').replace(/^import .*;\r?$/gm,'').replace(/^export /gm,'');
+const ctx=vm.createContext({...formatHelpers,});vm.runInContext(stripTypeScriptTypes(moduleSource)+';globalThis.api={captureEpubVisualResume,parseEpubVisualResume,findEpubVisualResumePage,epubVisualResumeKey};',ctx);
+const a=ctx.api;const book={id:'synthetic',fingerprint:'source',parserVersion:5,chapter:12,paragraph:0,character:0,lastRead:12345};const image=ordinal=>({rich:true,richKind:'image',richExtraIndex:ordinal,paragraph:0,start:0,sourceStart:0});const pages=[0,1,2].map(i=>({blocks:[image(i)]}));
+test('local hint restores exact later standalone image sharing same source anchor',()=>{const h=a.captureEpubVisualResume(book,pages[2].blocks);assert.equal(h.ordinal,2);assert.equal(a.findEpubVisualResumePage(a.parseEpubVisualResume(JSON.stringify(h),book),book,pages,0,0),2);assert.equal(a.findEpubVisualResumePage(h,book,[pages[0],{blocks:[{richKind:'text'},image(2)]}],0,0),1);});
+test('reject changed identity, timestamp, source progress, corrupt values, ordinary text, absent ordinal',()=>{const h=a.captureEpubVisualResume(book,pages[2].blocks);for(const changed of [{id:'other'},{fingerprint:'other'},{parserVersion:6},{chapter:13},{paragraph:1},{character:1},{lastRead:12346}])assert.equal(a.parseEpubVisualResume(JSON.stringify(h),{...book,...changed}),undefined);assert.equal(a.parseEpubVisualResume('bad',book),undefined);assert.equal(a.parseEpubVisualResume(JSON.stringify({...h,ordinal:-1}),book),undefined);assert.equal(a.captureEpubVisualResume(book,[{rich:true,richKind:'text'}]),undefined);assert.equal(a.findEpubVisualResumePage(h,book,pages.slice(0,2),0,0),-1);assert.equal(a.findEpubVisualResumePage(h,book,pages,0,1),-1);});
+const reader=fs.readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+test('actual display selects matching visual ordinal and consumes once; explicit page, speech preferText and text fallback win',()=>{
+ const start=reader.indexOf('  private displayChapter('),end=reader.indexOf('  private persistChapterGeometry(',start);assert.ok(start>=0&&end>start);
+ const calls=[];const local=vm.createContext({...formatHelpers,findEpubVisualResumePage:a.findEpubVisualResumePage,pageAt:()=>0});
+ vm.runInContext(stripTypeScriptTypes('class R{'+reader.slice(start,end)+'};globalThis.R=R;'),local);
+ const r=new local.R(),hint=a.captureEpubVisualResume(book,pages[2].blocks);
+ Object.assign(r,{book:{...book,format:'epub'},visualResumeHint:hint,selectPage:n=>calls.push(n),persistChapterGeometry(){},rememberRichOpen(){}});
+ r.displayChapter(book.chapter,{pages},0,0,false);assert.equal(calls.at(-1),2);assert.equal(r.visualResumeHint,undefined);
+ r.displayChapter(book.chapter,{pages},0,0,false);assert.equal(calls.at(-1),0);
+ r.visualResumeHint=hint;r.displayChapter(book.chapter,{pages},0,0,false,1);assert.equal(calls.at(-1),1);assert.equal(r.visualResumeHint,undefined);
+ r.visualResumeHint=hint;r.displayChapter(book.chapter,{pages},0,0,false,-1,true);assert.equal(calls.at(-1),0);
+});
+test('actual save writes hint only after successful progress, captures identity before later mutation, and keeps TXT preference-free',async()=>{
+ const start=reader.indexOf('  private progressWriteKey('),end=reader.indexOf('  private toast(',start);const calls=[];let resolve;const local=vm.createContext({...formatHelpers,captureEpubVisualResume:a.captureEpubVisualResume,epubVisualResumeKey:a.epubVisualResumeKey,Library:{progress:()=>new Promise(r=>{resolve=r}),saveSettingsPreference:async(k,v)=>calls.push({k,v})}});
+ vm.runInContext(stripTypeScriptTypes('class R{'+reader.slice(start,end)+'};globalThis.R=R;'),local);
+ const r=new local.R();Object.assign(r,{prepared:true,loading:false,error:'',book:{...book,format:'epub'},blocks:pages[2].blocks,progressBasisPoints:()=>0,flushReadingTime(){}});
+ r.save();assert.equal(calls.length,0);r.book.lastRead++;resolve();await Promise.resolve();await Promise.resolve();assert.equal(calls.length,1);assert.equal(JSON.parse(calls[0].v).lastRead,book.lastRead);assert.equal(JSON.parse(calls[0].v).ordinal,2);
+ r.book.format='txt';r.save();resolve();await Promise.resolve();assert.equal(calls.length,1);
+ assert.match(reader,/richTextBookFormat\(this.book.format\) && !this.readerSpeechAnchor/);
+ assert.match(reader,/if \(!reflow\) \{ this.reflowParagraph = -1; this.visualResumeHint = undefined; \}/);
+});

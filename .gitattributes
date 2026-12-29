@@ -1,0 +1,6 @@
+
+# Dictionary offsets are defined over exact UTF-8 bytes, never auto-convert newlines.
+entry/src/main/resources/rawfile/dictionary/*.bin -text
+
+# Historical parser source snapshots are exact original bytes for proof.
+scripts/history-parser-v4/** -text
