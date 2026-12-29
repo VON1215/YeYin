@@ -11,6 +11,13 @@ HarmonyOS 原生本地阅读与听书应用。本仓库为 0.2.5（版本号 205
 - 支持小米多看阅读（Duokan）备份数据迁移：可导入已有书籍的阅读进度、书签、笔记等阅读数据；按原书匹配恢复，原书文件需另行导入阅听。
 - 本地阅读数据导入导出、WebDAV 阅读数据同步；华为账号云同步阅读位置与时长需满足设备及服务条件。原书文件不参与阅读数据备份。
 
+## 应用截图
+
+<table>
+<tr><td align="center">书架</td><td align="center">专注阅读</td><td align="center">阅读工具</td><td align="center">字体与排版</td><td align="center">听书与人物</td></tr>
+<tr><td><img src="docs/screenshots/01.png" width="180" alt="书架"></td><td><img src="docs/screenshots/02.png" width="180" alt="专注阅读"></td><td><img src="docs/screenshots/03.png" width="180" alt="阅读工具"></td><td><img src="docs/screenshots/04.png" width="180" alt="字体与排版"></td><td><img src="docs/screenshots/05.png" width="180" alt="听书与人物"></td></tr>
+</table>
+
 ## 开发与构建
 
 1. 安装 DevEco Studio 或官方 DevEco CLI，配置 HarmonyOS 26.0.1 SDK（最低兼容 API 20）、Node.js、OHPM、Hvigor 和所需原生工具链。
