@@ -2,7 +2,7 @@
 
 HarmonyOS 原生本地阅读与听书应用。本仓库为 0.2.5（版本号 205）的源码快照，采用 ArkTS / ArkUI，适配 HarmonyOS API 20 及以上，构建 SDK 26.0.1。
 
-当前 main 源码对应已验证的正式维护版（内部源码提交 2269e2e）。旧 v0.2.5 Release 对应更名之前的历史版本，保留供溯源；新旧应用包名均为 com.yueting.reader。正式手机包仅 ARM64，调试构建支持 ARM64 / x86_64 模拟器。
+当前 main 源码对应已验证的正式维护版（内部源码提交 2269e2e）。[页音 0.2.5 · 正式维护修订 1（下载 ARM64 HAP）](https://github.com/VON1215/Yueting/releases/tag/v0.2.5-yeyin.1) 对应源码标签 `v0.2.5-yeyin.1`。旧 [v0.2.5 Release](https://github.com/VON1215/Yueting/releases/tag/v0.2.5) 对应更名之前的历史版本，保留供溯源；新旧应用包名均为 com.yueting.reader。正式手机包仅 ARM64，调试构建支持 ARM64 / x86_64 模拟器。
 
 ## 功能
 
