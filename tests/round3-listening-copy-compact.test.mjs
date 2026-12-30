@@ -13,7 +13,7 @@ test('role footer has no standing annotation; compatibility note and first conse
  }
  assert.match(panel,/Text\('改名会更新本书角色与朗读段落。'\)/);
  const settings=read('pages/Settings.ets'),about=read('pages/About.ets'),gate=read('service/RemoteSpeechConsent.ets');
- assert.match(settings,/remoteSpeechNetworking/);assert.match(settings,/RemoteSpeechScopeCatalog.setChecked/);assert.match(about,/允许联网功能/);assert.match(gate,/requireOrigins/);
+ assert.doesNotMatch(settings,/remoteSpeechNetworking/);assert.match(settings,/RemoteSpeechScopeCatalog.setChecked/);assert.match(about,/联网能力默认可用/);assert.match(gate,/requireOrigins/);
  assert.match(gate,/return await RemoteSpeechConsent.checkOrigins/);
  for(const src of [panel,legacy]){assert.match(src,/Speech\.analyzeWithConsent\(/);}
 });

@@ -1,3 +1,4 @@
+import {voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
 import {pluginRouteFixture} from './plugin-network-route-fixture.mjs';
 import {attachListeningIdleRegistration} from './speech-listening-registration-fixture.mjs';
 import test from 'node:test';
@@ -8,8 +9,11 @@ import {stripTypeScriptTypes} from 'node:module';
 import {DownloadFailureCache} from '../entry/src/main/ets/service/BuiltinVoices.ts';
 import * as analysis from '../entry/src/main/ets/model/Analysis.ts';
 import {pluginHttpsHost} from '../entry/src/main/ets/service/PluginLoginContract.ts';
+import {isImportedVoice} from '../entry/src/main/ets/model/Voice.ts';
 const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
 const speech=read('service/Speech.ets');
+const nativeAudio=read('service/NativeVoiceConfig.ts');
+const validateNativeMp3=vm.runInNewContext(stripTypeScriptTypes(nativeAudio.slice(nativeAudio.indexOf('export function validateNativeMp3'),nativeAudio.indexOf('class NativeVoiceWaiter')).replace('export function','function'))+'\nvalidateNativeMp3');
 const panel=read('components/ListeningPanel.ets'), legacy=read('pages/Listening.ets');
 function harness(sdkApiVersion=23){
  const map=new Map();
@@ -44,6 +48,7 @@ test('automatic chapter analysis uses opt-in, no castEnabled auto-write, network
  assert.match(legacy,/Speech\.requestVoiceConsent\(/);
 });
 function actual(name,context){
+ if(name==='Speech')Object.assign(context,{validateNativeMp3,isImportedVoice});
  context.GeneratedServiceGate ??= {async require(){return 1},current(){return true},assert(){},subscribe(){},watch(){return ()=>{}}};
  const checkListeningRegistration=name==='Speech'?attachListeningIdleRegistration(context):undefined;
  const source=read('service/'+name+'.ets').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'')+'\nglobalThis.service='+name+';';
@@ -53,13 +58,13 @@ function fakeNet(){
  const requests=[];
  const http={
   RequestMethod:{POST:'POST',GET:'GET'},HttpDataType:{ARRAY_BUFFER:'bytes',STRING:'string'},
-  createHttp(){return{async request(url,opts){requests.push({url,opts});return{responseCode:200,result:opts.expectDataType==='bytes'?new ArrayBuffer(2):JSON.stringify({choices:[{message:{content:'fixture'}}]}),header:{}};},destroy(){}};}
+  createHttp(){return{async request(url,opts){requests.push({url,opts});return{responseCode:200,result:opts.expectDataType==='bytes'?Uint8Array.from([255,251,144,100,0,0,0,0,0,0,0,0]).buffer:JSON.stringify({choices:[{message:{content:'fixture'}}]}),header:{}};},destroy(){}};}
  };
  return {http,requests};
 }
 test('actual Speech HTTP TTS is blocked before grant, independent of analysis permission, and after withdrawal',async()=>{
  const h=harness(),g=h.gate,net=fakeNet();
- const service=actual('Speech',{VoiceLibrary:{importedFailureLease:()=>1},permanentVoiceResponseFailure:()=>false,DownloadFailureCache,RemoteSpeechConsent:g,...net,
+ const service=actual('Speech',{VoiceLibrary:{importedFailureLease:()=>1},voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure:()=>false,DownloadFailureCache,RemoteSpeechConsent:g,...net,
   ArrayBuffer,Uint8Array,SecureStore:{async get(){return 'synthetic-key';}},AudioResult:class{},console:{info(){},warn(){}}});
  const voice={provider:'openai',endpoint:'https://fixture.test/v1',model:'fixture',id:'fixture',voiceId:'one'};
  await assert.rejects(service.synthesize('ORIGINAL TEST',voice,0));assert.equal(net.requests.length,0);
@@ -143,7 +148,7 @@ test('API20-22 deny remote grant and true transmission even with a previously pe
   const h=harness(version),g=h.gate,net=fakeNet();
   for(const [k,v] of allowed.map)h.map.set(k,v);
   let prompts=0,credentials=0;
-  const service=actual('Speech',{VoiceLibrary:{importedFailureLease:()=>1},permanentVoiceResponseFailure:()=>false,DownloadFailureCache,RemoteSpeechConsent:g,...net,ArrayBuffer,Uint8Array,
+  const service=actual('Speech',{VoiceLibrary:{importedFailureLease:()=>1},voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure:()=>false,DownloadFailureCache,RemoteSpeechConsent:g,...net,ArrayBuffer,Uint8Array,
    SecureStore:{async get(){credentials++;return 'synthetic-key';}},AudioResult:class{},console:{info(){},warn(){}}});
   const voice={provider:'openai',endpoint:'https://fixture.test/v1',model:'fixture',id:'fixture',voiceId:'one'};
   assert.equal(await g.allowed('tts',voice.endpoint),false);
@@ -265,7 +270,10 @@ test('fresh master switch is on without granting services or overwriting a saved
  const restart=harness();restart.map.set('remoteSpeechConsentV1',h.map.get('remoteSpeechConsentV1'));
  await assert.rejects(restart.gate.requireNetworkEnabled());
  restart.map.set('remoteSpeechConsentV1','[]');
- await assert.rejects(restart.gate.requireNetworkEnabled());
+ await restart.gate.requireNetworkEnabled();
+ assert.equal(await restart.gate.allowed('tts','https://speech.fixture.test'),false);
+ assert.equal(await restart.gate.allowed('analysis','https://analysis.fixture.test'),false);
+ assert.equal(restart.map.get('remoteSpeechConsentV1'),'[]');
 });
 test('master toggle invalidates stale scope and read failures fail closed',async()=>{
  const h=harness(),g=h.gate;await approve(g,'tts','https://fixture.test');const revision=g.generation();await g.setNetworkEnabled(false);assert.equal(g.current(revision),false);await g.setNetworkEnabled(true);assert.equal(await g.allowed('tts','https://fixture.test'),false);
@@ -299,7 +307,7 @@ test('actual Speech and AnalysisClient cannot generate before login even with al
  const source=read('service/GeneratedServiceGate.ets').replace(/^export /gm,'')+'\\nglobalThis.Gate=GeneratedServiceGate;';
  vm.runInContext(stripTypeScriptTypes(source.replace('\\n','\n')),context);const gate=context.Gate;
  const h=harness(),net=fakeNet();await approve(h.gate,'tts','https://fixture.test');await approve(h.gate,'analysis','https://fixture.test');
- const speechService=actual('Speech',{GeneratedServiceGate:gate,LocalSynthesis:{cancel(){}},VoiceLibrary:{importedFailureLease:()=>1},permanentVoiceResponseFailure:()=>false,DownloadFailureCache,RemoteSpeechConsent:h.gate,...net,ArrayBuffer,Uint8Array,SecureStore:{async get(){return 'synthetic-key'}},AudioResult:class{},console:{info(){},warn(){}}});
+ const speechService=actual('Speech',{GeneratedServiceGate:gate,LocalSynthesis:{cancel(){}},VoiceLibrary:{importedFailureLease:()=>1},voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure:()=>false,DownloadFailureCache,RemoteSpeechConsent:h.gate,...net,ArrayBuffer,Uint8Array,SecureStore:{async get(){return 'synthetic-key'}},AudioResult:class{},console:{info(){},warn(){}}});
  const client=actual('AnalysisClient',{GeneratedServiceGate:gate,...analysis,...net,RemoteSpeechConsent:h.gate,SecureStore:{async get(){return 'synthetic-key'}}});
  const voice={provider:'openai',endpoint:'https://fixture.test/v1',model:'fixture',id:'fixture',voiceId:'one'};
  await assert.rejects(speechService.synthesize('ORIGINAL TEST',voice,0));await assert.rejects(speechService.preview(voice));await assert.rejects(speechService.previewConcurrent(voice));await assert.rejects(speechService.start({}));await assert.rejects(speechService.analyze({}));await assert.rejects(client.complete('instruction','input',{id:'fixture',baseUrl:'https://fixture.test/v1',model:'original'},undefined,true,false,async()=>{}));

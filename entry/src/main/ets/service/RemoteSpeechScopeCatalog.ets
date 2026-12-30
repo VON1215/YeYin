@@ -31,7 +31,9 @@ export class RemoteSpeechScopeCatalog {
     for(const voice of voices){
       if(voice.provider!=='openai'&&voice.provider!=='legacy-tts'){continue;}const origin=RemoteSpeechConsent.origin(voice.endpoint);if(!origin){continue;}
       const grant=new RemoteSpeechGrant();grant.purpose='tts';grant.origin=origin;
-      if(voice.provider==='legacy-tts'){grant.binding=await CustomVoiceImport.binding(voice);}result.push(grant);
+      if(voice.provider==='legacy-tts'){grant.binding=await CustomVoiceImport.binding(voice);}
+      else if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){grant.binding=await CustomVoiceImport.nativeBinding(voice);}
+      result.push(grant);
     }
     result.push(...await Plugins.knownConsentScopes(existing));
     const unique:Map<string,RemoteSpeechGrant>=new Map<string,RemoteSpeechGrant>();

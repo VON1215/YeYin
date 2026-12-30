@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { Assignment } from '../entry/src/main/ets/service/SpeechSegments.ts';
 import * as analysis from '../entry/src/main/ets/model/Analysis.ts';
-import { Voice } from '../entry/src/main/ets/model/Voice.ts';
+import { Voice,isImportedVoice } from '../entry/src/main/ets/model/Voice.ts';
 import { automaticAssignmentVoices, chooseRoleVoice, chooseNarratorAssignment, chooseAssignmentVoice, chooseCharacterAssignmentVoice, characterAssignmentMatches, chooseOnlineNarratorAssignment, DownloadFailureCache } from '../entry/src/main/ets/service/BuiltinVoices.ts';
 const voice=(id,description='',gender='女',ages=['青年','中年'])=>Object.assign(new Voice(),{id,description,gender,ages,provider:id.startsWith('system:')?'system':'local'});
 const system=voice('system:13','官方内置 · 离线可用');
@@ -16,7 +16,7 @@ function harness(saved,dialogue=false,configured=true){
  const values=new Map();if(saved)values.set('cast:original',JSON.stringify(saved));let analysisCalls=0,chapterReads=0,consentPrompts=0,authorized=true,responseOverride;const ttsGrants=new Set();let ttsGeneration=0;
  class Role{constructor(){this.name='';this.gender='';this.age='';this.voice='system:13';this.speed=1;this.voiceSelection='';}}
  let segments=[{id:0,text:'Original dialogue and narration test.',role:'旁白',paragraph:0,start:0,dialogue}];
- const context={...analysis,Assignment,Role,Voice,SpeechSegment:class{},DownloadFailureCache,automaticAssignmentVoices,chooseRoleVoice,chooseNarratorAssignment,chooseAssignmentVoice,chooseCharacterAssignmentVoice,characterAssignmentMatches,chooseOnlineNarratorAssignment,replaceText:text=>({text}),speechCacheMatches:(segments,saved)=>saved.length===segments.length,multiroleEnabled:recognized=>recognized,console:{info(){},warn(){}},
+ const context={...analysis,isImportedVoice,Assignment,Role,Voice,SpeechSegment:class{},DownloadFailureCache,automaticAssignmentVoices,chooseRoleVoice,chooseNarratorAssignment,chooseAssignmentVoice,chooseCharacterAssignmentVoice,characterAssignmentMatches,chooseOnlineNarratorAssignment,replaceText:text=>({text}),speechCacheMatches:(segments,saved)=>saved.length===segments.length,multiroleEnabled:recognized=>recognized,console:{info(){},warn(){}},
   Library:{async setting(key,fallback){return values.get(key)??fallback;},async setSetting(key,value){values.set(key,value);}},
   BookTasks:{async chapter(){chapterReads++;return ['Original dialogue and narration test.'];}},speechSegments:()=>segments,
   dialogueAnalysisBatches:()=>dialogue?[segments]:[],HttpVoiceConsent:{generation:()=>0,currentGeneration:g=>g===0},RemoteSpeechConsent:{generation:()=>ttsGeneration,current:g=>g===ttsGeneration,explicitNetworkEnabled:async()=>true,async checkOrigins(purpose,urls){assert.equal(purpose,'tts');return urls.every(url=>ttsGrants.has(url));},transportSupported(){return true;},assertTransportSupported(){},async requireNetworkEnabled(){},async request(purpose,endpoint,confirm){assert.equal(purpose,'analysis');assert.equal(endpoint,'https://fixture.test/v1/chat/completions');consentPrompts++;return await confirm('fixture origin disclosure');},async require(purpose,endpoint){assert.equal(purpose,'analysis');assert.equal(endpoint,'https://fixture.test/v1/chat/completions');if(!authorized)throw Error('settings grant required');}},AnalysisClient:{activationGeneration:()=>0,activationCurrent:g=>g===0,async active(){if(!configured)throw new Error('model not configured');return {id:'fixture',baseUrl:'https://fixture.test/v1',model:'synthetic'};},endpoint(base,route){return base+'/'+route;},async complete(_system,_input,profile,_key,_json,_efficient,guard){await guard();assert.equal(profile.id,'fixture');analysisCalls++;return responseOverride??JSON.stringify({assignments:[{id:0,role:'Original role',gender:'男',age:'青年'}]});}},
@@ -189,7 +189,7 @@ test('actual automatic plugin authorization requires fixed grants and exact curr
  const start=src.indexOf('  static async automaticVoiceAuthorized('),end=src.indexOf('  private static async hasOrdinaryEdgePreviewGrant(',start);
  const {pluginRouteFixture:routes}=await import('./plugin-network-route-fixture.mjs');
  const fixed=new Set(['https://dev.microsofttranslator.com','https://fixed.test']);const grants=new Map();
- const context={...routes,RemoteSpeechConsent:{transportSupported:()=>true,generation:()=>1,current:g=>g===1,checkOrigins:async(p,origins)=>p==='tts'&&origins.every(o=>fixed.has(o)),grantedTtsOrigins:async binding=>grants.get(binding)||[]}};
+ const context={...routes,RemoteSpeechConsent:{transportSupported:()=>true,generation:()=>1,current:g=>g===1,checkOrigins:async(p,origins)=>p==='tts'&&origins.every(o=>fixed.has(o)),allowed:async(p,origin,binding)=>p==='tts'&&(binding?(grants.get(binding)||[]).includes(origin):fixed.has(origin)),grantedTtsOrigins:async binding=>grants.get(binding)||[]}};
  vm.runInNewContext(stripTypeScriptTypes('class Plugins{static routeGenerations=new Map();static async routeBinding(_record,id){return id+"-binding";}'+src.slice(start,end)+'};globalThis.P=Plugins'),context);
  const record=(id,version,domains,voiceId)=>({manifest:{id,version,domains,permissions:['network'],contributes:{tts:{voices:[{id:voiceId}]}}}});
  const edge=record('io.shengqiao.tts','1.1.94',['dev.microsofttranslator.com','*.tts.speech.microsoft.com'],'edge:e_xx');
@@ -198,6 +198,8 @@ test('actual automatic plugin authorization requires fixed grants and exact curr
  grants.set('edge:e_xx-binding',['https://west.tts.speech.microsoft.com']);assert.equal(await context.P.automaticVoiceAuthorized(edge,'edge:e_xx'),true);
  assert.equal(await context.P.automaticVoiceAuthorized(edge,'other'),false);
  fixed.delete('https://dev.microsofttranslator.com');assert.equal(await context.P.automaticVoiceAuthorized(edge,'edge:e_xx'),false);
+ grants.set('other-binding',['https://dev.microsofttranslator.com','https://west.tts.speech.microsoft.com']);assert.equal(await context.P.automaticVoiceAuthorized(edge,'edge:e_xx'),false);
+ grants.set('edge:e_xx-binding',['https://dev.microsofttranslator.com','https://west.tts.speech.microsoft.com']);assert.equal(await context.P.automaticVoiceAuthorized(edge,'edge:e_xx'),true);
  assert.equal(await context.P.automaticVoiceAuthorized(record('custom','1',['fixed.test'],'voice'),'voice'),true);
  assert.equal(await context.P.automaticVoiceAuthorized(record('custom','1',['fixed.test','*.example.test'],'voice'),'voice'),false);
 });

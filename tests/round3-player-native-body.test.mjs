@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {stripTypeScriptTypes} from 'node:module';import vm from 'node:vm';
 const src=readFileSync('entry/src/main/ets/pages/Player.ets','utf8');
 function method(name){const a=src.indexOf('  '+name);assert.ok(a>=0,name);let b=src.indexOf('{',a),e=b+1,d=1;while(d&&e<src.length){if(src[e]==='{')d++;if(src[e]==='}')d--;e++;}assert.equal(d,0);return src.slice(a,e)}
@@ -21,9 +22,9 @@ test('compact anchor resolves true local metadata and validates source identity 
 });
 test('actual initialize resolves compact anchor against local session; source-version mismatch does not read old coordinates',async()=>{
  const calls=[],book={id:'fixture',fingerprint:'abc',parserVersion:7,chapter:0,paragraph:0,character:0,chapters:[{},{},{}]};
- const c={Speech:{activeBookId:'fixture',playing:false,sessionBook:()=>book},Library:{current:book,find:async()=>book}};
+ const c={readingSessionGate:new ReadingSessionGate(),Speech:{activeBookId:'fixture',playing:false,sessionBook:()=>book},Library:{current:book,find:async()=>book}};
  vm.runInNewContext(stripTypeScriptTypes('class H{'+method('private async initialize()')+'};globalThis.H=H'),c);
  function make(fingerprint){return Object.assign(new c.H(),{loadGeneration:0,boundBookId:'',speechAnchor:{book:{id:'fixture',fingerprint,parserVersion:7,chapters:[]},chapter:2,paragraph:3,character:4},book:{id:''},sentences:[],chapter:0,activeIndex:-1,initialBook:()=>book,isSameBook:()=>true,loadChapter:async(...a)=>calls.push(a)});}
- const okay=make('abc');await okay.initialize();assert.equal(okay.book.id,'fixture');assert.deepEqual(calls,[[2,3,4]]);assert.equal(okay.speechAnchor,undefined);
+ const okay=make('abc');await okay.initialize();assert.equal(okay.book.id,'fixture');assert.deepEqual(calls,[[2,3,4]]);assert.equal(okay.speechAnchor,undefined);const lease=c.readingSessionGate.capture(book);assert.equal(c.readingSessionGate.capture(okay.book),lease);c.readingSessionGate.revoke(book.id);assert.equal(c.readingSessionGate.current(c.readingSessionGate.capture(okay.book),book.id),false);
  const stale=make('old');await stale.initialize();assert.equal(calls.length,1);assert.ok(stale.error);assert.ok(stale.speechAnchor);
 });

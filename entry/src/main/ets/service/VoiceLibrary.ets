@@ -2,6 +2,8 @@ import { Voice, VoiceProfile, VoiceImportSource, voiceImportSources, isImportedV
 import { ImportedVoiceFile, importedVoiceFiles } from '../model/ImportedVoiceFile';
 import { PluginRecord } from '../model/Listening';
 import { Library } from './Library';
+import { SecureStore } from './SecureStore';
+import { requiresOfficialVoiceCredential, validateNativeVoiceCredential, nativeVoiceIdentity } from './NativeVoiceConfig';
 import { managedVoices, moveVoice, voiceSourceMissing } from './VoiceManagement';
 import { compareReadingDataRevision } from '../model/ReadingDataArchive';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
@@ -111,6 +113,12 @@ export class VoiceLibrary {
   static save(voice: Voice, nameEdited: boolean = false): Promise<void> {
     const p = new VoiceProfile(); p.id = voice.id; p.name = voice.name; p.gender = voice.gender; p.ages = (voice.ages || []).slice(); p.description = voice.description; p.speed = voice.speed; p.enabled = voice.enabled; p.hidden = voice.hidden; p.autoDisabled = !voice.enabled && voice.autoDisabled === true ? true : undefined;
     return VoiceLibrary.enqueue(async (): Promise<void> => {
+      if(p.enabled&&voice.nativeAdapter!==undefined&&requiresOfficialVoiceCredential(voice)){
+        const catalog=JSON.parse(await Library.readSettingsPreference('voices','[]')) as Voice[];
+        const raw=catalog.find((candidate:Voice):boolean=>candidate.id===p.id);
+        if(!raw||nativeVoiceIdentity(raw)!==nativeVoiceIdentity(voice))throw new Error('原生音色配置已变更，请重新选择');
+        validateNativeVoiceCredential(raw,await SecureStore.get('voice:'+p.id),true);
+      }
       if (systemVoiceIdV3(p.id) && voice.provider !== 'system') { throw new Error('Reserved system voice identity'); }
       const state=await VoiceLibrary.stateV3();
       const previous = state.profiles.find((item: VoiceProfile): boolean => item.id === p.id);
@@ -160,7 +168,7 @@ export class VoiceLibrary {
     if (!Array.isArray(voices) || voices.length > 1000) { throw new Error('音色配置无效'); }
     return importedVoiceFiles(voices);
   }
-  static async removeImportedFile(id: string): Promise<Voice[]> {
+  static async removeImportedFile(id: string, beforeRemove?: (voices: Voice[]) => Promise<void>): Promise<Voice[]> {
     let removed: Voice[] = [];
     await VoiceLibrary.enqueue(async (): Promise<void> => {
       const catalogText = await Library.readSettingsPreference('voices','[]');
@@ -179,13 +187,18 @@ export class VoiceLibrary {
         copy.importSources = remaining; copy.importBatch = remaining[0].id; copy.importFileName = remaining[0].name;
         next.push(copy);
       }
+      const finalRows = voices.filter((voice: Voice): boolean => ids.has(voice.id));
+      // Revoke only the rows with no remaining source while the exact ownership
+      // decision is serialized. If durable revocation fails, leave the file
+      // selectable and its assets intact so removal can be retried.
+      if (beforeRemove && finalRows.length > 0) { await beforeRemove(finalRows); }
       const state = await VoiceLibrary.stateV3();
       await Library.saveSystemVoicePreferencesV3(
         JSON.stringify(state.profiles.filter((item: VoiceProfile): boolean => !ids.has(item.id))),
         JSON.stringify(state.order.filter((voiceId: string): boolean => !ids.has(voiceId))), state.journalText,
         state.profilesText, state.orderText, state.journalText, (): boolean => true,
         'voices', JSON.stringify(next), catalogText);
-      removed = voices.filter((voice: Voice): boolean => ids.has(voice.id));
+      removed = finalRows;
     });
     return removed;
   }
@@ -287,6 +300,10 @@ export class VoiceLibrary {
           rows.slice(0,index).some((v:Voice):boolean=>v.id===row.id))) {
         throw new Error('音色配置数量或编号无效');
       }
+      // The serial queue has already classified exact duplicates. Preserve the
+      // in-flight native synthesis lease for a real no-op, but invalidate
+      // stale requests before publishing any actual catalogue/profile change.
+      VoiceLibrary.invalidateImportedFailureLeases();
       if (restore.length > 0 && state) {
         const restored = new Set<string>(restore);
         for (const voice of voices) { if (restored.has(voice.id)) { voice.hidden = false; } }
@@ -300,7 +317,7 @@ export class VoiceLibrary {
           state.profilesText,state.orderText,state.journalText,(): boolean => true,'voices',JSON.stringify(voices.concat(rows)),catalogText);
       } else { await Library.setSetting('voices',JSON.stringify(voices.concat(rows))); }
       committed = rows.length + restore.length;
-    });
+    },false);
     return committed;
   }
   static async insertCustomBatch(input: Voice[]): Promise<void> {
@@ -343,6 +360,9 @@ export class VoiceLibrary {
     const snapshot = JSON.parse(JSON.stringify(voice)) as Voice;
     return VoiceLibrary.enqueue(async (): Promise<void> => {
       const voices = JSON.parse(await Library.setting('voices', '[]')) as Voice[];
+      if(snapshot.nativeAdapter!==undefined&&requiresOfficialVoiceCredential(snapshot)&&snapshot.enabled){
+        validateNativeVoiceCredential(snapshot,await SecureStore.get('voice:'+snapshot.id),true);
+      }
       const index=voices.findIndex((item:Voice):boolean=>item.id===snapshot.id);
       if(index>=0){
         // The raw import name is part of duplicate identity. Display renames

@@ -2,6 +2,13 @@ export class Voice {
   id: string = '';
   name: string = '';
   provider: string = 'system';
+  // Optional strictly validated declarative native import; old catalogue rows
+  // never inherit this marker or its more restrictive authorization.
+  nativeAdapter?: string;
+  nativeAuthentication?: string;
+  nativeResponseFormat?: string;
+  nativeSampleRate?: number;
+  nativeChannels?: number;
   pluginId: string = '';
   voiceId: string = '13';
   model: string = '';

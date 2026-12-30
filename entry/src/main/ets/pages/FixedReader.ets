@@ -56,6 +56,8 @@ export struct FixedReaderBody {
   private pageSettled:boolean=false;
   private accountReady:boolean=false;
   private epoch:number=0;
+  private fixedViewportToken:number=0;
+  private fixedViewportOff:(()=>void)|undefined=undefined;
   private meter:ReadingTimeMeter=new ReadingTimeMeter();
   private timer:number=-1;
   private barSampleTimer:number=-1;
@@ -69,7 +71,7 @@ export struct FixedReaderBody {
     this.route.setBackHandler(():boolean=>{if(this.comicDirectoryOpen){this.setComicDirectory(this.book.id,false);return true;}if(this.pdfDirectoryOpen){this.setPdfDirectory(this.book.id,false);return true;}this.leaving=true;this.bookEpoch++;this.cancelBarSample();this.pause();WindowStyle.relinquishPendingColors();return false;});
     this.onFixedVisibility();this.prepare();
   }
-  aboutToDisappear():void{const owned=this.paletteActive();this.disposed=true;this.epoch++;this.bookEpoch++;this.cancelBarSample();this.pause();this.route.setBackHandler(undefined);if(owned){WindowStyle.relinquishPendingColors();}this.shown=false;}
+  aboutToDisappear():void{const owned=this.paletteActive();this.disposed=true;this.stopFixedViewport();this.epoch++;this.bookEpoch++;this.cancelBarSample();this.pause();this.route.setBackHandler(undefined);if(owned){WindowStyle.relinquishPendingColors();}this.shown=false;}
   private async prepare():Promise<void>{
     const id=Library.current?.id;
     try{
@@ -132,6 +134,24 @@ export struct FixedReaderBody {
     return !this.disposed&&!this.leaving&&this.hostVisible&&this.appActive&&this.route.active();
   }
   private visible():boolean{return this.ready&&this.paletteActive();}
+  private stopFixedViewport():void{
+    this.fixedViewportToken++;this.fixedViewportOff?.();this.fixedViewportOff=undefined;
+  }
+  private startFixedViewport():void{
+    this.stopFixedViewport();const token=this.fixedViewportToken;
+    WindowStyle.observeReaderViewport(()=>{},(top:number,bottom:number):void=>{
+      if(token!==this.fixedViewportToken||!this.paletteActive())return;
+      if(top<=0||bottom<0)return;
+      const changed=!this.fixedInsetsReady;
+      const topVp=this.getUIContext().px2vp(top),bottomVp=this.getUIContext().px2vp(bottom);
+      if(!changed&&topVp===this.fixedTopInset&&bottomVp===this.fixedBottomInset)return;
+      this.fixedTopInset=topVp;this.fixedBottomInset=bottomVp;this.fixedInsetsReady=true;
+      if(changed)this.applyFixedWindow();
+      this.scheduleBarSample();
+    }).then((off:()=>void):void=>{
+      if(token!==this.fixedViewportToken||!this.paletteActive())off();else this.fixedViewportOff=off;
+    }).catch(()=>{});
+  }
   private measureFixedInsets():void{
     // Capture the visible status bar/indicator pair once. Never derive a
     // control's inset from the zero-height hidden-status avoid area.
@@ -167,8 +187,9 @@ export struct FixedReaderBody {
   }
   private onFixedVisibility():void{
     const epoch=++this.epoch;this.shown=this.paletteActive();this.accountReady=false;
+    this.stopFixedViewport();
     if(this.shown){
-      this.measureFixedInsets();this.applyFixedWindow();this.refreshFixedInsets(epoch);
+      this.startFixedViewport();this.measureFixedInsets();this.applyFixedWindow();this.refreshFixedInsets(epoch);
     }
     if(!this.visible()){this.comicDirectoryGeneration++;this.comicDirectoryLoading=false;this.comicDirectoryOpen=false;this.pdfDirectoryOpen=false;this.barPointerActive=false;this.cancelBarSample();this.pause();return;}
     this.scheduleBarSample();

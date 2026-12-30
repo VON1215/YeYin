@@ -40,7 +40,7 @@ export class AudioBackground {
           try { await session.setBackgroundPlayMode(avSession.BackgroundPlayMode.ENABLE_BACKGROUND_PLAY); } catch (_) { /* audio session default is enabled */ }
         }
         if (generation !== AudioBackground.generation) { return; }
-        await session.setAVMetadata({ assetId: bookId, title: title, artist: '阅听' });
+        await session.setAVMetadata({ assetId: bookId, title: title, artist: '页音' });
         if (generation !== AudioBackground.generation) { return; }
         await session.setAVPlaybackState({ state: avSession.PlaybackState.PLAYBACK_STATE_PLAY });
         if (generation !== AudioBackground.generation) { return; }

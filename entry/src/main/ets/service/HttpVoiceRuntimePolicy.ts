@@ -93,7 +93,7 @@ export function validateHttpVoiceContentType(headers:Record<string,string|string
   const value=Array.isArray(raw)&&raw.length===1?raw[0]:raw;
   if(typeof value!=='string'||/[\u0000-\u001f\u007f,]/.test(value))throw new Error('HTTP 音色响应类型无效');
   const type=value.split(';')[0].trim().toLowerCase();
-  const allowed=type==='application/octet-stream'||(format==='mp3'&&['audio/mpeg','audio/mp3'].includes(type))||
+  const allowed=type==='application/octet-stream'||(format==='mp3'&&['audio/mpeg','audio/mp3','audio/x-mp3'].includes(type))||
     (format==='wav'&&['audio/wav','audio/x-wav','audio/wave','audio/vnd.wave'].includes(type));
   if(!allowed)throw new Error('HTTP 音色响应类型与音频不匹配');
 }

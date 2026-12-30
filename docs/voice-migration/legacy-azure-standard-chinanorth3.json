@@ -1,0 +1,118 @@
+{
+  "format": "yueting.native-voices",
+  "version": 1,
+  "voices": [
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云希（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunxiNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云健（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunjianNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云扬（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunyangNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云枫（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunfengNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云浩（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunhaoNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云野（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunyeNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云夏（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunxiaNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 晓晓（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-XiaoxiaoNeural",
+      "gender": "女",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 晓伊（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-XiaoyiNeural",
+      "gender": "女",
+      "ages": [],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 晓双（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-XiaoshuangNeural",
+      "gender": "女",
+      "ages": [
+        "儿童"
+      ],
+      "description": "微软标准 Neural，中国 Azure 区域 中国北部3；需用户自有语音资源"
+    }
+  ]
+}

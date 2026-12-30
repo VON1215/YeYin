@@ -50,7 +50,7 @@ test('UI compatibility callbacks cannot invoke runtime confirmation and retains 
  }
  assert.match(manager,/showDialog\(\{ title: '删除“' \+ model\.name \+ '”？', message: '将删除应用内模型文件及/);assert.match(manager,/移出所选音色？/);
  assert.doesNotMatch(listeningActionError(Error('401 https://host.test/?key=private\nstack'),'analysis'),/private|https|stack/);
- assert.match(listeningActionError(Error('此音色发现新的服务地址，请在设置中勾选允许联网功能'),'preview'),/允许联网功能/);
+ assert.match(listeningActionError(Error('此音色发现新的服务地址，请在设置中勾选允许联网功能'),'preview'),/授权/);
 });
 
 

@@ -1,0 +1,118 @@
+{
+  "format": "yueting.native-voices",
+  "version": 1,
+  "voices": [
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云希",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunxiNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云健",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunjianNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云扬",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunyangNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云枫",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunfengNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云浩",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunhaoNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云野",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunyeNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 云夏",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-YunxiaNeural",
+      "gender": "男",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 晓晓",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-XiaoxiaoNeural",
+      "gender": "女",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 晓伊",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-XiaoyiNeural",
+      "gender": "女",
+      "ages": [],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "微软标准 · 晓双",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "standard-neural",
+      "voiceId": "zh-CN-XiaoshuangNeural",
+      "gender": "女",
+      "ages": [
+        "儿童"
+      ],
+      "description": "微软官方标准 Neural 音库；需自有 Azure 语音资源"
+    }
+  ]
+}

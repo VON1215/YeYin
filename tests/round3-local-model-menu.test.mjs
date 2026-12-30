@@ -13,6 +13,8 @@ test('last menu row opens one multi-select sheet for installed models and voice 
  assert.doesNotMatch(panel,/voiceRemovalSelectAll/);
  assert.match(panel,/name: 'list-checks'[\s\S]*?id\('voiceRemovalMultiSelect'\)/);
  assert.match(panel,/voiceRemovalUnknownSources/);
+ assert.match(panel,/\.onClick\(this\.removalMultiSelect \? \(\) => this\.toggleRemovalEntry\(entry\.key\(\)\) : undefined\)/);
+ assert.match(panel,/\.enabled\(this\.removalMultiSelect && !this\.removalBusy && !this\.removalLoading && this\.removalSelected\.length > 0\)/);
  assert.equal((panel.match(/id\('voiceRemovalConfirm'\)/g)||[]).length,1);
  assert.match(manager,/case 'model': await LocalVoices\.remove\(entry\.id\)/);
  assert.match(manager,/voice\.provider === 'local'[\s\S]*?this\.requestLocalModelRemoval\(voice\.model\)/);
@@ -58,9 +60,18 @@ test('combined removal selects by kind, cancels cleanly, and retries only failed
   removalSelected:[], load:()=>calls.push('load'), toast:()=>{}, loadRemovalEntries:async()=>calls.push('reload-removals'),
   getUIContext:()=>({getPromptAction:()=>({showDialog:async options=>{calls.push(options.title);return {index:response};}})})
  });
+ for(const key of ['json:a','plugin:a','model:m'])page.toggleRemovalEntry(key);
+ assert.equal(page.removalMultiSelect,false);assert.equal(page.removalSelected.length,0);
+ await page.deleteRemovalEntries();assert.deepEqual(calls,[]);
+ // A late confirm event may retain a stale selected key, but browsing cannot delete.
+ page.removalSelected=['json:a'];await page.deleteRemovalEntries();assert.deepEqual(calls,[]);page.removalSelected=[];
  page.toggleRemovalMultiSelect();assert.equal(page.removalMultiSelect,true);
  page.toggleRemovalEntry('model:m');assert.equal(page.removalSelected.join(','),'model:m');
  page.toggleRemovalMultiSelect();assert.equal(page.removalMultiSelect,false);assert.equal(page.removalSelected.length,0);
+ for(const key of ['json:a','plugin:a','model:m'])page.toggleRemovalEntry(key);
+ assert.equal(page.removalMultiSelect,false);assert.equal(page.removalSelected.length,0);
+ page.toggleRemovalMultiSelect();
+ page.toggleRemovalEntry('unknown:stale');assert.equal(page.removalSelected.length,0);
  page.toggleRemovalEntry('json:a');page.toggleRemovalEntry('plugin:a');
  await page.deleteRemovalEntries();
  assert.deepEqual(calls,['删除所选的 2 项？']);

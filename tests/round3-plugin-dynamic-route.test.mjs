@@ -156,3 +156,13 @@ test('reviewed original 1.1.94 qualified SSML voice names pass only their exact 
  h.body(body('zh-CN-Bo:MAI-Voice-2-Flash'));await assert.rejects(h.preview(),/不安全或未声明/);
  assert.equal(h.requests.length,3,'wrong actual qualified voice is stopped before synthesis');
 });
+test('explicit plugin voice choice grants only declared fixed HTTPS route bound to that package and voice; never discovers/authorizes a wildcard',async()=>{
+ const h=harness();await h.g.networkEnabled();
+ assert.equal(await h.P.requestVoiceConsent(h.record,VOICE,async()=>{throw Error('no extra dialog')},false,true,()=>true),true);
+ const grants=await h.g.currentGrants();assert.equal(grants.length,1);assert.equal(grants[0].origin,'https://dev.microsofttranslator.com');assert.match(grants[0].binding,/^[0-9a-f]{64}$/);
+ assert.equal(await h.g.allowed('tts','https://dev.microsofttranslator.com'),false);assert.equal(h.requests.length,0);
+ await assert.rejects(h.synth(),e=>e.message===route.PLUGIN_ROUTE_PERMISSION_MESSAGE);
+ assert.equal(h.requests.length,1);assert.equal(h.requests[0].body,'{}');
+ assert.equal(await h.g.allowed('tts','https://original-region.tts.speech.microsoft.com',grants[0].binding),false);
+ const stale=harness();await stale.g.networkEnabled();assert.equal(await stale.P.requestVoiceConsent(stale.record,VOICE,async()=>true,false,true,()=>false).catch(()=>false),false);assert.equal((await stale.g.currentGrants()).length,0);
+});

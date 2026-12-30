@@ -32,6 +32,15 @@ export class VoiceListSource<T> implements IDataSource {
     }
   }
 
+  // A native Toggle can optimistically animate to a rejected state without
+  // changing our business value. Replace only that row's render identity.
+  invalidate(id: string, key: (item:T)=>string): void {
+    const index=this.items.findIndex((item:T):boolean=>key(item)===id);
+    if(index<0)return;
+    this.revisions.set(id, ++this.revision);
+    this.listeners.forEach((listener:DataChangeListener):void=>listener.onDataChange(index));
+  }
+
   replace(items: T[]): void {
     this.items = items;
     this.listeners.forEach((listener: DataChangeListener): void => listener.onDataReloaded());

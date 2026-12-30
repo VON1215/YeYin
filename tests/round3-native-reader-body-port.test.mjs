@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import {BoundAppRoute,validateAppRoute} from '../entry/src/main/ets/navigation/AppRoutePort.ts';
+import {captureReaderSpeechAnchor,readerSpeechAnchorMatches} from '../entry/src/main/ets/service/ReaderSpeechReturn.ts';
 const src=fs.readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8');
 const body=src.slice(src.indexOf('export struct ReaderBody'),src.indexOf('/** Dispatch by selected book format'));
 const wrapper=src.slice(src.indexOf('/** Dispatch by selected book format'));
@@ -35,9 +36,9 @@ test('outgoing Reader only releases its own Speech callback references',()=>{
  vm.runInContext(stripTypeScriptTypes('class R{'+release+'};globalThis.R=R;'),ctx);const r=new ctx.R(),own=()=>{};r.readerSpeechChangeHandler=own;r.readerSpeechPositionHandler=own;Speech.onChange=own;const other=Speech.onPosition;r.releaseReaderSpeechCallbacks();assert.equal(Speech.onChange,undefined);assert.equal(Speech.onPosition,other);assert.equal(r.readerSpeechPositionHandler,undefined);
 });
 test('actual compact Player handoff preserves same-source anchor coordinates and contains no title, chapters or paths',async()=>{
- const code=method('  private async openPlayerFromFloating()','  private async skipFloatingSentence(');
+ const code=method('  private async openPlayerFromFloating()','  private async skipFloatingSentence(')+method('  private sameSpeechSource(','  private syncSpeechState()');
  const book={id:'fixture',fingerprint:'sha',parserVersion:5,chapter:8,paragraph:4,character:3,title:'private title',uri:'private path',chapters:Array.from({length:1000},()=>({title:'private'}))};
- const ctx=vm.createContext({Speech:{activeBookId:'fixture',sessionBook:()=>book},Library:{progress:async()=>{}}});vm.runInContext(stripTypeScriptTypes('class R{'+code+'};globalThis.R=R;'),ctx);
- const r=new ctx.R(),calls=[];Object.assign(r,{pendingPlayerAnchor:book,loading:false,error:'',prepared:true,book,pageVisible:true,save(){},progressBasisPoints:()=>0,route:{async push(name,params){calls.push(validateAppRoute(name,params));}}});await r.openPlayerFromFloating();
- const anchor=JSON.parse(calls[0].playerSpeechAnchor);assert.deepEqual(anchor,{id:'fixture',fingerprint:'sha',parserVersion:5,chapter:8,paragraph:4,character:3});assert.ok(calls[0].playerSpeechAnchor.length<256);
+ let progressWrites=0;const ctx=vm.createContext({captureReaderSpeechAnchor,readerSpeechAnchorMatches,Speech:{activeBookId:'fixture',sessionBook:()=>book,sessionId:()=>1},Library:{progress:async()=>{progressWrites++}}});vm.runInContext(stripTypeScriptTypes('class R{'+code+'};globalThis.R=R;'),ctx);
+ const r=new ctx.R(),calls=[];Object.assign(r,{followingSpeech:true,pendingPlayerAnchor:book,loading:false,error:'',prepared:true,book,pageVisible:true,save(){},progressBasisPoints:()=>0,route:{async push(name,params){calls.push(validateAppRoute(name,params));}}});await r.openPlayerFromFloating();
+ const anchor=JSON.parse(calls[0].playerSpeechAnchor);assert.deepEqual(anchor,{id:'fixture',fingerprint:'sha',parserVersion:5,chapter:8,paragraph:4,character:3});assert.ok(calls[0].playerSpeechAnchor.length<256);assert.equal(progressWrites,0);
 });

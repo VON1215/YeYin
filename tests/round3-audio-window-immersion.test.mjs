@@ -31,7 +31,8 @@ test('embedded modal keeps native layout/keyboard/mask without redundant lifecyc
  assert.match(player,/mode: SheetMode.EMBEDDED, onDisappear: \(\): void => this\.finishListeningDismiss\(\)/);
  assert.doesNotMatch(legacy,/onAppear: \(\): void => this\.sheetStyle\(\)|onDisappear: \(\): void => this\.sheetStyle\(\)/);
  assert.doesNotMatch(voice,/@Watch\('sheetStyle'\) editVisible/);
- assert.match(voice,/onWillAppear: \(\): void => this\.sheetStyle\(true\), onDisappear: \(\): void => this\.sheetStyle\(false\)/);
+ assert.match(voice,/onWillAppear: \(\): void => this\.editorSheetAppearing\(\), onDisappear: \(\): void => this\.editorSheetDisappeared\(\)/);
+ assert.match(voice,/private editorSheetAppearing\(\):void \{[\s\S]*?this\.sheetStyle\(true\)/);assert.match(voice,/private editorSheetDisappeared\(\):void \{[\s\S]*?this\.sheetStyle\(false\)/);
  for(const src of [player,legacy,voice]){assert.match(src,/mode: SheetMode.EMBEDDED/);assert.match(src,/maskColor: Color\.Transparent/);assert.doesNotMatch(src,/maskColor: this\.tv\(\)\.scrim/);assert.match(src,/\.background\(this\.tv\(\)\.bg, \{ ignoresLayoutSafeAreaEdges: \[LayoutSafeAreaEdge\.TOP(?:, LayoutSafeAreaEdge\.BOTTOM)?\] \}\)/);assert.match(src,/\.background\(this\.tv\(\)\.scrim, \{ ignoresLayoutSafeAreaEdges: \[LayoutSafeAreaEdge\.TOP\] \}\)/);assert.match(src,/\.hitTestBehavior\(HitTestMode\.None\)\.accessibilityLevel\('no'\)/);}
  for(const src of [player,voice])assert.match(src,/keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE/);
 });

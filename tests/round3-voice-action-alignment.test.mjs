@@ -6,7 +6,7 @@ test('voice card uses native intrinsic row center for four 44vp actions and comp
  const description=section.split('\n').find(l=>l.includes('Text(voiceSubtitle(this.cardVoice(voice)))'));assert.doesNotMatch(description,/maxLines|Ellipsis|\.height\(/);
  assert.match(section,/\}\.layoutWeight\(1\)[^\n]*\n\s*if \(!this.batch && !this.sorting\) \{\s*Row\(\{ space: 0 \}\)/);
  for(const id of ['voiceSettings_','voicePreview_','voiceRemove_'])assert.match(section,new RegExp("id\\('"+id+"'[^\\n]*\\.width\\(44\\)\\.height\\(44\\)[^\\n]*\\.onClick\\("));
- assert.match(section,/id\('voiceEnabled_'[^\n]*\.selectedColor\(this\.tv\(\)\.accent\)\.margin\(0\)\.width\(32\)\.height\(20\)\.responseRegion\(\{ x: -6, y: -12, width: 44, height: 44 \}\)\.onChange\(\(value: boolean\) => this\.setEnabled\(voice, value\)\) \}\.width\(44\)\.height\(44\)\.justifyContent\(FlexAlign\.Center\)\.alignItems\(VerticalAlign\.Center\)/);
+ assert.match(section,/id\('voiceEnabled_'[^\n]*\.selectedColor\(this\.tv\(\)\.accent\)\.margin\(0\)\.width\(32\)\.height\(20\)\.responseRegion\(\{ x: -6, y: -12, width: 44, height: 44 \}\)\.onClick\(\(\) => \{ const current=this\.cardVoice\(voice\);this\.setEnabled\(current,!current\.enabled\); \}\) \}\.width\(44\)\.height\(44\)\.justifyContent\(FlexAlign\.Center\)\.alignItems\(VerticalAlign\.Center\)/);
  assert.match(section,/\.id\('voiceActions_' \+ voice.id\)\.alignItems\(VerticalAlign.Center\)/);
  assert.match(section,/\.padding\(\{ left: 4, right: 4, top: 2, bottom: 2 \}\)\.width\('100%'\)\.alignItems\(VerticalAlign.Center\)/);
  assert.doesNotMatch(section,/minHeight: (?:60|64|76)|VOICE_ACTION_TOP_INSET|\.translate\(|\.offset\(/);

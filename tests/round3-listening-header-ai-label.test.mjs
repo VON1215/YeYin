@@ -15,7 +15,7 @@ test('idle title annotation is removed; actual synthesis during playback/preview
  assert.doesNotMatch(header,/试听音频为AI生成/);
  assert.match(header,/if \(this.previewPlaying\) \{\s*Text\('AI生成'\).id\('listeningAiAudioLabel'\)[^\n]*flexShrink\(0\)/);
  assert.match(header,/Text\(subtitle\)[^\n]*textOverflow\(\{ overflow: TextOverflow.Ellipsis \}\).layoutWeight\(1\)/);
- assert.match(panel,/this.previewPlaying = true;\s*await Speech.previewConcurrent/);
+ assert.match(panel,/this.previewPlaying = true;[\s\S]{0,240}Speech.previewConcurrent/);
  assert.match(panel,/finally \{\s*if \(this.previewSeq === seq\) \{[\s\S]{0,200}this.previewPlaying = false;/);
  assert.match(panel,/accessibilityText\([^\n]*试听[^\n]*AI生成/);
  assert.match(panel,/if \(this.cast.aiAnalysis === true\) \{ Text\('AI生成'\)/);

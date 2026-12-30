@@ -1,8 +1,10 @@
 import { ReplacementRulesBackGate } from './ReplacementRules';
+import { nativeVoiceIdentity, validateNativeVoiceCredential, NATIVE_AZURE_ADAPTER, NATIVE_JSON_WAV_ADAPTER, NATIVE_MULTIPART_PCM_ADAPTER, NATIVE_BAIDU_ADAPTER, NATIVE_BAIDU_SHORT_ADAPTER, requiresOfficialVoiceCredential, hasNativeVoiceMarker } from '../service/NativeVoiceConfig';
 import { SpeechConsentCard } from '../components/SpeechConsentCard';
 import { listeningActionError } from '../model/ListeningActionError';
 import { automaticFailureTail } from '../service/VoiceManagement';
-import { Voice } from '../model/Voice';
+import { Voice, isImportedVoice } from '../model/Voice';
+import { RemoteSpeechConsent } from '../service/RemoteSpeechConsent';
 import { ImportedVoiceFile } from '../model/ImportedVoiceFile';
 import { PluginRecord } from '../model/Listening';
 import { Speech } from '../service/Speech';
@@ -73,6 +75,7 @@ export struct VoiceManagerContent {
   private removalOpenTimer: number = -1;
   @State disabledIds: string[] = [];
   @State httpAuthorizedIds: string[] = [];
+  @State private azureKeyReadyIds: string[] = [];
   @State httpConsentBusy: boolean = false;
   @State search: string = '';
   @State group: string = '全部';
@@ -110,16 +113,36 @@ export struct VoiceManagerContent {
   private pageShown: boolean = false;
   private stopAutoDisabledWatch?:()=>void;
   @State navigationInset: number = -1;
+  @State sheetViewportWidth: number = 0;
+  @State sheetKeyboardInset: number = 0;
+  @State editorSheetMounted: boolean = false;
+  @State removalSheetMounted: boolean = false;
+  @State editorSheetType: SheetType | undefined = undefined;
+  @State removalSheetType: SheetType | undefined = undefined;
+  private sheetViewportToken: number = 0;
+  private sheetViewportOff: (()=>void) | undefined = undefined;
   private previewSeq: number = 0;
   private previewConsentPending: boolean = false;
+  private previewPendingVoiceId:string='';
+  private previewReturnOffset:number=-1;
+  private previewReturnVoiceId:string='';
   @State consentMessage: string = '';
   private consentResolve: ((allowed: boolean) => void) | undefined = undefined;
   private removing: boolean = false;
   private editOpening: boolean = false;
   private uiThemeChanged(): void { this.sheetStyle(this.editVisible); }
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
-  private showPage(): void { this.pageShown = true; this.updateNavigationInset();this.stopAutoDisabledWatch=VoiceLibrary.subscribeAutoDisabled((id:string):void=>this.onAutoDisabled(id)); this.sheetStyle(this.editVisible); this.refreshNavigationInset(); this.load(); }
-  private hidePage(): void { this.pageShown = false;this.stopAutoDisabledWatch?.();this.stopAutoDisabledWatch=undefined; this.clearRemovalOpenTimer(); this.removalVisible = false; this.removalLoadGeneration++; this.cancelVoiceCatalogLoad(); this.finishRemoteSpeech(false); this.previewConsentPending=false; this.previewSeq++; if (this.previewId || this.previewPlaying) { this.previewPlaying = false; this.previewId = ''; Speech.stopPreview().catch(() => {}); } }
+  private showPage(): void { this.pageShown = true; this.updateNavigationInset();this.stopAutoDisabledWatch=VoiceLibrary.subscribeAutoDisabled((id:string):void=>this.onAutoDisabled(id)); this.sheetStyle(this.editVisible); this.refreshNavigationInset(); this.startSheetViewport();
+    const offset=this.previewReturnOffset,id=this.previewReturnVoiceId;this.previewReturnOffset=-1;this.previewReturnVoiceId='';
+    this.load().then(()=>{if(offset<=0||!id)return;setTimeout(()=>{
+      if(!this.pageShown||!this.voices.some((v:Voice):boolean=>v.id===id&&v.autoDisabled!==true))return;
+      try{if(Math.abs(this.scroller.currentOffset().yOffset)<1){this.scroller.scrollTo({xOffset:0,yOffset:offset,animation:false});}}catch(_){}
+    },0);}); }
+  private hidePage(): void {
+    if(this.previewConsentPending||this.previewPlaying){
+      try{this.previewReturnOffset=this.scroller.currentOffset().yOffset;this.previewReturnVoiceId=this.previewPendingVoiceId||this.previewId;}catch(_){}
+    }
+    this.pageShown = false;this.stopSheetViewport();this.editorSheetMounted=false;this.removalSheetMounted=false;this.editorSheetType=undefined;this.removalSheetType=undefined;this.stopAutoDisabledWatch?.();this.stopAutoDisabledWatch=undefined; this.clearRemovalOpenTimer(); this.removalVisible = false; this.removalLoadGeneration++; this.cancelVoiceCatalogLoad(); this.finishRemoteSpeech(false); this.previewConsentPending=false; this.previewPendingVoiceId='';this.previewSeq++; if (this.previewId || this.previewPlaying) { this.previewPlaying = false; this.previewId = ''; Speech.stopPreview().catch(() => {}); } }
   private consumeBack(): boolean { if (this.consentResolve) { this.finishRemoteSpeech(false); return true; } if (this.httpConsentBusy || this.removalBusy) { return true; } if (this.removalOpenTimer >= 0) { this.clearRemovalOpenTimer(); return true; } if (this.removalVisible) { this.removalVisible = false; return true; } if (this.editVisible) { if (!this.editSaving) { this.editVisible = false; } return true; } if (this.batch || this.sorting) { this.batch = false; this.sorting = false; this.selected = [];this.updateVoiceRows(); return true; } return false; }
   aboutToAppear(): void { this.updateNavigationInset(); this.backGate.handle = (): boolean => this.consumeBack(); this.activeChanged(); }
   aboutToDisappear(): void { if (this.pageShown) { this.hidePage(); } this.backGate.handle = (): boolean => false; }
@@ -133,6 +156,50 @@ export struct VoiceManagerContent {
   }
   private refreshNavigationInset():void {
     WindowStyle.settled().then(()=>{if(this.pageShown){this.updateNavigationInset();}});
+  }
+  private sheetBottomBandHeight():number {
+    if(this.sheetKeyboardInset>0){return 0;}
+    const editor=this.editVisible||this.editorSheetMounted;
+    const removal=this.removalVisible||this.removalSheetMounted;
+    if(!editor&&!removal){return 0;}
+    const type=editor?this.editorSheetType:this.removalSheetType;
+    // Native default bottom sheet is used on narrow windows. Once the
+    // SDK reports an actual type, that takes precedence over the default.
+    const bottom=type===undefined?this.sheetViewportWidth>0&&this.sheetViewportWidth<600:
+      type===SheetType.BOTTOM||type===SheetType.CONTENT_COVER;
+    return bottom?this.bottomInset():0;
+  }
+  private stopSheetViewport():void {
+    this.sheetViewportToken++;this.sheetViewportOff?.();this.sheetViewportOff=undefined;
+    this.sheetKeyboardInset=0;
+  }
+  private startSheetViewport():void {
+    this.stopSheetViewport();const token=this.sheetViewportToken;
+    const ui=this.getUIContext();this.sheetViewportWidth=ui.px2vp(WindowStyle.cachedWindowWidthPx());
+    WindowStyle.observeReaderViewport((width:number,_height:number,keyboard:number):void=>{
+      if(token!==this.sheetViewportToken||!this.pageShown)return;
+      if(width>0)this.sheetViewportWidth=ui.px2vp(width);
+      this.sheetKeyboardInset=ui.px2vp(Math.max(0,keyboard));
+    },(_top:number,bottom:number):void=>{
+      if(token!==this.sheetViewportToken||!this.pageShown)return;
+      if(bottom>=0)this.navigationInset=ui.px2vp(bottom);
+    }).then((off:()=>void):void=>{
+      if(token!==this.sheetViewportToken||!this.pageShown)off();else this.sheetViewportOff=off;
+    }).catch(()=>{});
+  }
+  private editorSheetAppearing():void {
+    this.editorSheetMounted=true;this.sheetStyle(true);
+  }
+  private editorSheetDisappeared():void {
+    if(!this.editVisible){this.editorSheetMounted=false;this.editorSheetType=undefined;}
+    this.sheetStyle(false);
+  }
+  private removalSheetAppearing():void {
+    this.removalSheetMounted=true;this.sheetStyle(true);
+  }
+  private removalSheetDisappeared():void {
+    if(!this.removalVisible){this.removalSheetMounted=false;this.removalSheetType=undefined;this.removalMultiSelect=false;this.removalSelected=[];}
+    this.sheetStyle(false);
   }
   private sheetStyle(open: boolean): void {
     if (!this.pageShown) { return; }
@@ -167,21 +234,51 @@ export struct VoiceManagerContent {
     if (!this.pageShown) { return; }
     const generation = ++this.voiceLoadGeneration;
     const active = (): boolean => this.pageShown && generation === this.voiceLoadGeneration;
-    this.loading = this.voices.length === 0; this.catalogPending = true; this.catalogPartial = false; this.loadError = ''; this.httpAuthorizedIds = [];
+    this.loading = this.voices.length === 0; this.catalogPending = true; this.catalogPartial = false; this.loadError = ''; this.httpAuthorizedIds = [];this.azureKeyReadyIds=[];
     // Start the bounded full catalogue in parallel with local first paint;
     // both share the same native/local discovery jobs.
     const full = Speech.voiceCatalog(true);full.catch(() => {});
     try {
+      let importedLocal:Voice[]=[];
+      try {
+        importedLocal=await Speech.importedVoiceCatalogForManagement();if(!active()){return;}
+        const known=this.voices.filter((voice:Voice):boolean=>!isImportedVoice(voice)).concat(importedLocal);
+        if(known.length||this.voices.length){this.publishVoiceCatalog(known);this.loading=false;}
+      }catch(_){if(!active()){return;}}
       if (!this.voices.length) {
         try { const local = await Speech.localVoiceCatalog(true); if (!active()) { return; } this.publishVoiceCatalog(local); this.loading = false; }
         catch (_) { if (!active()) { return; } }
       }
       const catalog = await full;
       if (!active()) { return; }
-      this.catalogPartial = catalog.systemIncomplete || catalog.extrasIncomplete;this.publishVoiceCatalog(catalog.voices,this.catalogPartial);
-      const authorized = catalog.voices.some((voice: Voice): boolean => isLegacyHttpVoice(voice)) ? await this.readHttpAuthorizations(catalog.voices) : [];
+      this.catalogPartial = catalog.systemIncomplete || catalog.extrasIncomplete;
+      const visible=catalog.voices.concat(importedLocal.filter((voice:Voice):boolean=>!catalog.voices.some((row:Voice):boolean=>row.id===voice.id)));
+      this.publishVoiceCatalog(visible,this.catalogPartial);
+      const authorized = visible.some((voice: Voice): boolean => isLegacyHttpVoice(voice)) ? await this.readHttpAuthorizations(visible) : [];
       if (!active()) { return; }
       this.httpAuthorizedIds = authorized;
+      // No network or speech request: read only local secure credential
+      // presence before the native Toggle can admit a tap.
+      const azureReady=await this.readAzureKeyIds(visible,active);
+      if(!active())return;
+      this.azureKeyReadyIds = azureReady;
+      const stale=visible.filter((v:Voice):boolean=>requiresOfficialVoiceCredential(v)&&v.enabled&&!this.azureToggleAllowed(v));
+      // Older builds may have persisted an enabled profile without a key.
+      // Repair only confirmed missing-key rows, not transient SecureStore locks.
+      for(const voice of stale){
+        if(!active())return;
+        try{
+          if((await SecureStore.get('voice:'+voice.id))!==''||!active())continue;
+          const disabled=JSON.parse(JSON.stringify(voice)) as Voice;disabled.enabled=false;
+          await VoiceLibrary.save(disabled);
+        }catch(_){}
+      }
+      if(stale.length&&active()){
+        this.publishVoiceCatalog(visible.map((v:Voice):Voice=>{
+          if(!requiresOfficialVoiceCredential(v)||this.azureToggleAllowed(v)||!v.enabled)return v;
+          const disabled=JSON.parse(JSON.stringify(v)) as Voice;disabled.enabled=false;return disabled;
+        }),this.catalogPartial);
+      }
     } catch (_) {
       if (!active()) { return; }
       if (this.voices.length) { this.catalogPartial = true; }
@@ -257,6 +354,20 @@ export struct VoiceManagerContent {
       if (active()) { this.toast('HTTP授权未完成，请重试'); await this.load(); }
     } finally { this.httpConsentBusy = false; }
   }
+  private async currentImportedPreviewVoice(voice:Voice):Promise<boolean>{
+    if(!isImportedVoice(voice)||!RemoteSpeechConsent.origin(voice.endpoint)){return false;}
+    const raw=JSON.parse(await Library.readSettingsPreference('voices','[]')) as Voice[];
+    if(!Array.isArray(raw)){return false;}
+    const rows=await VoiceLibrary.apply(raw);
+    const matches=rows.filter((row:Voice):boolean=>row.id===voice.id&&row.provider===voice.provider&&row.endpoint===voice.endpoint&&
+      row.voiceId===voice.voiceId&&row.model===voice.model&&row.hidden!==true);
+    if(matches.length!==1)return false;
+    if(hasNativeVoiceMarker(voice)||hasNativeVoiceMarker(matches[0])){
+      if(!hasNativeVoiceMarker(voice)||!hasNativeVoiceMarker(matches[0]))return false;
+      return nativeVoiceIdentity(voice)===nativeVoiceIdentity(matches[0]);
+    }
+    return true;
+  }
   private async preview(voice: Voice): Promise<void> {
     if (this.previewConsentPending || this.httpConsentBusy) { return; }
     if (this.previewId === voice.id && this.previewPlaying) {
@@ -267,7 +378,7 @@ export struct VoiceManagerContent {
     }
     const seq = ++this.previewSeq; const generation = this.voiceLoadGeneration;
     const active = (): boolean => this.pageShown && this.previewSeq===seq && generation===this.voiceLoadGeneration;
-    this.previewConsentPending = true;
+    this.previewConsentPending = true;this.previewPendingVoiceId=voice.id;
     try {
       // An unauthorized HTTP source is locally blocked, without needlessly
       // invoking system login. Recheck after the login await for revocation.
@@ -277,12 +388,15 @@ export struct VoiceManagerContent {
       if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => this.toast(message))) { return; }
       if (http && !await this.canUseHttpVoice(voice)) { if(active()){this.toast('请先授权此HTTP服务');} return; }
       if (!active()) { return; }
+      if(voice.provider==='plugin'&&!await Speech.requestVoiceConsent(voice,async():Promise<boolean>=>false,active)){return;}
+      if(!active())return;
       this.previewConsentPending = false;
       this.previewId = voice.id; this.previewPlaying = true;
-      await Speech.previewConcurrent(voice, voice.speed);
+      if(!http&&isImportedVoice(voice)){await Speech.previewImportedSample(voice,voice.speed,active);}
+      else{await Speech.previewConcurrent(voice, voice.speed);}
     }
     catch (e) { if (active()) { this.toast(listeningActionError(e as Error,'preview')); } }
-    finally { if (this.previewSeq === seq) { this.previewConsentPending = false; this.previewId = ''; this.previewPlaying = false; } }
+    finally { if (this.previewSeq === seq) { this.previewConsentPending = false;this.previewPendingVoiceId=''; this.previewId = ''; this.previewPlaying = false; } }
   }
   private async dropVoice(from: number, to: number): Promise<void> { await this.moveVoiceAt(from, to); }
   private async moveVoiceBy(voice: Voice, direction: number): Promise<void> {
@@ -314,8 +428,45 @@ export struct VoiceManagerContent {
     catch (e) { this.voices = previous; this.filter(); this.toast((e as Error).message); }
     finally { this.orderBusy = false; }
   }
+  private azureToggleAllowed(voice:Voice):boolean {
+    return !requiresOfficialVoiceCredential(voice)||this.azureKeyReadyIds.includes(voice.id);
+  }
+  private async readAzureKeyIds(voices:Voice[],active:()=>boolean):Promise<string[]>{
+    const candidates=voices.filter((voice:Voice):boolean=>requiresOfficialVoiceCredential(voice));
+    const ready:string[]=[];
+    for(let at=0;at<candidates.length;at+=4){
+      if(!active())return [];
+      const batch=candidates.slice(at,at+4);
+      try{
+        const flags=await voiceCatalogDeadline(Promise.all(batch.map((voice:Voice):Promise<boolean>=>this.azureKeyPresent(voice))),VOICE_CATALOG_EXTRAS_MS);
+        if(!active())return [];
+        for(let i=0;i<flags.length;i++){if(flags[i])ready.push(batch[i].id);}
+      }catch(_){return ready;}
+    }
+    return active()?ready:[];
+  }
+  private async azureKeyPresent(voice:Voice):Promise<boolean>{
+    if(!requiresOfficialVoiceCredential(voice))return true;
+    try{validateNativeVoiceCredential(voice,await SecureStore.get('voice:'+voice.id),true);return true;}catch(_){return false;}
+  }
   private async setEnabled(voice: Voice, value: boolean): Promise<void> {
-    if (this.catalogPending || this.httpConsentBusy) { return; }
+    if(this.httpConsentBusy){return;}
+    const pending=this.catalogPending;
+    if(voice.nativeAdapter!==undefined)voice=this.cardVoice(voice);
+    if(value===voice.enabled&&!voice.autoDisabled)return;
+    if(value&&requiresOfficialVoiceCredential(voice)){
+      const generation=this.voiceLoadGeneration;
+      if(!await this.azureKeyPresent(voice)||!this.pageShown||generation!==this.voiceLoadGeneration){
+        if(this.pageShown){this.azureKeyReadyIds=this.azureKeyReadyIds.filter((id:string):boolean=>id!==voice.id);this.toast(voice.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'请先填写本人百度临时 Access Token':(voice.nativeAdapter===NATIVE_BAIDU_ADAPTER?'请先在音色设置中填写自有百度 API Key':'请先在音色设置中填写 Azure Resource Key'));this.source.invalidate(voice.id,(v:Voice):string=>v.id);}return;
+      }
+    }
+    if(pending){
+      const generation=this.voiceLoadGeneration;
+      if(!isImportedVoice(voice)||isLegacyHttpVoice(voice)||!this.pageShown){return;}
+      try{if(!await this.currentImportedPreviewVoice(voice)){return;}}catch(_){if(this.pageShown){this.toast('音色尚未就绪，请重试');}return;}
+      if(!this.pageShown||generation!==this.voiceLoadGeneration){return;}
+      this.cancelVoiceCatalogLoad();
+    }
     if (value && isLegacyHttpVoice(voice)) {
       const generation = this.voiceLoadGeneration;
       if (!await this.canUseHttpVoice(voice) || !this.pageShown || generation !== this.voiceLoadGeneration) { if(this.pageShown){this.toast('请先授权此HTTP服务');this.filter();} return; }
@@ -328,12 +479,14 @@ export struct VoiceManagerContent {
     catch (e) {
       voice.enabled = previousEnabled;voice.autoDisabled=previousFailure;
       this.disabledIds = previousDisabled;
-      this.filter();
+      this.source.invalidate(voice.id,(v:Voice):string=>v.id);
       this.toast((e as Error).message || '音色开关未保存，请重试');
+      if(pending&&this.pageShown){this.load();}
       return;
     }
     Speech.refreshVoiceConfig();
     this.publishVoiceCatalog(this.voices,this.catalogPartial);
+    if(pending&&this.pageShown){this.load();}
   }
   private async requestLocalModelRemoval(id: string): Promise<void> {
     if (this.removing || this.batchBusy || this.catalogPending || !this.pageShown) { return; }
@@ -465,18 +618,20 @@ export struct VoiceManagerContent {
     this.removalLoading = false;
   }
   private toggleRemovalMultiSelect(): void {
-    if (this.removalBusy || this.removalLoading || this.removalCount === 0) { return; }
+    if (!this.pageShown || !this.removalVisible || this.removalBusy || this.removalLoading || this.removalCount === 0) { return; }
     this.removalMultiSelect = !this.removalMultiSelect;
     if (!this.removalMultiSelect) { this.removalSelected = []; }
   }
   private toggleRemovalEntry(key: string): void {
-    if (this.removalBusy || this.removalLoading) { return; }
-    this.removalMultiSelect = true;
+    // Only the existing top-right mode button may start multi-selection.
+    // A row click queued before mode exit or sheet close must not select.
+    if (!this.pageShown || !this.removalVisible || !this.removalMultiSelect || this.removalBusy || this.removalLoading ||
+      !this.removalEntries.some((entry:VoiceRemovalEntry):boolean=>entry.key()===key)) { return; }
     this.removalSelected = this.removalSelected.includes(key)
       ? this.removalSelected.filter((item: string): boolean => item !== key) : this.removalSelected.concat(key);
   }
   private async deleteRemovalEntries(): Promise<void> {
-    if (!this.pageShown || !this.removalVisible || this.removalBusy || this.removing || this.removalLoading) { return; }
+    if (!this.pageShown || !this.removalVisible || !this.removalMultiSelect || this.removalBusy || this.removing || this.removalLoading) { return; }
     const targets = this.removalEntries.filter((entry: VoiceRemovalEntry): boolean => this.removalSelected.includes(entry.key()));
     if (!targets.length) { return; }
     this.removalBusy = true;
@@ -485,7 +640,7 @@ export struct VoiceManagerContent {
     try {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '删除所选的 ' + targets.length + ' 项？',
-        message: '将从阅听删除所选导入项及其音色。原始文件和角色档案保留，当前朗读和试听将停止。',
+        message: '将从页音删除所选导入项及其音色。原始文件和角色档案保留，当前朗读和试听将停止。',
         buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '删除', color: $r('app.color.app_dialog_danger') }]
       });
       if (result.index !== 1 || !this.pageShown || !this.removalVisible) { return; }
@@ -548,10 +703,21 @@ export struct VoiceManagerContent {
       if (this.custom) {
         Speech.url(this.editEndpoint, 'audio/speech'); if (!this.editModel.trim() || !this.editVoiceId.trim()) { throw new Error('请填写模型名称和 voice ID'); }
         voice.id = this.editId || 'custom:' + Date.now(); this.editId = voice.id; voice.provider = 'openai'; voice.group = voice.group || '自定义'; voice.endpoint = this.editEndpoint.trim(); voice.model = this.editModel.trim(); voice.voiceId = this.editVoiceId.trim();
+        if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){
+          if(nativeVoiceIdentity(voice)!==nativeVoiceIdentity(this.edited)){throw new Error('原生音色服务地址、模型和音色ID不可在此修改，请导入新配置');}
+          validateNativeVoiceCredential(voice,this.editKey,false);
+          if(requiresOfficialVoiceCredential(voice)&&!this.editKey.trim()){voice.enabled=false;}
+        }
         if(voice.autoDisabled&&(voice.endpoint!==this.edited.endpoint||voice.model!==this.edited.model||voice.voiceId!==this.edited.voiceId||this.editKey.trim()!==await SecureStore.get('voice:'+voice.id)))voice.autoDisabled=undefined;
         await SecureStore.set('voice:' + voice.id, this.editKey.trim()); await VoiceLibrary.upsertCustom(voice);
       }
-      await VoiceLibrary.save(voice, nameEdited); Speech.refreshVoiceConfig();
+      await VoiceLibrary.save(voice, nameEdited);
+      if(voice.nativeAdapter!==undefined&&requiresOfficialVoiceCredential(voice)){
+        const ids=this.azureKeyReadyIds.filter((id:string):boolean=>id!==voice.id);
+        if(this.editKey.trim())ids.push(voice.id);
+        this.azureKeyReadyIds=ids;
+      }
+      Speech.refreshVoiceConfig();
       // The confirmed local write is authoritative; refresh the affected row before
       // waiting on a bounded remote/native catalogue discovery.
       this.editVisible = false;
@@ -600,13 +766,15 @@ export struct VoiceManagerContent {
         this.previewId = ''; this.previewPlaying = false;
         await Speech.stopPreview();
       }
-      let blocked = 0;
+      let blocked = 0;let azureBlocked=0;
       for (const voice of this.voices.filter((item: Voice) => ids.includes(item.id))) {
+        if(enabled&&!remove&&requiresOfficialVoiceCredential(voice)&&!await this.azureKeyPresent(voice)){azureBlocked++;continue;}
         if (enabled && !remove && isLegacyHttpVoice(voice) && !await this.canUseHttpVoice(voice)) { blocked++; continue; }
         if (!this.pageShown) { return; }
         if (remove) { voice.hidden = true; } else { voice.enabled = enabled;if(enabled)voice.autoDisabled=undefined; } await VoiceLibrary.save(voice);
       }
       if (blocked>0) { this.toast(blocked+' 款HTTP音色尚未授权，未启用'); }
+      if(azureBlocked>0){this.toast(azureBlocked+' 款官方音色未填写服务密钥，未启用');}
       Speech.refreshVoiceConfig();
       this.selected = []; this.batch = false; await this.load();
     } catch (e) { this.toast((e as Error).message || '批量操作未保存，请重试'); await this.load(); } finally { this.batchBusy = false; }
@@ -626,7 +794,7 @@ export struct VoiceManagerContent {
           .onClick(() => this.toggleRemovalMultiSelect())
         Button({ type: ButtonType.Circle }) { AppIcon({ name: 'check', iconSize: 22, tone: this.removalSelected.length > 0 ? 'danger' : 'muted' }) }
           .id('voiceRemovalConfirm').width(44).height(44).padding(0).backgroundColor(Color.Transparent)
-          .enabled(!this.removalBusy && !this.removalLoading && this.removalSelected.length > 0)
+          .enabled(this.removalMultiSelect && !this.removalBusy && !this.removalLoading && this.removalSelected.length > 0)
           .accessibilityText(this.removalBusy ? '正在删除' : '删除所选 ' + this.removalSelected.length + ' 项')
           .onClick(() => this.deleteRemovalEntries())
       }.width('100%').alignItems(VerticalAlign.Center)
@@ -661,8 +829,8 @@ export struct VoiceManagerContent {
               }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 12, right: 12, top: 8, bottom: 8 })
                 .backgroundColor(this.tv().surfaceAlt).borderRadius(12).enabled(!this.removalBusy)
                 .id('voiceRemovalRow_' + entry.key()).focusable(true).accessibilityGroup(true)
-                .accessibilityText(entry.name + '，' + entry.detail).accessibilitySelected(this.removalSelected.includes(entry.key()))
-                .onClick(() => this.toggleRemovalEntry(entry.key()))
+                .accessibilityText(entry.name + '，' + entry.detail).accessibilitySelected(this.removalMultiSelect && this.removalSelected.includes(entry.key()))
+                .onClick(this.removalMultiSelect ? () => this.toggleRemovalEntry(entry.key()) : undefined)
             }
           }, (entry: VoiceRemovalEntry): string => entry.key())
         }.id('voiceRemovalList').width('100%').layoutWeight(1).scrollBar(BarState.Auto)
@@ -717,11 +885,11 @@ export struct VoiceManagerContent {
           TextArea({ text: this.editDescription, placeholder: '例如：清亮、沉稳、温柔叙事，用于角色匹配' }).id('voiceEditDescription').height(84).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).maxLength(300).backgroundColor(this.tv().field).onChange((v: string) => this.editDescription = v)
           Row({ space: 12 }) { Text('默认语速').fontSize(14).fontColor(this.tv().text); Slider({ value: this.editSpeed, min: 0.5, max: 2, step: 0.1 }).layoutWeight(1).height(44).selectedColor(this.tv().accent).onChange((v: number) => this.editSpeed = Math.round(v * 10) / 10); Text(this.editSpeed.toFixed(1) + '×').fontSize(15).fontColor(this.tv().text).width(42) }.width('100%')
           if (this.custom) {
-            Text('OpenAI 兼容 TTS').fontSize(14).fontColor(this.tv().muted).width('100%')
-            TextInput({ text: this.editEndpoint, placeholder: '接口基础地址 https://…/v1' }).id('voiceEditEndpoint').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editEndpoint = v)
-            TextInput({ text: this.editModel, placeholder: '模型名称' }).id('voiceEditModel').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editModel = v)
-            TextInput({ text: this.editVoiceId, placeholder: 'voice ID' }).id('voiceEditId').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editVoiceId = v)
-            TextInput({ text: this.editKey, placeholder: 'API Key' }).id('voiceEditKey').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).type(InputType.Password).onChange((v: string) => this.editKey = v)
+            Text(this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?'Azure Speech · 自有资源，可能计费':(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'百度短文本 · 本人临时 Access Token，可能计费':this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?'百度语音 · 自有资源，可能计费':(this.edited.nativeAdapter===NATIVE_JSON_WAV_ADAPTER?'JSON 音频接口 · 核实服务额度':(this.edited.nativeAdapter===NATIVE_MULTIPART_PCM_ADAPTER?'JSON 分段 PCM · 核实服务额度':'OpenAI 兼容 TTS')))).fontSize(14).fontColor(this.tv().muted).width('100%')
+            TextInput({ text: this.editEndpoint, placeholder: '接口基础地址 https://…/v1' }).id('voiceEditEndpoint').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editEndpoint = v)
+            TextInput({ text: this.editModel, placeholder: '模型名称' }).id('voiceEditModel').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editModel = v)
+            TextInput({ text: this.editVoiceId, placeholder: 'voice ID' }).id('voiceEditId').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editVoiceId = v)
+            TextInput({ text: this.editKey, placeholder: this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?'Azure Resource Key':(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'百度临时 Access Token':this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?'百度 API Key':'API Key') }).id('voiceEditKey').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).type(InputType.Password).onChange((v: string) => this.editKey = v)
           }
         }.width('100%')
       }.width('100%').constraintSize({ maxHeight: this.voiceEditorBodyMaxHeight() }).align(Alignment.TopStart).scrollBar(BarState.Auto)
@@ -824,7 +992,7 @@ export struct VoiceManagerContent {
                 if (!this.batch && !this.sorting) {
                   Row({ space: 0 }) {
                     Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: 'voice-edit', iconSize: 16 }) }.width(44).height(44) }.id('voiceSettings_' + voice.id).enabled(!this.catalogPending).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('音色设置').onClick(() => this.edit(this.cardVoice(voice)))
-                    Row() { Toggle({ type: ToggleType.Switch, isOn: voice.enabled && this.httpAllowed(voice) }).id('voiceEnabled_' + voice.id).enabled(!this.catalogPending && !this.httpConsentBusy && this.httpAllowed(voice)).accessibilityText('启用 ' + voice.name).selectedColor(this.tv().accent).margin(0).width(32).height(20).responseRegion({ x: -6, y: -12, width: 44, height: 44 }).onChange((value: boolean) => this.setEnabled(voice, value)) }.width(44).height(44).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+                    Row() { Toggle({ type: ToggleType.Switch, isOn: this.cardVoice(voice).enabled && this.httpAllowed(voice) && this.azureToggleAllowed(voice) }).id('voiceEnabled_' + voice.id).enabled((!this.catalogPending || (isImportedVoice(voice) && !isLegacyHttpVoice(voice))) && !this.httpConsentBusy && this.httpAllowed(voice) && this.azureToggleAllowed(voice)).accessibilityText('启用 ' + voice.name).selectedColor(this.tv().accent).margin(0).width(32).height(20).responseRegion({ x: -6, y: -12, width: 44, height: 44 }).onClick(() => { const current=this.cardVoice(voice);this.setEnabled(current,!current.enabled); }) }.width(44).height(44).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
                     Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: this.previewId === voice.id && this.previewPlaying ? 'pause' : 'play', iconSize: 16, tone: this.previewId === voice.id && this.previewPlaying ? 'accent' : 'normal' }) }.width(44).height(44) }.id('voicePreview_' + voice.id).enabled(!this.httpConsentBusy && this.httpAllowed(voice)).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('试听 ' + voice.name + '，AI生成').onClick(() => { this.preview(this.cardVoice(voice)).catch((e: Error) => { this.previewPlaying = false; this.toast(listeningActionError(e,'preview')); }); })
                     Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger' }) }.width(44).height(44) }.id('voiceRemove_' + voice.id).enabled(!this.catalogPending).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('删除音色').onClick(() => this.remove(this.cardVoice(voice)))
                   }.id('voiceActions_' + voice.id).alignItems(VerticalAlign.Center)
@@ -847,13 +1015,21 @@ export struct VoiceManagerContent {
           .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .transition(settingsBackdropTransition())
       }
+      // Only paint the actual navigation band behind the native bottom sheet.
+      // This is a non-interactive surface, not editor padding or a list item.
+      if(this.sheetBottomBandHeight()>0){
+        Row().id('voiceSheetBottomSurface').width('100%').height(this.sheetBottomBandHeight())
+          .backgroundColor(this.tv().surface)
+          .background(this.tv().surface, { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.BOTTOM] })
+          .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+      }
       Row().id('voiceRemovalSheetHost').width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.removalVisible, this.removalPanel(), { height: '70%', showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.removalBusy) { action.dismiss(); } }, onDisappear: (): void => this.sheetStyle(false) })
+        .bindSheet($$this.removalVisible, this.removalPanel(), { height: '70%', showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.removalBusy) { action.dismiss(); } }, onTypeDidChange: (type: SheetType): void => { if(this.pageShown&&(this.removalVisible||this.removalSheetMounted)){this.removalSheetType=type;} }, onWillAppear: (): void => this.removalSheetAppearing(), onDisappear: (): void => this.removalSheetDisappeared() })
     }.width('100%').height(WindowStyle.fullWindowLayout() ? '100%' : (this.navigationInset >= 0 ? LayoutPolicy.matchParent : '100%'))
       .ignoreLayoutSafeArea(!WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaType.SYSTEM] : [], !WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaEdge.BOTTOM] : [])
       .backgroundColor(this.tv().bg)
       .background(this.tv().bg, { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM] })
-      .bindSheet($$this.editVisible, this.editor(), { height: SheetSize.FIT_CONTENT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.editSaving) { action.dismiss(); } }, onWillAppear: (): void => this.sheetStyle(true), onDisappear: (): void => this.sheetStyle(false) })
+      .bindSheet($$this.editVisible, this.editor(), { height: SheetSize.FIT_CONTENT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.editSaving) { action.dismiss(); } }, onTypeDidChange: (type: SheetType): void => { if(this.pageShown&&(this.editVisible||this.editorSheetMounted)){this.editorSheetType=type;} }, onWillAppear: (): void => this.editorSheetAppearing(), onDisappear: (): void => this.editorSheetDisappeared() })
   }
 }
 

@@ -141,8 +141,7 @@ export class Plugins {
    * plugin configuration epoch. Only the opaque digest is persisted in consent;
    * no account ID, secret, URL path, source sentence or local path is stored. */
   private static async routeBinding(record:PluginRecord,voiceId:string):Promise<string> {
-    if(!(record.manifest.domains||[]).some((d:string):boolean=>d.startsWith('*.'))||
-        !(record.manifest.contributes.tts?.voices||[]).some((item:PluginVoice):boolean=>item.id===voiceId)) { return ''; }
+    if(!(record.manifest.contributes.tts?.voices||[]).some((item:PluginVoice):boolean=>item.id===voiceId)) { return ''; }
     const epoch=await Library.setting('remoteSpeechRouteEpochV1:'+record.manifest.id,'legacy');
     const bytes=new util.TextEncoder().encodeInto(JSON.stringify([record.manifest.id,record.manifest.version,record.directory,voiceId,epoch]));
     try{
@@ -198,7 +197,7 @@ export class Plugins {
   /** Foreground consent only. An observed wildcard is never itself a grant:
    * only this exact current voice/package binding and exact origin can permit
    * its future synthesis; a changed region remains fail-closed. */
-  static async requestVoiceConsent(record:PluginRecord,voiceId:string,_confirm:(message:string)=>Promise<boolean>,requireObserved:boolean=false):Promise<boolean> {
+  static async requestVoiceConsent(record:PluginRecord,voiceId:string,_confirm:(message:string)=>Promise<boolean>,requireObserved:boolean=false,explicitUse:boolean=false,active:()=>boolean=():boolean=>true):Promise<boolean> {
     if(!record.manifest.permissions.includes('network')||!RemoteSpeechConsent.transportSupported()){return true;}
     await RemoteSpeechConsent.requireNetworkEnabled();
     const generation=Plugins.routeGenerations.get(record.manifest.id)||0;
@@ -207,7 +206,17 @@ export class Plugins {
     const observed=(Plugins.observedRoutes.get(binding)||[]).filter((origin:string):boolean=>pluginNetworkMatch(record.manifest.domains||[],origin)==='dynamic');
     if(generation!==(Plugins.routeGenerations.get(record.manifest.id)||0)||requireObserved&&(!binding||!observed.length)){return false;}
     if(!fixed.length&&!observed.length){throw Plugins.routeError(undefined,PLUGIN_INVALID_ROUTE_MESSAGE);}
-    if(fixed.length){await RemoteSpeechConsent.requireOrigins('tts',fixed);}
+    for(const origin of fixed){
+      if(await RemoteSpeechConsent.allowed('tts',origin)||binding&&await RemoteSpeechConsent.allowed('tts',origin,binding))continue;
+      if(!explicitUse||requireObserved||!binding||!active())throw Plugins.routeError(undefined,PLUGIN_FIXED_PERMISSION_MESSAGE);
+      const revision=RemoteSpeechConsent.generation();
+      const current=async():Promise<boolean>=>{
+        if(!active()||generation!==(Plugins.routeGenerations.get(record.manifest.id)||0))return false;
+        const installed=(await Plugins.list()).find((row:PluginRecord):boolean=>row.manifest.id===record.manifest.id&&row.directory===record.directory&&row.manifest.version===record.manifest.version);
+        return !!installed&&pluginVoiceFixedOrigins(installed.manifest.id,installed.manifest.version,voiceId,installed.manifest.domains||[]).includes(origin)&&await Plugins.routeBinding(installed,voiceId)===binding&&active();
+      };
+      if(!await RemoteSpeechConsent.approveTtsScope(origin,binding,revision,current))throw Plugins.routeError(undefined,PLUGIN_FIXED_PERMISSION_MESSAGE);
+    }
     if(observed.length){if(!binding){return false;}await RemoteSpeechConsent.requireOrigins('tts',observed,binding);}
     return generation===(Plugins.routeGenerations.get(record.manifest.id)||0);
   }
@@ -221,7 +230,9 @@ export class Plugins {
       const consent=RemoteSpeechConsent.generation();
       const domains=record.manifest.domains||[];
       const fixed=pluginVoiceFixedOrigins(record.manifest.id,record.manifest.version,voiceId,domains);
-      if (!fixed.length || !await RemoteSpeechConsent.checkOrigins('tts',fixed)) { return false; }
+      if(!fixed.length)return false;
+      const chosenBinding=await Plugins.routeBinding(record,voiceId);
+      for(const origin of fixed){if(!await RemoteSpeechConsent.allowed('tts',origin)&&(!chosenBinding||!await RemoteSpeechConsent.allowed('tts',origin,chosenBinding)))return false;}
       if (domains.some((domain:string):boolean=>domain.startsWith('*.'))) {
         if (!pluginKnownEdgeRoute(record.manifest.id,record.manifest.version,voiceId)) { return false; }
         const binding=await Plugins.routeBinding(record,voiceId);
@@ -235,7 +246,7 @@ export class Plugins {
   private static async hasOrdinaryEdgePreviewGrant(record:PluginRecord,route:PluginSynthesisRoute):Promise<boolean> {
     if(!route.binding){return false;}
     const generation=RemoteSpeechConsent.generation();
-    const fixed=await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com');
+    const fixed=await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com')||await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com',route.binding);
     const origins=fixed ? await RemoteSpeechConsent.grantedTtsOrigins(route.binding) : [];
     if(!Plugins.routeCurrent(route)||!RemoteSpeechConsent.current(generation)){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
     // The presence of a previous exact scoped grant only decides the runtime.
@@ -264,7 +275,7 @@ export class Plugins {
     try { await RemoteSpeechConsent.requireNetworkEnabled(); } catch (error) { throw Plugins.routeError(route, (error as Error).message); }
     const sampleEdge:boolean=!!route&&route.samplePreview&&route.sampleVerified&&!!route.binding&&pluginKnownEdgeRoute(route.pluginId,route.version,route.voiceId);
     if(sampleEdge&&route){
-      if(!await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com')){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
+      if(!await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com')&&!await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com',route.binding)){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
       if(!pluginEdgeSampleRequestAllowed(input.url,input.method,input.body,input.bodyBase64,route.voiceId)||!pluginEdgeSampleHeadersAllowed(input.url,input.headers||{})){throw Plugins.routeError(route,PLUGIN_INVALID_ROUTE_MESSAGE);}
       if(match==='dynamic'&&route){Plugins.observeRoute(route.binding,origin);}
     }else if(match==='dynamic'){
@@ -276,7 +287,7 @@ export class Plugins {
         throw Plugins.routeError(route,PLUGIN_ROUTE_PERMISSION_MESSAGE);
       }
     }else{
-      try{await RemoteSpeechConsent.require('tts',origin);}catch(_){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
+      try{if(!route||!route.binding||!await RemoteSpeechConsent.allowed('tts',origin,route.binding)){await RemoteSpeechConsent.require('tts',origin);}}catch(_){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
     }
     if((route&&!Plugins.routeCurrent(route))||!RemoteSpeechConsent.current(consentGeneration)){
       throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);

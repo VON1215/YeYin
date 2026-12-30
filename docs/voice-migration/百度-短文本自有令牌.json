@@ -1,0 +1,85 @@
+{
+  "format": "yueting.native-voices",
+  "version": 1,
+  "voices": [
+    {
+      "adapter": "baidu-short-speech-v1",
+      "authentication": "baidu-access-token",
+      "name": "度小美",
+      "endpoint": "https://tsn.baidu.com/text2audio",
+      "model": "baidu-short",
+      "voiceId": "0",
+      "gender": "女",
+      "ages": [],
+      "description": "标准女主播；资讯；基础音库；中文/英文"
+    },
+    {
+      "adapter": "baidu-short-speech-v1",
+      "authentication": "baidu-access-token",
+      "name": "度小宇",
+      "endpoint": "https://tsn.baidu.com/text2audio",
+      "model": "baidu-short",
+      "voiceId": "1",
+      "gender": "男",
+      "ages": [],
+      "description": "亲切男声；对话助手；基础音库；中文/英文"
+    },
+    {
+      "adapter": "baidu-short-speech-v1",
+      "authentication": "baidu-access-token",
+      "name": "度逍遥",
+      "endpoint": "https://tsn.baidu.com/text2audio",
+      "model": "baidu-short",
+      "voiceId": "3",
+      "gender": "男",
+      "ages": [],
+      "description": "情感男声；小说；基础音库；中文/英文"
+    },
+    {
+      "adapter": "baidu-short-speech-v1",
+      "authentication": "baidu-access-token",
+      "name": "度丫丫",
+      "endpoint": "https://tsn.baidu.com/text2audio",
+      "model": "baidu-short",
+      "voiceId": "4",
+      "gender": "未知",
+      "ages": [
+        "儿童"
+      ],
+      "description": "童声；小说；基础音库；中文/英文"
+    },
+    {
+      "adapter": "baidu-short-speech-v1",
+      "authentication": "baidu-access-token",
+      "name": "度博文",
+      "endpoint": "https://tsn.baidu.com/text2audio",
+      "model": "baidu-short",
+      "voiceId": "106",
+      "gender": "男",
+      "ages": [],
+      "description": "专业男主播；资讯；精品音库；中文/英文"
+    },
+    {
+      "adapter": "baidu-short-speech-v1",
+      "authentication": "baidu-access-token",
+      "name": "度小雯",
+      "endpoint": "https://tsn.baidu.com/text2audio",
+      "model": "baidu-short",
+      "voiceId": "4100",
+      "gender": "女",
+      "ages": [],
+      "description": "活力女主播；资讯；臻品音库；中文/英文"
+    },
+    {
+      "adapter": "baidu-short-speech-v1",
+      "authentication": "baidu-access-token",
+      "name": "度博文",
+      "endpoint": "https://tsn.baidu.com/text2audio",
+      "model": "baidu-short",
+      "voiceId": "4106",
+      "gender": "男",
+      "ages": [],
+      "description": "专业男主播；资讯；臻品音库；中文/英文"
+    }
+  ]
+}

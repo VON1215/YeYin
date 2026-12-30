@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
+import {VoicePlaybackScheduler as AudioBuffer} from '../entry/src/main/ets/service/VoicePlaybackScheduler.ts';
 import {DownloadFailureCache} from '../entry/src/main/ets/service/BuiltinVoices.ts';
 function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return{resolve,promise};}
 function harness(){
  const starts=[],stops=[],main={token:73,id:'original-book'};
- const context={GeneratedServiceGate:{async require(){return 1},current:()=>true,assert(){},subscribe(){},watch(){return ()=>{}}},VOICE_PREVIEW_SAMPLE:pluginRouteFixture.VOICE_PREVIEW_SAMPLE,DownloadFailureCache,console:{info(){},warn(){}},LocalSynthesis:{cancel(channel){stops.push(channel);}},setTimeout,clearTimeout};
+ const context={GeneratedServiceGate:{async require(){return 1},current:()=>true,assert(){},subscribe(){},watch(){return ()=>{}}},VOICE_PREVIEW_SAMPLE:pluginRouteFixture.VOICE_PREVIEW_SAMPLE,AudioBuffer,DownloadFailureCache,console:{info(){},warn(){}},LocalSynthesis:{cancel(channel){stops.push(channel);}},setTimeout,clearTimeout};
  const s=fs.readFileSync(new URL('../entry/src/main/ets/service/Speech.ets',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'')+'\nglobalThis.service=Speech;';
  const checkListeningRegistration=attachListeningIdleRegistration(context);
  vm.runInNewContext(stripTypeScriptTypes(s),context);checkListeningRegistration();
@@ -85,4 +86,53 @@ test('only the actual fixed-content preview generation can select the plugin sam
  await context.actual.synthesize(context.VOICE_PREVIEW_SAMPLE,v,1,3,2,false);
  await context.actual.synthesize(context.VOICE_PREVIEW_SAMPLE,v,1,0,2,true);
  assert.deepEqual(calls,['An invented private passage.',context.VOICE_PREVIEW_SAMPLE,'sample','sample']);
+});
+test('remote preview cancellation resolves the caller immediately, admits replacement without stopping narration, and discards late old audio',async()=>{
+ const h=harness(),old=deferred(),next=deferred(),starts=[],aborts=[],played=[];
+ h.speech.synthesize=async(_text,v,_token,_gen,_audioGen,_sample,work)=>{
+  assert.ok(work&&work.current());starts.push(v.id);work.onCancel(()=>aborts.push(v.id));
+  await (v.id==='old'?old.promise:next.promise);return {id:v.id};
+ };
+ h.speech.previewFileAudio=async result=>played.push(result.id);
+ const oldRequest=h.speech.previewConcurrent({id:'old',provider:'openai'},1,'old',1);
+ await tick();assert.deepEqual(starts,['old']);
+ const nextRequest=h.speech.previewConcurrent({id:'next',provider:'openai'},1,'next',2);
+ await tick();
+ assert.deepEqual(starts,['old','next']);assert.deepEqual(aborts,['old']);
+ await Promise.race([oldRequest,new Promise((_,reject)=>setTimeout(()=>reject(Error('caller waited for native settle')),250))]);
+ await h.speech.stopPreview(1);assert.deepEqual(aborts,['old']);
+ next.resolve();await nextRequest;
+ old.resolve();await tick();
+ assert.deepEqual(played,['next']);mainIntact(h);
+});
+
+test('rapid replacements give only two active preview adapters; queued stale jobs never dispatch',async()=>{
+ const h=harness(),gates=new Map(),starts=[],aborts=[],played=[];
+ for(let i=0;i<6;i++)gates.set(String(i),deferred());
+ h.speech.synthesize=async(_text,v,_token,_gen,_audioGen,_sample,work)=>{
+  assert.ok(work.current());starts.push(v.id);work.onCancel(()=>aborts.push(v.id));await gates.get(v.id).promise;return {id:v.id};
+ };
+ h.speech.previewFileAudio=async result=>played.push(result.id);
+ const requests=[];
+ for(let i=0;i<6;i++){requests.push(h.speech.previewConcurrent({id:String(i),provider:'openai'},1,'same',i+1));await tick();}
+ assert.deepEqual(starts,['0','1']);assert.deepEqual(aborts,['0','1']);
+ // Both active adapters still hold their native lanes, despite prior caller cancellation.
+ await Promise.all(requests.slice(0,5));
+ gates.get('0').resolve();await tick();assert.deepEqual(starts,['0','1','5']);
+ gates.get('5').resolve();await requests[5];
+ gates.get('1').resolve();await tick();
+ assert.deepEqual(played,['5']);mainIntact(h);
+});
+
+test('preview transport ownership uses its own set and narration stop cannot destroy those clients',()=>{
+ const source=fs.readFileSync(new URL('../entry/src/main/ets/service/Speech.ets',import.meta.url),'utf8');
+ assert.match(source,/private static previewClients: Set<http\.HttpRequest> = new Set\(\)/);
+ assert.match(source,/const clients = previewGen > 0 \? Speech\.previewClients : Speech\.clients;/);
+ assert.match(source,/requestHttpVoice\(voice,text,stillValid,clients,/);
+ assert.match(source,/synthesizeNativeVoice\(voice,text,stillValid,work,clients,sampleScope\)/);
+ const stop=source.slice(source.indexOf('static async stop(reason:'),source.indexOf('static async pause()'));
+ const previewStop=source.slice(source.indexOf('static async stopPreview('),source.indexOf('static async previewConcurrent('));
+ assert.doesNotMatch(stop,/previewClients|previewBuffer/);
+ assert.doesNotMatch(previewStop,/Speech\.clients|Speech\.buffer|Speech\.stop\(/);
+ assert.match(previewStop,/Speech\.previewBuffer\?\.cancelKey\(key\)/);
 });

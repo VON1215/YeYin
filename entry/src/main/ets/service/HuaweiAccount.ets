@@ -370,6 +370,7 @@ export class HuaweiAccount {
   }
 
   private static async authorize(context: common.UIAbilityContext, generation: number, interactive: boolean): Promise<HuaweiAccountStatus> {
+    let stage: string = 'local-preflight';
     try {
       const saved = await Library.readSettingsPreference(HuaweiAccount.restoreKey, '');
       if (generation !== HuaweiAccount.generation) { return HuaweiAccount.status(); }
@@ -383,6 +384,7 @@ export class HuaweiAccount {
       if (generation !== HuaweiAccount.generation) { return HuaweiAccount.status(); }
       if (!configured) { return HuaweiAccount.update('unavailable', '当前安装包未配置华为账号登录，暂无法授权'); }
       const state = util.generateRandomUUID();
+      stage = 'accountkit';
       const provider = new authentication.HuaweiIDProvider();
       const request = provider.createLoginWithHuaweiIDRequest();
       request.forceLogin = interactive;
@@ -390,6 +392,7 @@ export class HuaweiAccount {
       request.nonce = util.generateRandomUUID();
       const controller = new authentication.AuthenticationController(context);
       const response = await controller.executeRequest(request) as authentication.LoginWithHuaweiIDResponse;
+      stage = 'local-completion';
       if (generation !== HuaweiAccount.generation) { return HuaweiAccount.status(); }
       if (response.state !== state || !response.data?.authorizationCode || !response.data.authorizationCode.trim()) {
         return HuaweiAccount.update('signedOut', '华为账号授权校验失败，请重试');
@@ -439,7 +442,13 @@ export class HuaweiAccount {
       return HuaweiAccount.update('authorized', '已完成华为账号授权，尚未绑定同步服务');
     } catch (error) {
       if (generation !== HuaweiAccount.generation) { return HuaweiAccount.status(); }
-      const code = (error as BusinessError).code;
+      // Never surface native error.message, response data, or identifiers.
+      // The stage separates local storage/config failures from AccountKit.
+      if (stage !== 'accountkit') {
+        return HuaweiAccount.update('signedOut', stage === 'local-completion' ? '华为账号本地授权处理失败，请重试' : '华为账号本地检查失败，请重试');
+      }
+      const code = (error as BusinessError)?.code;
+      const suffix = typeof code === 'number' && Number.isSafeInteger(code) && code > 0 && code <= 9999999999 ? '（错误码：' + code + '）' : '（账号服务未返回有效错误码）';
       if (!interactive && (code === 1001502001 || code === 1001502002)) {
         ++HuaweiAccount.intentGeneration;
         HuaweiAccount.restoreBlocked = true;
@@ -450,11 +459,15 @@ export class HuaweiAccount {
         }
         if (generation !== HuaweiAccount.generation) { return HuaweiAccount.status(); }
       }
-      if (code === 1001502012) { return HuaweiAccount.update('signedOut', '已取消华为账号授权'); }
-      if (code === 1001500001) { return HuaweiAccount.update('unavailable', '当前安装包的华为账号签名校验失败'); }
-      if (code === 1001502001) { return HuaweiAccount.update('signedOut', '请在系统设置登录华为账号后重试'); }
-      if (code === 801 || code === 1001500004) { return HuaweiAccount.update('unavailable', '当前设备不支持华为账号授权'); }
-      return HuaweiAccount.update('signedOut', '华为账号授权失败，请稍后重试');
+      if (code === 1001502012) { return HuaweiAccount.update('signedOut', '已取消华为账号授权' + suffix); }
+      if (code === 1001500001) { return HuaweiAccount.update('unavailable', '当前安装包的华为账号签名校验失败' + suffix); }
+      if (code === 1001502001) { return HuaweiAccount.update('signedOut', '请在系统设置登录华为账号后重试' + suffix); }
+      if (code === 801) { return HuaweiAccount.update('unavailable', '当前设备不支持华为账号授权' + suffix); }
+      if (code === 1001500004) { return HuaweiAccount.update('unavailable', '当前华为账号不支持该授权功能' + suffix); }
+      if (code === 1001502003) { return HuaweiAccount.update('signedOut', '华为账号授权参数无效，请联系开发者检查配置' + suffix); }
+      if (code === 1001502005) { return HuaweiAccount.update('signedOut', '华为账号网络错误，请检查网络后重试' + suffix); }
+      if (code === 1001502014) { return HuaweiAccount.update('signedOut', '华为账号授权权限尚未获批或生效' + suffix); }
+      return HuaweiAccount.update('signedOut', '华为账号授权失败，请稍后重试' + suffix);
     }
   }
 

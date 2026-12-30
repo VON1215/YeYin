@@ -354,3 +354,19 @@ test('logout during background profile or avatar fetch never resurrects prior di
   assert.equal(h.displayEvents.at(-1).revision,revision);
  }
 });
+
+test('login failures provide only bounded AccountKit numeric diagnostics and accurate cause categories',async()=>{
+ for(const [fail,word] of [[1001500001,'签名'],[1001500004,'当前华为账号不支持'],[1001502003,'参数'],[1001502005,'网络'],[1001502014,'权限'],[1001502009,'授权'],[801,'设备']]){
+  const h=harness({fail});const status=await h.account.login({});
+  assert.notEqual(status.phase,'authorized');assert.match(status.message,new RegExp(String(fail)));assert.match(status.message,new RegExp(word));
+  assert.doesNotMatch(status.message,/DO NOT LEAK|fixture credential|secret-fixture|123456789/);
+  assert.equal(h.pref.size,0);
+ }
+ for(const fail of ['synthetic-private-value',10000000000,-1,Infinity,1.5]){
+  const h=harness({fail});const status=await h.account.login({});
+  assert.equal(status.phase,'signedOut');assert.match(status.message,/未返回有效错误码/);
+  assert.doesNotMatch(status.message,/synthetic-private-value|DO NOT LEAK|10000000000|Infinity/);
+ }
+ const local=harness({saveFail:true});const status=await local.account.login({});
+ assert.notEqual(status.phase,'authorized');assert.match(status.message,/本地.*失败/);assert.doesNotMatch(status.message,/disk|secret-fixture/);
+});

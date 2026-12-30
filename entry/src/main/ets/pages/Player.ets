@@ -10,6 +10,7 @@ import { ReplacementStore } from '../service/ReplacementStore';
 import { replaceText } from '../service/Replacements';
 import { PlayerSentence, PlayerParagraph, playerParagraphRenderKey, toPlayerSentences, playerSentenceIndex, adjacentPlayerSentence, playerStatusLabel, playerProgressLabel, playerBlockFontSize, playerBlockLineHeight, playerTextIndent, playerParagraphGap, playerListGutter, playerTextInset } from '../service/PlayerView';
 import { PlayerParagraphSource } from '../service/PlayerParagraphSource';
+import { readingSessionGate } from '../service/ReadingSessionGate';
 import { playerChapterCache, playerChapterCacheKey, pickPlayerBook, parsePlayerSpeechAnchor, PlayerSpeechAnchor } from '../service/PlayerLoad';
 import { PlayerFollowScroll, PLAYER_FOLLOW_RESUME_MS } from '../service/PlayerFollowScroll';
 import { PlayerChapterNavigation } from '../service/PlayerChapterNavigation';
@@ -388,6 +389,7 @@ export struct PlayerBody {
       }
       chapter = Math.min(selected.chapters.length - 1, Math.max(0, Number.isFinite(chapter) ? Math.floor(chapter) : 0));
       this.book = JSON.parse(JSON.stringify(selected)) as Book;
+      readingSessionGate.copy(selected,this.book);
       if (!wasDisplayed) { this.chapter = chapter; this.activeIndex = -1; }
       this.playing = Speech.playing && this.isSameBook();
       this.sessionActive = this.isSameBook();
@@ -587,7 +589,7 @@ export struct PlayerBody {
     Library.copyAccountReadingOwner(this.book, target);
     target.chapter = this.chapter; target.paragraph = fromChapterStart ? 0 : sentence.paragraph; target.character = fromChapterStart ? 0 : sentence.start; target.lastRead = Date.now();
     this.notice = ''; this.pendingStartIndex = index; this.activeIndex = index; this.scrollToActive(true);
-    Speech.start(target).catch((error: Error): void => {
+    Speech.start(target,true).catch((error: Error): void => {
       this.pendingStartIndex = -1;
       this.notice = '无法开始朗读：' + (error.message || '请稍后重试');
     });

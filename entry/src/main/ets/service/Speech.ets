@@ -7,9 +7,11 @@ import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Book } from '../model/Books';
 import { Voice, Role, Cast, AudioResult, PluginRecord } from '../model/Listening';
+import { isImportedVoice } from '../model/Voice';
 import { speechSegments, applyAssignments, dialogueAnalysisBatches, speechCacheMatches, SpeechSegment, Assignment, runAnalysisBatches, analysisDelay, ANALYSIS_BATCH_WORKERS, ANALYSIS_BATCH_ATTEMPTS, ANALYSIS_BATCH_RETRY_MS } from './SpeechSegments';
 import { previewBlockMessage, stopClearsResumeBook, resumeBookClearsAfterResume, resumeBookClearsAfterFinish, multiroleEnabled, toggleMode, SYSTEM_STOPPED_MESSAGE } from './SpeechSession';
 import { Library } from './Library';
+import { readingSessionGate } from './ReadingSessionGate';
 import { ListeningDataV3Store } from './ListeningDataV3Store';
 import { ListeningDataV3Archive, ListeningDataV3Event, ListeningDataV3Anchor } from '../model/ListeningDataV3';
 import { BookTasks } from './BookTasks';
@@ -22,16 +24,19 @@ import { VoiceLibrary } from './VoiceLibrary';
 import { VoiceCatalogResult, VoiceCatalogSummary, validVoiceCatalogSummary, parseVoiceCatalogSummary, chooseVoiceCatalogSummary, countCatalogVoices, voiceCatalogDeadline, VOICE_CATALOG_LOCAL_MS, VOICE_CATALOG_NATIVE_MS, VOICE_CATALOG_EXTRAS_MS } from '../model/VoiceCatalogLoad';
 import { AnalysisClient } from './AnalysisClient';
 import { RemoteSpeechConsent } from './RemoteSpeechConsent';
+import { ImportedPreviewScope, importedSampleIdentity } from './ImportedPreviewScope';
 import { CustomVoiceImport } from './CustomVoiceImport';
 import { HttpVoiceConsent } from './HttpVoiceConsent';
 import { httpVoiceTransportSupported, requireHttpVoiceConsent, requestHttpVoice } from './HttpVoiceTransport';
 import { legacyAudioFormat } from './LegacyVoiceConfig';
-import { permanentVoiceResponseFailure } from './VoiceResponseDiagnostic';
+import { validateHttpVoiceContentType } from './HttpVoiceRuntimePolicy';
+import { buildNativeVoiceRequest, validateNativeMp3, validateNativeDeclaredAudio, NativeVoiceLimiter, hasNativeVoiceMarker, validateNativeVoiceCredential } from './NativeVoiceConfig';
+import { nativeVoiceRateLimited, permanentVoiceResponseFailure, voiceResponseDiagnostic, voiceResponseMessage, voiceNetworkFailureMessage, voiceFailureStopsRetry } from './VoiceResponseDiagnostic';
 import { AnalysisProfile, ANALYSIS_ASSIGNMENTS_INVALID, ANALYSIS_ASSIGNMENTS_INCOMPLETE, ANALYSIS_ASSIGNMENTS_CONFLICT } from '../model/Analysis';
 import { AudioBackground } from './AudioBackground';
 import { applyDeclaredVoiceMetadata } from './VoiceManagement';
 import { voiceMetadata } from './VoiceMetadata';
-import { AudioBuffer } from './AudioBuffer';
+import { VoicePlaybackScheduler as AudioBuffer, VoiceWorkLease } from './VoicePlaybackScheduler';
 import { chooseAssignmentVoice, chooseRoleVoice, DownloadFailureCache, isExposedSystemVoice, isMainlandChinese, isOfficialVoiceListed, narrationFallbackPerson, normalizeOfficialPerson, officialNeedsDownload, officialVoiceConfirmedInstalled, officialVoiceGender, officialVoiceId, officialVoiceName, officialVoiceState } from './BuiltinVoices';
 import { automaticAssignmentVoices, chooseNarratorAssignment, chooseCharacterAssignmentVoice, characterAssignmentMatches, chooseOnlineNarratorAssignment } from './BuiltinVoices';
 import { PlayerSentence, toPlayerSentences, playerSentenceIndex, adjacentPlayerSentence } from './PlayerView';
@@ -73,6 +78,8 @@ export class Speech {
   private static player?: media.AVPlayer;
   private static finish?: () => void;
   private static clients: Set<http.HttpRequest> = new Set();
+  // Narration teardown must never destroy an independent preview socket.
+  private static previewClients: Set<http.HttpRequest> = new Set();
   private static buffer?: AudioBuffer<AudioResult>;
   private static analysisJobs: Map<string, Promise<Cast>> = new Map();
   private static token: number = 0;
@@ -112,6 +119,10 @@ export class Speech {
   private static previewLeaseSequence: number = 0;
   private static previewLease: number = 0;
   private static previewFinish?: () => void;
+  // Persistent bounded scheduler: cancelled consumers resolve immediately while
+  // their actual SDK adapter retains the slot until it settles.
+  private static previewBuffer?: AudioBuffer<AudioResult>;
+  private static previewWorkKey: string = '';
   private static previewRequestId: number = 0;
   static activeBookId: string = '';
   static position: SpeechPosition = new SpeechPosition();
@@ -283,6 +294,13 @@ export class Speech {
     else { Speech.officialVoiceCache = result.map((voice: Voice): Voice => JSON.parse(JSON.stringify(voice)) as Voice); out.voices = result; }
     return out;
   }
+  // Local, committed rows specifically for the management page; no system
+  // discovery, route activation, credentials, network request or grant.
+  static async importedVoiceCatalogForManagement():Promise<Voice[]>{
+    const rows=JSON.parse(await Library.readSettingsPreference('voices','[]')) as Voice[];
+    if(!Array.isArray(rows)){throw new Error('Invalid custom voice catalog');}
+    return await VoiceLibrary.apply(rows);
+  }
   static async localVoiceCatalog(includeDisabled: boolean = false): Promise<Voice[]> {
     const generation = Speech.catalogSummaryGeneration;
     // Immediate installed model metadata and the established offline system
@@ -427,16 +445,48 @@ export class Speech {
     Library.copyAccountReadingOwner(retained, anchor);
     return anchor;
   }
-  static async requestVoiceConsent(voice: Voice, confirm: (message: string) => Promise<boolean>): Promise<boolean> {
+  private static async approveSelectedImportedVoice(voice:Voice,active:()=>boolean):Promise<boolean>{
+    if(!isImportedVoice(voice)||!RemoteSpeechConsent.origin(voice.endpoint)||!active())return false;
+    const account=await Speech.generationLease();
+    const identity=importedSampleIdentity(voice),catalog=VoiceLibrary.importedFailureLease(),revision=RemoteSpeechConsent.generation();
+    await RemoteSpeechConsent.requireNetworkEnabled();
+    const live=():boolean=>active()&&GeneratedServiceGate.current(account)&&RemoteSpeechConsent.current(revision)&&VoiceLibrary.importedFailureLease()===catalog;
+    const matches=async():Promise<boolean>=>{
+      const rows=await Speech.importedVoiceCatalogForManagement();
+      const found=rows.filter((row:Voice):boolean=>row.id===voice.id&&row.hidden!==true&&row.enabled!==false&&row.autoDisabled!==true);
+      return live()&&found.length===1&&importedSampleIdentity(found[0])===identity;
+    };
+    if(!await matches())return false;
+    const native=hasNativeVoiceMarker(voice);
+    if(native){validateNativeVoiceCredential(voice,await SecureStore.get('voice:'+voice.id),true);}
+    const endpoint=voice.provider==='openai'&&!native?Speech.url(voice.endpoint,'audio/speech'):voice.endpoint;
+    const binding=native?await CustomVoiceImport.nativeBinding(voice,true):
+      (voice.provider==='legacy-tts'?await CustomVoiceImport.binding(voice):await CustomVoiceImport.openaiBinding(voice));
+    if(await RemoteSpeechConsent.checkOrigins('tts',[endpoint],binding))return live();
+    if(voice.provider==='openai'&&!native&&await RemoteSpeechConsent.checkOrigins('tts',[endpoint]))return live();
+    if(!live())return false;
+    // Explicit user choice only; no request, no modal and no unrelated scope.
+    return await RemoteSpeechConsent.approveTtsScope(endpoint,binding,revision,async():Promise<boolean>=>{
+      if(!await matches())return false;
+      if(native){validateNativeVoiceCredential(voice,await SecureStore.get('voice:'+voice.id),true);}
+      return live();
+    })&&live();
+  }
+  static async requestVoiceConsent(voice: Voice, confirm: (message: string) => Promise<boolean>,active:()=>boolean=():boolean=>true): Promise<boolean> {
     if (voice.provider === 'system' || voice.provider === 'local') { return true; }
-    if (voice.provider === 'openai') { await RemoteSpeechConsent.requireOrigins('tts', [Speech.url(voice.endpoint, 'audio/speech')]); return true; }
+    if(isImportedVoice(voice)&&RemoteSpeechConsent.origin(voice.endpoint)){return await Speech.approveSelectedImportedVoice(voice,active);}
+    if (voice.provider === 'openai') {
+      if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){await RemoteSpeechConsent.requireOrigins('tts',[voice.endpoint],await CustomVoiceImport.nativeBinding(voice));}
+      else{await RemoteSpeechConsent.requireOrigins('tts', [Speech.url(voice.endpoint, 'audio/speech')]);}
+      return true;
+    }
     if (voice.provider === 'legacy-tts' && (voice.endpoint||'').startsWith('http://')) { await requireHttpVoiceConsent(voice); return true; }
     if (voice.provider === 'legacy-tts') { await RemoteSpeechConsent.requireOrigins('tts',[voice.endpoint],await CustomVoiceImport.binding(voice)); return true; }
     if (voice.provider === 'plugin') {
       const record = (await Plugins.list()).find((item: PluginRecord) => item.manifest.id === voice.pluginId);
       if (!record) { return false; }
       if (!record.manifest.permissions.includes('network') || !RemoteSpeechConsent.transportSupported()) { return true; }
-      return await Plugins.requestVoiceConsent(record,voice.voiceId,confirm);
+      return await Plugins.requestVoiceConsent(record,voice.voiceId,confirm,false,true,active);
     }
     return false;
   }
@@ -456,7 +506,12 @@ export class Speech {
         if(!RemoteSpeechConsent.current(generation)||!HttpVoiceConsent.currentGeneration(httpGeneration)){return [];}
         const results=await Promise.all(candidates.slice(first,first+4).map(async(voice:Voice):Promise<boolean>=>{
           try{
-            if(voice.provider==='openai'){return await RemoteSpeechConsent.checkOrigins('tts',[Speech.url(voice.endpoint,'audio/speech')]);}
+            if(voice.provider==='openai'){
+              if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){return await RemoteSpeechConsent.checkOrigins('tts',[voice.endpoint],await CustomVoiceImport.nativeBinding(voice));}
+              const endpoint=Speech.url(voice.endpoint,'audio/speech');
+              if(isImportedVoice(voice)&&await RemoteSpeechConsent.checkOrigins('tts',[endpoint],await CustomVoiceImport.openaiBinding(voice)))return true;
+              return await RemoteSpeechConsent.checkOrigins('tts',[endpoint]);
+            }
             if(voice.provider==='legacy-tts'){
               if((voice.endpoint||'').startsWith('http://')){await requireHttpVoiceConsent(voice);return true;}
               return await RemoteSpeechConsent.checkOrigins('tts',[voice.endpoint],await CustomVoiceImport.binding(voice));
@@ -708,7 +763,7 @@ export class Speech {
       console.info('JYSPEECH resume blocked session=' + Speech.token);
       return;
     }
-    await Speech.start(Speech.resumeBook?.id === book.id ? Speech.resumeBook : book);
+    await Speech.start(Speech.resumeBook?.id === book.id ? Speech.resumeBook : book,true);
   }
   private static markInterrupted(token: number): void {
     if (token !== Speech.token) { return; }
@@ -1073,7 +1128,7 @@ export class Speech {
           Speech.interruptionResume = resumeTask;
           Speech.markInterrupted(token);
         };
-        current.on('error', (): void => { fail('无法播放返回的音频'); });
+        current.on('error', (): void => { fail('音色返回的音频无法解码或播放'); });
         current.on('audioInterrupt', (event: audio.InterruptEvent): void => {
           console.info('JYSPEECH playerInterrupt token=' + token + ' event=' + event.eventType + ' force=' + event.forceType + ' hint=' + event.hintType);
           if (event.eventType === audio.InterruptType.INTERRUPT_TYPE_BEGIN) {
@@ -1108,65 +1163,160 @@ export class Speech {
     if (voice.provider === 'system') { await Speech.system(text, voice, speed, token); return; }
     await Speech.fileAudio(await Speech.synthesize(text, voice, token, 0, Speech.audioGeneration, true), speed, token);
   }
-  private static async synthesize(text: string, voice: Voice, token: number, previewGen: number = 0, audioGen: number = Speech.audioGeneration, samplePreview:boolean=false): Promise<AudioResult> {
+  private static async synthesize(text: string, voice: Voice, token: number, previewGen: number = 0, audioGen: number = Speech.audioGeneration, samplePreview:boolean=false, work?:VoiceWorkLease, sampleScope?:ImportedPreviewScope): Promise<AudioResult> {
     const accountLease = await Speech.generationLease();
     // N113: the concurrent preview channel validates its own generation so narration moving to the next
     // sentence (which advances Speech.token) cannot cancel an in-flight preview synthesis.
-    const stillValid = (): boolean => GeneratedServiceGate.current(accountLease) && (previewGen > 0 ? previewGen === Speech.previewGeneration : token === Speech.token && audioGen === Speech.audioGeneration);
+    const stillValid = (): boolean => (!sampleScope||sampleScope.current()) && (!work || work.current()) && GeneratedServiceGate.current(accountLease) && (previewGen > 0 ? previewGen === Speech.previewGeneration : token === Speech.token && audioGen === Speech.audioGeneration);
     if (!stillValid()) { throw new Error('朗读已停止'); }
+    if(sampleScope){
+      const endpoint=voice.provider==='openai'&&!hasNativeVoiceMarker(voice)?Speech.url(voice.endpoint,'audio/speech'):voice.endpoint;
+      if(previewGen<=0||!sampleScope.matches(voice,text,endpoint))throw new Error('试听已取消或音色配置已变更');
+    }
+    const clients = previewGen > 0 ? Speech.previewClients : Speech.clients;
     let result: AudioResult;
     if (voice.provider === 'local') { result = await LocalVoices.synthesize(voice, text, previewGen > 0 ? 'preview' : 'narration'); }
     else if (voice.provider === 'plugin') { result = (previewGen > 0 || samplePreview) && text === VOICE_PREVIEW_SAMPLE ? await Plugins.previewSample(voice.pluginId, voice.voiceId, stillValid) : await Plugins.synthesize(voice.pluginId, voice.voiceId, text, stillValid); }
     else if (voice.provider === 'legacy-tts' && (voice.endpoint||'').startsWith('http://')) {
       const lease=VoiceLibrary.importedFailureLease();
-      result=await requestHttpVoice(voice,text,stillValid,Speech.clients,async (valid:()=>boolean):Promise<boolean>=>await Speech.disableFailedImport(voice,lease,valid));
+      result=await requestHttpVoice(voice,text,stillValid,clients,async (valid:()=>boolean):Promise<boolean>=>await Speech.disableFailedImport(voice,lease,valid),work);
     }
     else if (voice.provider === 'legacy-tts') {
       const lease=VoiceLibrary.importedFailureLease();
       RemoteSpeechConsent.assertTransportSupported();
       const consentGeneration=RemoteSpeechConsent.generation();
       const binding=await CustomVoiceImport.binding(voice);
-      await RemoteSpeechConsent.require('tts',voice.endpoint,binding);
+      if(!sampleScope){await RemoteSpeechConsent.require('tts',voice.endpoint,binding);}
+      else if(!sampleScope.matches(voice,text,voice.endpoint)){throw new Error('试听已取消或音色配置已变更');}
       if (!stillValid() || !RemoteSpeechConsent.current(consentGeneration)) { throw new Error('Speech request cancelled'); }
       const request=await CustomVoiceImport.buildRequest(voice,text);
       if (!stillValid() || !RemoteSpeechConsent.current(consentGeneration) ||
         RemoteSpeechConsent.actualOrigin(request.url)!==RemoteSpeechConsent.origin(voice.endpoint)) { throw new Error('Speech request cancelled'); }
-      const client=http.createHttp();Speech.clients.add(client);
-      let autoDisabled=false;
+      const client=http.createHttp();clients.add(client);
+      let destroyed=false;
+      const destroy=():void=>{if(destroyed)return;destroyed=true;clients.delete(client);try{client.destroy();}catch(_){}};
+      work?.onCancel(destroy);
+      let responseStatus=0; let responseDiagnostic=''; let stage='request';
       try{
+        if(destroyed||!stillValid()||!RemoteSpeechConsent.current(consentGeneration))throw new Error('Speech request cancelled');
         const options:http.HttpRequestOptions={
           method: request.method==='GET'?http.RequestMethod.GET:http.RequestMethod.POST,
           header:request.headers,expectDataType:http.HttpDataType.ARRAY_BUFFER,
-          connectTimeout:12000,readTimeout:45000,maxLimit:5242880,maxRedirects:0
+          connectTimeout:12000,readTimeout:45000,maxLimit:5242880,maxRedirects:0,usingCache:false
         };
         if(request.method==='POST'){options.extraData=request.body;}
+        sampleScope?.consume(voice,text,request.url);
         const response=await client.request(request.url,options);
         if (!stillValid() || !RemoteSpeechConsent.current(consentGeneration)) { throw new Error('Speech request cancelled'); }
-        if(permanentVoiceResponseFailure(response.responseCode))autoDisabled=await Speech.disableFailedImport(voice,lease,():boolean=>stillValid()&&RemoteSpeechConsent.current(consentGeneration));
+        responseStatus=response.responseCode;responseDiagnostic=voiceResponseDiagnostic(responseStatus,response.result);stage='response';
         if(response.responseCode!==200||!(response.result instanceof ArrayBuffer)){throw new Error('TTS 接口未返回成功音频');}
+        stage='signature';
         result=new AudioResult();result.bytes=new Uint8Array(response.result);result.outputFormat=legacyAudioFormat(result.bytes,request.expectedFormat);
-      }catch(_){if(autoDisabled)throw new Error('音色服务异常，已自动停用');throw new Error('第三方音色合成失败，请检查服务与授权');}
-      finally{Speech.clients.delete(client);client.destroy();}
+        stage='content-type';
+        validateHttpVoiceContentType(response.header===undefined?undefined:JSON.parse(JSON.stringify(response.header)) as Record<string,string|string[]>,result.outputFormat);
+      }catch(error){
+        const current=():boolean=>!destroyed&&stillValid()&&RemoteSpeechConsent.current(consentGeneration);
+        if(!current())throw new Error('Speech request cancelled');
+        const message=stage==='request'?voiceNetworkFailureMessage((error as BusinessError).code):voiceResponseMessage(responseStatus,responseDiagnostic,'',stage);
+        const disabled=permanentVoiceResponseFailure(responseStatus,responseDiagnostic)&&await Speech.disableFailedImport(voice,lease,current);
+        throw new Error(message+(disabled?'，已自动停用':''));
+      }
+      finally{destroy();}
     }
     else if (voice.provider === 'openai') {
+      if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){
+        result=await Speech.synthesizeNativeVoice(voice,text,stillValid,work,clients,sampleScope);
+      }else{
       const lease=VoiceLibrary.importedFailureLease();
       RemoteSpeechConsent.assertTransportSupported();
-      const client = http.createHttp(); Speech.clients.add(client);
+      const endpoint = Speech.url(voice.endpoint, 'audio/speech');
+      const consentGeneration=RemoteSpeechConsent.generation();
+      if(!sampleScope){
+        if(isImportedVoice(voice)&&await RemoteSpeechConsent.checkOrigins('tts',[endpoint],await CustomVoiceImport.openaiBinding(voice))){/* exact new grant */}
+        else{await RemoteSpeechConsent.require('tts', endpoint);}
+      }
+      else if(!sampleScope.matches(voice,text,endpoint)){throw new Error('试听已取消或音色配置已变更');}
+      const key = await SecureStore.get('voice:' + voice.id);
+      if (!stillValid() || !RemoteSpeechConsent.current(consentGeneration)) { throw new Error('Speech request cancelled'); }
+      const headers:Record<string,string>={'Content-Type':'application/json','Accept':'audio/mpeg'};
+      if(key){headers['Authorization']='Bearer '+key;}
+      const client=http.createHttp();clients.add(client);
+      let destroyed=false;
+      const destroy=():void=>{if(destroyed)return;destroyed=true;clients.delete(client);try{client.destroy();}catch(_){}};
+      work?.onCancel(destroy);
       try {
-        const endpoint = Speech.url(voice.endpoint, 'audio/speech');
-        const consentGeneration=RemoteSpeechConsent.generation();
-        await RemoteSpeechConsent.require('tts', endpoint);
-        const key = await SecureStore.get('voice:' + voice.id);
-        if (!stillValid() || !RemoteSpeechConsent.current(consentGeneration)) { throw new Error('Speech request cancelled'); }
-        const response = await client.request(endpoint, { method: http.RequestMethod.POST, header: { 'Content-Type': 'application/json', 'Authorization': key ? 'Bearer ' + key : '' }, extraData: JSON.stringify({ model: voice.model, voice: voice.voiceId, input: text, response_format: 'mp3', speed: 1 }), expectDataType: http.HttpDataType.ARRAY_BUFFER, connectTimeout: 12000, readTimeout: 45000, maxLimit: 5242880, maxRedirects: 0 });
-        if (!RemoteSpeechConsent.current(consentGeneration)) { throw new Error('联网功能已关闭或授权已变更'); }
-        if(permanentVoiceResponseFailure(response.responseCode)&&await Speech.disableFailedImport(voice,lease,():boolean=>stillValid()&&RemoteSpeechConsent.current(consentGeneration)))throw new Error('音色服务异常，已自动停用');
-        if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer)) { throw new Error('TTS 接口返回 HTTP ' + response.responseCode); }
-        result = new AudioResult(); result.bytes = new Uint8Array(response.result); result.outputFormat = 'mp3';
-      } finally { Speech.clients.delete(client); client.destroy(); }
+        if(destroyed||!stillValid()||!RemoteSpeechConsent.current(consentGeneration))throw new Error('Speech request cancelled');
+        const current=():boolean=>!destroyed&&stillValid()&&RemoteSpeechConsent.current(consentGeneration);
+        let response:http.HttpResponse;
+        sampleScope?.consume(voice,text,endpoint);
+        try{response=await client.request(endpoint, { method: http.RequestMethod.POST, header: headers, extraData: JSON.stringify({ model: voice.model, voice: voice.voiceId, input: text, response_format: 'mp3', speed: 1 }), expectDataType: http.HttpDataType.ARRAY_BUFFER, connectTimeout: 12000, readTimeout: 45000, maxLimit: 5242880,maxRedirects:0,usingCache:false });}
+        catch(error){if(!current())throw new Error('Speech request cancelled');throw new Error(voiceNetworkFailureMessage((error as BusinessError).code));}
+        if (!current()) { throw new Error('网络服务已关闭或授权已变更'); }
+        const diagnostic=voiceResponseDiagnostic(response.responseCode,response.result);
+        const disabled=permanentVoiceResponseFailure(response.responseCode,diagnostic)&&await Speech.disableFailedImport(voice,lease,current);
+        if(!current()&&!disabled)throw new Error('Speech request cancelled');
+        if(disabled||response.responseCode!==200||!(response.result instanceof ArrayBuffer))throw new Error(voiceResponseMessage(response.responseCode,diagnostic)+(disabled?'，已自动停用':''));
+        result = new AudioResult(); result.bytes = new Uint8Array(response.result);
+        try{validateNativeMp3(result.bytes,response.header as Record<string,string>);}catch(_){throw new Error(voiceResponseMessage(200,diagnostic,'','format'));}
+        result.outputFormat = 'mp3';
+      } finally { destroy(); }
+      }
     } else { throw new Error('不支持此音色来源，请重新选择音色'); }
     if (!stillValid()) { throw new Error('朗读已停止'); }
     return result;
+  }
+  private static async synthesizeNativeVoice(voice:Voice,text:string,stillValid:()=>boolean,work?:VoiceWorkLease,clients: Set<http.HttpRequest> = Speech.clients,sampleScope?:ImportedPreviewScope):Promise<AudioResult>{
+    RemoteSpeechConsent.assertTransportSupported();
+    const consentGeneration=RemoteSpeechConsent.generation(),lease=VoiceLibrary.importedFailureLease();
+    const current=():boolean=>stillValid()&&(!work||work.current())&&RemoteSpeechConsent.current(consentGeneration)&&VoiceLibrary.importedFailureLease()===lease;
+    const binding=await CustomVoiceImport.nativeBinding(voice,true);
+    if(!sampleScope){await RemoteSpeechConsent.require('tts',voice.endpoint,binding);}
+    else if(!sampleScope.matches(voice,text,voice.endpoint)){throw new Error('试听已取消或音色配置已变更');}
+    const key=await SecureStore.get('voice:'+voice.id);
+    const request=buildNativeVoiceRequest(voice,key,text);
+    if(!current()){throw new Error('原生音色授权或配置已变更');}
+    const unlock=await NativeVoiceLimiter.acquire(request.url,current);
+    try {
+      // Queueing may span logout, key edit, consent revocation, or voice switch.
+      // Recheck the catalog and exact grant before opening any native socket.
+      if(!current()||await CustomVoiceImport.nativeBinding(voice,true)!==binding){throw new Error('原生音色授权或配置已变更');}
+      if(!sampleScope){await RemoteSpeechConsent.require('tts',request.url,binding);}
+      else if(!sampleScope.matches(voice,text,request.url)){throw new Error('试听已取消或音色配置已变更');}
+      if(!current()){throw new Error('原生音色授权或配置已变更');}
+      const client=http.createHttp();clients.add(client);
+      let destroyed=false;
+      const destroy=():void=>{if(destroyed){return;}destroyed=true;clients.delete(client);try{client.destroy();}catch(_){}};
+      work?.onCancel(destroy);
+      try{
+        if(!current()){throw new Error('原生音色授权或配置已变更');}
+        let response:http.HttpResponse;
+        sampleScope?.consume(voice,text,request.url);
+        try{response=await client.request(request.url,{method:http.RequestMethod.POST,header:request.headers,extraData:request.body,
+          expectDataType:http.HttpDataType.ARRAY_BUFFER,connectTimeout:12000,readTimeout:45000,maxLimit:5242880,maxRedirects:0,usingCache:false});}
+        catch(error){if(!current())throw new Error('原生音色授权或配置已变更');throw new Error(voiceNetworkFailureMessage((error as BusinessError).code));}
+        if(!current()){throw new Error('原生音色授权或配置已变更');}
+        const diagnostic=voiceResponseDiagnostic(response.responseCode,response.result,voice.nativeAdapter||'');
+        if (nativeVoiceRateLimited(response.responseCode, diagnostic)) {
+          NativeVoiceLimiter.markRateLimit(request.url);
+          throw new Error(voiceResponseMessage(response.responseCode, diagnostic));
+        }
+        if(permanentVoiceResponseFailure(response.responseCode,diagnostic)&&await Speech.disableFailedImport(voice,lease,current)){
+          throw new Error(voiceResponseMessage(response.responseCode,diagnostic)+'，已自动停用');
+        }
+        if(!current()){throw new Error('原生音色授权或配置已变更');}
+        if(response.responseCode!==200||!(response.result instanceof ArrayBuffer)){throw new Error(voiceResponseMessage(response.responseCode,diagnostic));}
+        const bytes=new Uint8Array(response.result);
+        const result=new AudioResult();
+        try{
+          if(voice.nativeResponseFormat!==undefined){
+            result.bytes=validateNativeDeclaredAudio(voice,bytes,response.header as Record<string,string>);result.outputFormat='wav';
+          }else{
+            validateNativeMp3(bytes,response.header as Record<string,string>);result.bytes=bytes;result.outputFormat='mp3';
+          }
+        }catch(_){throw new Error(voiceResponseMessage(200,diagnostic,'','format'));}
+        return result;
+      }finally{destroy();}
+    }finally{unlock();}
   }
   private static async disableFailedImport(voice:Voice,lease:number,valid:()=>boolean):Promise<boolean> {
     try {
@@ -1188,19 +1338,42 @@ export class Speech {
     LocalSynthesis.cancel('preview');
     const active = !!(Speech.previewPlayer || Speech.previewFinish);
     Speech.previewGeneration++;
+    const key = Speech.previewWorkKey; Speech.previewWorkKey = '';
+    if (key) { Speech.previewBuffer?.cancelKey(key); }
     const finish = Speech.previewFinish; Speech.previewFinish = undefined;
     // Keep the preview engine alive for reuse. Shutting down any TextToSpeechEngine
     // while narration is speaking also terminates the narration utterance on this
     // device (observed N113: preview finished -> narration never received onComplete).
     const engine = Speech.previewEngine;
-    if (engine && active) { try { engine.stop(); } catch (_) {} }
+    if (engine && active && !Speech.previewPlayer) { try { engine.stop(); } catch (_) {} }
     const player = Speech.previewPlayer; Speech.previewPlayer = undefined;
     if (player) { try { await player.release(); } catch (_) {} }
     if (finish) { finish(); }
     if (active) { console.info('JYSPEECH preview stop mode=concurrent session=' + Speech.token); }
   }
+  static async previewImportedSample(voice:Voice,speed:number,active:()=>boolean,owner:string=voice.id,lease:number=0):Promise<void>{
+    // This entry is called only by the visible voice-card audition click.
+    if(!active())return;
+    importedSampleIdentity(voice);
+    await Speech.previewConcurrent(voice,speed,owner,lease,active);
+  }
+  private static async openImportedPreviewScope(voice:Voice,gen:number,active:()=>boolean):Promise<ImportedPreviewScope>{
+    const identity=importedSampleIdentity(voice);
+    RemoteSpeechConsent.assertTransportSupported();
+    const revision=RemoteSpeechConsent.generation(),catalog=VoiceLibrary.importedFailureLease();
+    await RemoteSpeechConsent.requireNetworkEnabled();
+    const live=():boolean=>active()&&gen===Speech.previewGeneration&&RemoteSpeechConsent.current(revision)&&
+      VoiceLibrary.importedFailureLease()===catalog;
+    const rows=await Speech.importedVoiceCatalogForManagement();
+    const matching=rows.filter((row:Voice):boolean=>row.id===voice.id&&!row.hidden);
+    if(!live()||matching.length!==1||importedSampleIdentity(matching[0])!==identity){throw new Error('试听已取消或音色配置已变更');}
+    if(hasNativeVoiceMarker(voice)){validateNativeVoiceCredential(voice,await SecureStore.get('voice:'+voice.id),true);}
+    if(!live())throw new Error('试听已取消或音色配置已变更');
+    const endpoint=voice.provider==='openai'&&!hasNativeVoiceMarker(voice)?Speech.url(voice.endpoint,'audio/speech'):voice.endpoint;
+    return new ImportedPreviewScope(identity,endpoint,live);
+  }
   // N113: plays through a separate engine/player and never touches the narration token/state.
-  static async previewConcurrent(voice: Voice, speed: number = 1, owner: string = voice.id, lease: number = 0): Promise<void> {
+  static async previewConcurrent(voice: Voice, speed: number = 1, owner: string = voice.id, lease: number = 0, explicitSampleIntent?:()=>boolean): Promise<void> {
     // Reserve the new owner before awaiting release of the previous player.
     // A close or newer request during that await invalidates this generation.
     const stopping = Speech.stopPreview();
@@ -1216,16 +1389,22 @@ export class Speech {
       await stopping;
       GeneratedServiceGate.assert(generationAccount);
       if (gen !== Speech.previewGeneration) { return; }
+      const sampleScope=explicitSampleIntent?await Speech.openImportedPreviewScope(voice,gen,explicitSampleIntent):undefined;
       if (voice.provider === 'system') { await Speech.previewSystem(text, voice, rate, gen); }
       else {
-        const result = await Speech.synthesize(text, voice, Speech.token, gen);
-        if (gen !== Speech.previewGeneration) { return; }
-        await Speech.previewFileAudio(result, rate, gen);
+        if (!Speech.previewBuffer) { Speech.previewBuffer = new AudioBuffer<AudioResult>(2, 3); }
+        const key = String(gen); Speech.previewWorkKey = key;
+        const result = await Speech.previewBuffer.take(key, (work: VoiceWorkLease): Promise<AudioResult> =>
+          Speech.synthesize(text, voice, Speech.token, gen, Speech.audioGeneration, false, work, sampleScope));
+        if (gen !== Speech.previewGeneration || result.cancelled || (sampleScope&&!sampleScope.current())) { return; }
+        if (!result.value) { throw new Error(result.error || '试听合成失败'); }
+        await Speech.previewFileAudio(result.value, rate, gen);
       }
     } finally {
       unwatchGeneration?.();
       if (gen === Speech.previewGeneration) {
         Speech.previewGeneration++;
+        Speech.previewWorkKey = '';
         Speech.previewLease = 0;
         Speech.previewFinish = undefined;
         const player = Speech.previewPlayer; Speech.previewPlayer = undefined;
@@ -1298,7 +1477,7 @@ export class Speech {
           reject(new Error(message));
         };
         Speech.previewFinish = done;
-        current.on('error', (): void => { failed('试听播放失败'); });
+        current.on('error', (): void => { failed('音色返回的音频无法解码或播放'); });
         current.on('stateChange', (state: string): void => {
           if (gen !== Speech.previewGeneration) { done(); return; }
           if (state === 'initialized') { current.audioRendererInfo = { usage: audio.StreamUsage.STREAM_USAGE_MUSIC, rendererFlags: 0 }; current.prepare().catch(() => failed('音频解码失败')); }
@@ -1328,22 +1507,55 @@ export class Speech {
     finally { if (token === Speech.token) { Speech.update('', false); await Speech.releaseFocus(token); } }
     } finally { unwatchGeneration(); }
   }
-  static async start(book: Book): Promise<void> {
+  private static removalSubscribed:boolean=false;
+  private static watchRemovedBook():void {
+    if(Speech.removalSubscribed){return;}
+    Speech.removalSubscribed=true;
+    readingSessionGate.subscribe((id:string):void=>{
+      if(Speech.activeBookId===id){Speech.stop('removed-book').catch(()=>{});}
+      else if(Speech.resumeBook?.id===id){Speech.resumeBook=undefined;Speech.blockedPluginRoute=undefined;}
+    });
+  }
+  static async start(book: Book, explicitImportedUse:boolean=false): Promise<void> {
+    Speech.watchRemovedBook();
+    const lease=readingSessionGate.capture(book);
+    if(!readingSessionGate.current(lease,book.id)){throw new Error('Reading session owner changed');}
     const requested = JSON.parse(JSON.stringify(book)) as Book;
+    readingSessionGate.attach(requested,lease);
     const generationAccount = await Speech.generationLease();
     const unwatchGeneration = GeneratedServiceGate.watch();
     try {
       GeneratedServiceGate.assert(generationAccount);
+    if(!readingSessionGate.current(lease,requested.id)){return;}
     const token = await Speech.stop('start'); GeneratedServiceGate.assert(generationAccount); if (token !== Speech.token) { return; }
+    if(!readingSessionGate.current(lease,requested.id)){return;}
     await Library.bindAccountReadingSession(book, requested);
     GeneratedServiceGate.assert(generationAccount);
     if (token !== Speech.token) { return; }
+    if(!readingSessionGate.current(lease,requested.id)){return;}
     Speech.activeBookId = requested.id; Speech.activeBook = requested;
     Speech.position = new SpeechPosition(); Speech.position.bookId = requested.id;
     Speech.position.chapter = requested.chapter; Speech.position.paragraph = requested.paragraph; Speech.position.character = requested.character || 0;
     const voiceRevision = Speech.voiceGeneration; Speech.voicePromise = Speech.voices(); Speech.update('正在准备', true);
     console.info('JYSPEECH start chapter=' + book.chapter + ' paragraph=' + book.paragraph + ' character=' + book.character + ' session=' + token);
-    try { await Speech.run(requested, token, voiceRevision); }
+    try {
+      if(explicitImportedUse){
+        const selected=await Speech.cast(requested.id);
+        const pendingVoices=Speech.voicePromise;if(!pendingVoices)return;const voices=await pendingVoices;
+        const active=():boolean=>token===Speech.token&&GeneratedServiceGate.current(generationAccount)&&readingSessionGate.current(lease,requested.id);
+        for(const voice of voices){
+          if(!active())return;
+          if(voice.enabled!==false&&voice.autoDisabled!==true&&selected.roles.some((role:Role):boolean=>role.voice===voice.id&&(role.voiceSelection==='manual'||role.voiceSelection==='legacy'))){
+            if(isImportedVoice(voice)&&RemoteSpeechConsent.origin(voice.endpoint)){
+              if(!await Speech.approveSelectedImportedVoice(voice,active))throw new Error('已选音色授权暂不可用，请重试');
+            }else if(voice.provider==='plugin'){
+              if(!await Speech.requestVoiceConsent(voice,async():Promise<boolean>=>false,active))throw new Error('已选插件音色授权暂不可用，请重试');
+            }
+          }
+        }
+      }
+      await Speech.run(requested, token, voiceRevision);
+    }
     catch (e) {
       if (token !== Speech.token) { return; }
       console.info('JYSPEECH failed session=' + token);
@@ -1400,14 +1612,14 @@ export class Speech {
     console.info('JYPLAN chapter=' + chapter + ' recognized=' + recognized + ' global=' + multirole + ' savedRoles=' + new Set(turns.map((turn: SpeechSegment) => turn.role)).size + ' plannedRoles=' + new Set(parts.map((part: NarrationPart) => part.role.name)).size + ' parts=' + parts.length);
     return parts;
   }
-  private static async prepareAudio(part: NarrationPart, token: number, audioGen: number = Speech.audioGeneration): Promise<AudioResult> {
+  private static async prepareAudio(part: NarrationPart, token: number, audioGen: number = Speech.audioGeneration, work?:VoiceWorkLease): Promise<AudioResult> {
     const started = Date.now();
-    for (let attempt = 0; attempt < 3 && token === Speech.token && audioGen === Speech.audioGeneration; attempt++) {
+    for (let attempt = 0; attempt < 3 && token === Speech.token && audioGen === Speech.audioGeneration && (!work || work.current()); attempt++) {
       try {
-        const result = await Speech.synthesize(part.display, part.voice, token, 0, audioGen);
+        const result = await Speech.synthesize(part.display, part.voice, token, 0, audioGen, false, work);
         console.info('JYBUFFER ready token=' + token + ' segment=' + part.turn.id + ' elapsedMs=' + (Date.now() - started)); return result;
       } catch (error) {
-        if (token !== Speech.token || audioGen !== Speech.audioGeneration || part.voice.provider === 'local' || (part.voice.provider === 'plugin' && pluginPermissionFailure((error as Error).message)) || attempt === 2) { throw new Error((error as Error).message); }
+        if (token !== Speech.token || audioGen !== Speech.audioGeneration || (work && !work.current()) || part.voice.provider === 'local' || part.voice.nativeAdapter!==undefined || part.voice.nativeAuthentication!==undefined || (error as Error).message.endsWith('，已自动停用') || ((part.voice.provider==='legacy-tts'||part.voice.provider==='openai')&&voiceFailureStopsRetry((error as Error).message)) || (part.voice.provider === 'plugin' && pluginPermissionFailure((error as Error).message)) || attempt === 2) { throw new Error((error as Error).message); }
         await new Promise<void>((done) => setTimeout(done, (attempt + 1) * 400));
       }
     }
@@ -1440,7 +1652,7 @@ export class Speech {
     };
     const warm = (chapter: number, parts: NarrationPart[], index: number): void => {
       for (let i = index; i < Math.min(parts.length, index + 3); i++) {
-        const part = parts[i]; if (part.voice.provider !== 'system') { buffer.prefetch(chapter + ':' + i, (): Promise<AudioResult> => Speech.prepareAudio(part, token)); }
+        const part = parts[i]; if (part.voice.provider !== 'system') { buffer.prefetch(chapter + ':' + i, (work: VoiceWorkLease): Promise<AudioResult> => Speech.prepareAudio(part, token, Speech.audioGeneration, work)); }
       }
     };
     Speech.update('正在准备', true);
@@ -1474,7 +1686,7 @@ export class Speech {
           try {
             let audioResult: AudioResult | undefined;
             if (part.voice.provider !== 'system') {
-              const waited = Date.now(); const prepared = await buffer.take(chapter + ':' + index, (): Promise<AudioResult> => Speech.prepareAudio(part, token));
+              const waited = Date.now(); const prepared = await buffer.take(chapter + ':' + index, (work: VoiceWorkLease): Promise<AudioResult> => Speech.prepareAudio(part, token, Speech.audioGeneration, work));
               if (token !== Speech.token) { return; }
               console.info('JYBUFFER consume chapter=' + chapter + ' segment=' + part.turn.id + ' waitMs=' + (Date.now() - waited));
               if (prepared.error || !prepared.value) { throw new Error(prepared.error || '音频为空'); } audioResult = prepared.value;

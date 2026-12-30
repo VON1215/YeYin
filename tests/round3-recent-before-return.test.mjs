@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -18,7 +19,7 @@ test('pending actual local read projects a new recent card immediately, stable s
 test('actual Library progress sends ordinary pending before DB wait; shadow no-movement emits nothing; failed write rejects',async()=>{
  const c=model(),src=read('service/Library.ets'),start=src.indexOf('  static async progress(book:'),end=src.indexOf('  static async addReadingTime(',start);
  const events=[];c.F.subscribe(e=>events.push(e.kind));let release;const gate=new Promise(r=>release=r);let fail=false;
- Object.assign(c,{RecentReadFeed:c.F,ProgressSyncRecord:class{},validateProgressSyncRecord:x=>x,db:{executeSql:async()=>{if(fail)throw Error('db');}},gate});
+ Object.assign(c,{readingSessionGate:new ReadingSessionGate(),RecentReadFeed:c.F,ProgressSyncRecord:class{},validateProgressSyncRecord:x=>x,progressSyncIdValid:()=>false,relationalStore:{TransactionType:{IMMEDIATE:1}},db:{async createTransaction(){return {async querySql(){return {goToFirstRow:()=>true,close(){}}},async execute(){if(fail)throw Error('db')},async commit(){},async rollback(){}}}},gate});
  vm.runInNewContext(stripTypeScriptTypes('class Library{static progressQueue=Promise.resolve();static portableResetTimes=new Map();static restoredAccountPositions=new WeakMap();static resumeAccountReadingScope(){return gate;}static localAccountScope(book){return Library.restoredAccountPositions.has(book)?"account":"";}static db(){return db;}'+src.slice(start,end)+'};globalThis.L=Library;'),c);
  const ordinary=b('a',20),task=c.L.progress(ordinary,50);assert.deepEqual(events,['pending']);release();await task;assert.deepEqual(events,['pending','commit']);
  const shadow=b('b',25);c.L.restoredAccountPositions.set(shadow,{shadowOnly:true,record:{chapter:1,paragraph:2,character:3}});await c.L.progress(shadow,50);assert.deepEqual(events,['pending','commit']);

@@ -21,7 +21,7 @@ function importer(sdk=26,failAt=0){
     async query(q){const key=new TextDecoder().decode(q.get(tags.ALIAS));const v=assets.get(key);return v?[new Map([[tags.SECRET,new TextEncoder().encode(v)]])]:[]},
     async remove(q){const key=new TextDecoder().decode(q.get(tags.ALIAS));assets.delete(key)}
   },
-  VoiceLibrary:{async planCustomBatch(plan,sourceUpdates,restoredIds,fileUpdates){const rows=await plan(rawRows,new Set());if(rows.length||fileUpdates?.size){catalogWrites++;rawRows.forEach(v=>{if(fileUpdates?.has(v.id)){v.importSources=fileUpdates.get(v.id);}});rawRows.push(...rows);}return rows.length;}}
+  VoiceLibrary:{async planCustomBatch(plan,sourceUpdates,restoredIds,fileUpdates){const rows=await plan(rawRows,new Set());if(rows.length||fileUpdates?.size){catalogWrites++;rawRows.forEach(v=>{if(fileUpdates?.has(v.id)){v.importSources=fileUpdates.get(v.id);v.importBatch=v.importSources[0].id;v.importFileName=v.importSources[0].name;}});rawRows.push(...rows);}return rows.length;}}
  };
  const code=stripTypeScriptTypes(raw('model/Voice.ts')+raw('model/VoiceImportBatch.ts')+raw('service/VoiceManagement.ts')+raw('service/LegacyVoiceConfig.ts')+raw('service/VoiceImportTasks.ets')+raw('service/SecureStore.ets')+raw('service/CustomVoiceImport.ets'));
  const I=vm.runInNewContext(code+';({CustomVoiceImport,VoiceImportTasks,SecureStore,selectCompatibleVoiceImport})',ctx);
@@ -126,5 +126,20 @@ test('same filename conflicts, mismatch and fabricated old batch roots cannot be
   if(scenario==='new-uri')put('new-uri',rows);
   await h.I.CustomVoiceImport.importFileCompatible(scenario==='new-uri'?'new-uri':'original',name);
   assert.ok(h.rawRows[5].importSources.some(item=>item.id===old.id),scenario);
+ }
+});
+
+test('re-import of the FIRST shared picker file is a true no-op and never changes the primary source filename, even alternating overlapping files',async()=>{
+ const h=importer(), a=legacy(1), b=legacy(2), c=legacy(3);
+ const put=(uri,list)=>h.entries.set(uri,new TextEncoder().encode(JSON.stringify(list)));
+ put('first-uri',[a,b]);put('second-uri',[b,c]);
+ assert.equal((await h.I.CustomVoiceImport.importFileCompatible('first-uri','first.json')).committed,2);
+ const second=await h.I.CustomVoiceImport.importFileCompatible('second-uri','second.json');assert.equal(second.committed,1);assert.equal(second.duplicates,1);
+ const shared=h.rawRows.find(v=>v.name===b.name);assert.equal(shared.importFileName,'first.json');assert.deepEqual(Array.from(shared.importSources,s=>s.name),['first.json','second.json']);
+ const before=JSON.stringify(h.rawRows), assets=[...h.assets], writes=h.catalogWrites(), calls=h.calls.slice();
+ for(const [uri,name] of [['first-uri','first.json'],['second-uri','second.json'],['first-uri','first.json'],['second-uri','second.json']]){
+   const same=await h.I.CustomVoiceImport.importFileCompatible(uri,name);assert.equal(same.committed,0);assert.equal(same.duplicates,2);
+   assert.equal(JSON.stringify(h.rawRows),before,uri+' must not reorder source memberships or replace the primary displayed filename');assert.equal(h.catalogWrites(),writes);
+   assert.deepEqual([...h.assets],assets);assert.deepEqual(h.calls,calls);
  }
 });

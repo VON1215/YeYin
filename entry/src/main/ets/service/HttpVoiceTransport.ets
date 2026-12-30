@@ -1,11 +1,12 @@
 import { http, connection } from '@kit.NetworkKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
+import { deviceInfo, BusinessError } from '@kit.BasicServicesKit';
 import { Voice, AudioResult } from '../model/Listening';
 import { RemoteSpeechConsent } from './RemoteSpeechConsent';
 import { HttpVoiceConsent } from './HttpVoiceConsent';
 import { CustomVoiceImport } from './CustomVoiceImport';
+import { VoiceWorkLease } from './VoicePlaybackScheduler';
 import { legacyAudioFormat } from './LegacyVoiceConfig';
-import { voiceResponseDiagnostic, voiceResponseMessage, permanentVoiceResponseFailure } from './VoiceResponseDiagnostic';
+import { voiceResponseDiagnostic, voiceResponseMessage, permanentVoiceResponseFailure, voiceNetworkFailureMessage } from './VoiceResponseDiagnostic';
 import { parseHttpVoiceTarget, pinHttpVoiceRequest, validateHttpVoiceContentType, PinnedHttpVoiceRequest } from './HttpVoiceRuntimePolicy';
 
 /** API26 offers explicit cookie disabling, API23 supports IPv4-only DNS and
@@ -22,10 +23,10 @@ export async function requireHttpVoiceConsent(voice:Voice):Promise<string>{
   return await HttpVoiceConsent.require(voice);
 }
 
-export async function requestHttpVoice(voice:Voice,text:string,stillValid:()=>boolean,clients:Set<http.HttpRequest>,disableFailure:(valid:()=>boolean)=>Promise<boolean>=async ():Promise<boolean>=>false):Promise<AudioResult>{
+export async function requestHttpVoice(voice:Voice,text:string,stillValid:()=>boolean,clients:Set<http.HttpRequest>,disableFailure:(valid:()=>boolean)=>Promise<boolean>=async ():Promise<boolean>=>false,work?:VoiceWorkLease):Promise<AudioResult>{
   const globalGeneration=RemoteSpeechConsent.generation();
   const grantGeneration=HttpVoiceConsent.generation();
-  const valid=():boolean=>stillValid()&&RemoteSpeechConsent.current(globalGeneration)&&HttpVoiceConsent.currentGeneration(grantGeneration);
+  const valid=():boolean=>stillValid()&&(!work||work.current())&&RemoteSpeechConsent.current(globalGeneration)&&HttpVoiceConsent.currentGeneration(grantGeneration);
   if(!stillValid())throw new Error('Speech request cancelled');
   const proof=await requireHttpVoiceConsent(voice);
   const current=async():Promise<boolean>=>valid()&&await HttpVoiceConsent.current(voice,proof)&&valid();
@@ -45,6 +46,7 @@ export async function requestHttpVoice(voice:Voice,text:string,stillValid:()=>bo
   const client=http.createHttp();clients.add(client);
   let destroyed=false;
   const destroy=():void=>{if(!destroyed){destroyed=true;clients.delete(client);try{client.destroy();}catch(_){}}};
+  work?.onCancel(destroy);
   let unsubscribeGrant:()=>void=():void=>{};
   let unsubscribeGlobal:()=>void=():void=>{};
   let responseStatus=0;
@@ -73,11 +75,12 @@ export async function requestHttpVoice(voice:Voice,text:string,stillValid:()=>bo
     const headers=response.header===undefined?undefined:JSON.parse(JSON.stringify(response.header)) as Record<string,string|string[]>;
     validateHttpVoiceContentType(headers,result.outputFormat);
     return result;
-  }catch(_){
+  }catch(error){
     if(!valid()||destroyed)throw new Error('Speech request cancelled');
     console.warn('JYVOICE_HTTP stage='+stage+' failure');
-    if(permanentVoiceResponseFailure(responseStatus,responseDiagnostic,target.host)&&await disableFailure(valid))throw new Error('音色服务异常，已自动停用');
-    throw new Error(stage==='request'?'第三方 HTTP 音色网络请求失败':voiceResponseMessage(responseStatus,responseDiagnostic,target.host));
+    const message=stage==='request'?voiceNetworkFailureMessage((error as BusinessError).code):voiceResponseMessage(responseStatus,responseDiagnostic,target.host,stage);
+    const disabled=permanentVoiceResponseFailure(responseStatus,responseDiagnostic,target.host)&&await disableFailure(valid);
+    throw new Error(message+(disabled?'，已自动停用':''));
   }
   finally{unsubscribeGrant();unsubscribeGlobal();destroy();}
 }

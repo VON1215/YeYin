@@ -56,7 +56,7 @@ export function pluginEdgeRequestAllowed(url:string,method:string,body:string|un
 /** The only sample allowed without a private-text grant. No caller-provided
  * text or provider payload may replace it. */
 export const TRUSTED_EDGE_SAMPLE_DIGEST:string='0482335d7bf855df3c855837202ba5502937cdae737e5580f558c5511d943570';
-export const VOICE_PREVIEW_SAMPLE:string='清晨的风轻轻吹过，书页缓缓翻动。你好，欢迎使用阅听。';
+export const VOICE_PREVIEW_SAMPLE:string='清晨的风轻轻吹过，书页缓缓翻动。你好，欢迎使用页音。';
 // The reviewed 1.1.94 package uses these exact qualified SSML voice names.
 // Colon is legitimate for the model-qualified voices, not a general extension
 // to the SSML grammar; bind each qualified name back to its selected voice ID.
@@ -107,8 +107,8 @@ export function pluginEdgeSampleHeadersAllowed(url:string,headers:Record<string,
     headers['Content-Type']==='application/ssml+xml'&&headers['User-Agent']==='okhttp/4.5.0'&&
     (headers['X-Microsoft-OutputFormat']==='audio-48khz-192kbitrate-mono-mp3'||headers['X-Microsoft-OutputFormat']==='raw-24khz-16bit-mono-pcm');
 }
-export const PLUGIN_ROUTE_PERMISSION_MESSAGE:string='此音色发现新的服务地址，请在设置中查看并勾选允许联网功能后重试。';
-export const PLUGIN_FIXED_PERMISSION_MESSAGE:string='此音色尚未授权，请在设置中查看并勾选允许联网功能后重试。';
+export const PLUGIN_ROUTE_PERMISSION_MESSAGE:string='此音色发现新的服务地址，联网功能未取得该来源授权。';
+export const PLUGIN_FIXED_PERMISSION_MESSAGE:string='此音色联网功能尚未取得服务授权，请重新选择合法来源。';
 export const PLUGIN_INVALID_ROUTE_MESSAGE:string='插件音色的服务地址不安全或未声明，请更换音色。';
 export const PLUGIN_UNSUPPORTED_NETWORK_MESSAGE:string='当前系统不支持安全远程朗读，请使用系统离线或本地音色。';
 export function pluginPermissionFailure(message:string):boolean {

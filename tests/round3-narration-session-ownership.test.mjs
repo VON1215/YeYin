@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -10,7 +11,7 @@ const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {
 const tick=()=>new Promise(r=>setImmediate(r));
 async function waitFor(fn){for(let i=0;i<100;i++){if(fn())return;await tick();}assert.fail('not reached');}
 function harness(extras={}){
- const events=[],ctx={DownloadFailureCache,console:{info(){},warn(){}},setTimeout,clearTimeout,
+ const events=[],ctx={readingSessionGate:new ReadingSessionGate(),DownloadFailureCache,console:{info(){},warn(){}},setTimeout,clearTimeout,
    AudioBackground:{async start(){},async stop(){},async setPlaying(){},async prepareResume(){return true}},
    LocalSynthesis:{cancel(){events.push('cancel')}},Plugins:{release(){}},Library:{async bindAccountReadingSession(){},copyAccountReadingOwner(){},async progress(){},async setting(){return 'false'},context:{cacheDir:'fixture'}},
    audio:{getAudioManager(){return{getSessionManager(){return{async activateAudioSession(){events.push('focus')},async deactivateAudioSession(){events.push('release')}}}}},AudioConcurrencyMode:{CONCURRENCY_DEFAULT:0},
@@ -18,8 +19,8 @@ function harness(extras={}){
    ...extras};
  const check=attachListeningIdleRegistration(ctx);
  vm.runInNewContext(stripTypeScriptTypes(source.replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'')+'\nglobalThis.service=Speech;'),ctx);check();
- const S=ctx.service;S.voices=async()=>[];S.focus=async()=>{};S.update=(status,playing)=>{S.status=status;S.playing=playing};
- return {S,ctx,events};
+ const S=ctx.service;const actualUpdate=S.update;S.voices=async()=>[];S.focus=async()=>{};S.update=(status,playing)=>{S.status=status;S.playing=playing};
+ return {S,ctx,events,actualUpdate};
 }
 const book={id:'fixture',title:'Synthetic',chapter:0,paragraph:0,character:0,chapters:[{}]};
 test('a late initial replacement snapshot cannot publish old playback state or replace a new buffer',async()=>{
@@ -96,4 +97,38 @@ test('prefetch never publishes a future anchor and a stopped segment cannot writ
  const source={...book};const old=S.run(source,1,0);await waitFor(()=>waiting);
  assert.equal(S.activeBook.paragraph,0);assert.equal(S.activeBook.character,0);assert.equal(writes,0);
  S.token=2;pending.resolve({value:{bytes:new Uint8Array([1])}});await old;assert.equal(writes,0);
+});
+
+test('actual Speech start/stop preserves ordinary background session; revoking the removed book stops old audio, denies stale clone and admits new same-content session',async()=>{
+ const h=harness({stopClearsResumeBook:reason=>reason!=='preview'}),S=h.S,g=h.ctx.readingSessionGate;
+ let runs=[],releases=[];
+ S.run=async b=>{runs.push(b);const done=deferred();releases.push(done);await done.promise};
+ const old={...book};const active=S.start(old);await waitFor(()=>runs.length===1);
+ const originalToken=S.token;const clone=runs[0];assert.equal(g.capture(old),g.capture(clone));
+ g.revoke('different-book');assert.equal(S.token,originalToken);assert.equal(S.activeBookId,book.id);
+ g.revoke(book.id);assert.equal(S.activeBookId,'');assert.equal(S.token,originalToken+1);
+ assert.equal(g.current(g.capture(clone),book.id),false);
+ await assert.rejects(S.start(clone),/owner changed/);
+ const fresh={...book,chapter:0};const resumed=S.start(fresh);await waitFor(()=>runs.length===2);
+ assert.equal(S.activeBookId,book.id);assert.notEqual(g.capture(fresh),g.capture(old));
+ releases[0].resolve();await active;assert.equal(S.activeBookId,book.id);
+ releases[1].resolve();await resumed;
+});
+test('revocation while generated service admission is pending never stops or restarts a different active book',async()=>{
+ const h=harness(),S=h.S,g=h.ctx.readingSessionGate;
+ const admission=deferred();S.generationLease=()=>admission.promise;
+ S.activeBookId='new-book';S.token=9;const pending=S.start({...book});
+ g.revoke(book.id);admission.resolve(1);await pending;
+ assert.equal(S.token,9);assert.equal(S.activeBookId,'new-book');
+});
+test('actual removal stop closes the listening timer once; fresh same-content narration has an independent duration interval',async()=>{
+ let now=1000,events=[];
+ const h=harness({Date:{now:()=>now},stopClearsResumeBook:()=>true,ListeningDataV3Event:class{},ListeningDataV3Anchor:class{}}),S=h.S,g=h.ctx.readingSessionGate;
+ h.ctx.ListeningDataV3Store.record=async event=>events.push({...event});
+ S.update=h.actualUpdate;
+ S.run=async()=>{S.update('\u6b63\u5728\u6717\u8bfb',true)};
+ await S.start({...book});now=1200;assert.equal(S.liveListeningMs(book.id),200);
+ g.revoke(book.id);await S.listeningWrites;assert.equal(events.length,1);assert.equal(events[0].elapsedMs,200);assert.equal(S.liveListeningMs(book.id),0);
+ now=1500;await S.start({...book});now=1800;await S.stop('reader-stop');await S.listeningWrites;
+ assert.equal(events.length,2);assert.equal(events[1].elapsedMs,300);assert.equal(events[1].lastAt,1800);
 });

@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -16,13 +17,13 @@ function fixture(failAt=''){
  for(const root of ['r','other'])db.prepare('INSERT INTO roots VALUES(?)').run(root);
  for(const [r,id] of [['r','exclusive'],['r','shared'],['r','hidden'],['other','shared'],['other','elsewhere']])db.prepare('INSERT INTO folder_books VALUES(?,?)').run(r,id);
  const adapter={beginTransaction(){db.exec('BEGIN')},commit(){db.exec('COMMIT')},rollBack(){db.exec('ROLLBACK')},async querySql(sql,args){const rows=db.prepare(sql).all(...(args||[]));let at=-1;return{goToNextRow(){return ++at<rows.length},goToFirstRow(){at=0;return !!rows.length},getString(i){return String(Object.values(rows[at])[i])},getLong(i){return Number(Object.values(rows[at])[i])},close(){}}},async executeSql(sql,args){if(failAt&&sql.includes(failAt))throw Error('injected failure');db.prepare(sql).run(...args)}};
- const ctx={RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}}};vm.runInNewContext(stripTypeScriptTypes('class Library{'+method+'};globalThis.Library=Library;'),ctx);
+ const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}}};vm.runInNewContext(stripTypeScriptTypes('class Library{'+method+'};globalThis.Library=Library;'),ctx);
  Object.assign(ctx.Library,{db:()=>adapter,progressQueue:Promise.resolve(),current:{id:'exclusive'},clearPortableReadingData:async(_db,b)=>db.prepare('INSERT INTO journal VALUES(?,?)').run(b.id,'clear'),recordHiddenMetadataBatchInStore:async(_db,books)=>books.forEach(b=>db.prepare('INSERT INTO journal VALUES(?,?)').run(b.id,'hide'))});
- return {db,lib:ctx.Library};
+ return {db,lib:ctx.Library,gate:ctx.readingSessionGate};
 }
 for(const clear of [false,true]){
  test('real folder deletion only hides exclusive visible members; clear='+clear,async()=>{
-  const {db,lib}=fixture();assert.deepEqual(Array.from(await lib.removeRealFolder({folderUri:'r'},clear)),['exclusive']);
+  const {db,lib,gate}=fixture();const removed=gate.begin('exclusive'),kept=gate.begin('shared');assert.deepEqual(Array.from(await lib.removeRealFolder({folderUri:'r'},clear)),['exclusive']);assert.equal(gate.current(removed,'exclusive'),false);assert.equal(gate.current(kept,'shared'),true);
   const rows=db.prepare('SELECT * FROM books ORDER BY id').all();
   for(const b of rows){assert.equal(b.read_ms,9000);assert.equal(JSON.parse(b.metadata).uri,'source:'+b.id);if(b.id==='exclusive'){assert.equal(b.visible,0);assert.equal(b.chapter,clear?0:3);assert.equal(b.progress_bp,clear?0:700)}else{assert.equal(b.chapter,3);assert.equal(b.progress_bp,700);}}
   for(const t of ['marks','notes','pending_reading_backup']){assert.equal(db.prepare('SELECT COUNT(*) AS n FROM '+t).get().n,clear?3:4);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM '+t+' WHERE book_id=?').get('shared').n,1);}
@@ -31,7 +32,7 @@ for(const clear of [false,true]){
  });
 }
 test('folder transaction rolls back all removals and tombstones on any failure',async()=>{
- const {db,lib}=fixture('DELETE FROM notes');await assert.rejects(lib.removeRealFolder({folderUri:'r'},true));
+ const {db,lib,gate}=fixture('DELETE FROM notes');const lease=gate.begin('exclusive');await assert.rejects(lib.removeRealFolder({folderUri:'r'},true));assert.equal(gate.current(lease,'exclusive'),true);
  assert.equal(db.prepare('SELECT visible FROM books WHERE id=?').get('exclusive').visible,1);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM journal').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM marks').get().n,4);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM folder_books').get().n,5);db.close();
 });

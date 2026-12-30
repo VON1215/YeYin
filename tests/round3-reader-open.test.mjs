@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import * as formats from '../entry/src/main/ets/model/BookFormats.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ function harness({root='',uri='file://docs/original.txt',fallback='',fingerprint
  const calls=[];
  const book={id:'original',title:'Original fixture',format:'txt',uri,sourceRoot:root,fingerprint,parserVersion:4,authorVersion:TXT_AUTHOR_VERSION,chapters:[{start:0,end:20}],toc:[]};
  const row=(kind)=>({goToFirstRow:()=>kind==='book'||!!fallback,getString:n=>kind==='book'?JSON.stringify(book):fallback,getLong:n=>n===1?2:n===2?3:n===3?5:9,getDouble:()=>4,close:()=>calls.push('close:'+kind)});
- const context={...formats,
+ const context={readingSessionGate:new ReadingSessionGate(),...formats,
   PARSER_VERSION:4,EPUB_TOC_VERSION:6,txtAuthorNeedsScan:()=>false,
   BookTasks:{source:async(uri,root)=>{calls.push('resolve:'+root);return root&&uri.startsWith('/')?root+'/original.txt':uri;},info:async()=>{calls.push('fingerprint');return actual;},index:async(u)=>{calls.push('index');return {...book,uri:u};}},
   console:{info(){}},

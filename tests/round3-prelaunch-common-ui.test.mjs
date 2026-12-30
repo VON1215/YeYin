@@ -29,11 +29,11 @@ test('fixed-sample voice preview does not request private-text consent and stale
  const v=src('VoiceManager');
  const p=v.slice(v.indexOf('private async preview('),v.indexOf('private async dropVoice'));
  assert.match(p,/if \(this.previewConsentPending \|\| this.httpConsentBusy\) \{ return; \}/);
- assert.doesNotMatch(p,/requestVoiceConsent|confirmRemoteSpeech|showDialog/);
+ assert.doesNotMatch(p,/confirmRemoteSpeech|showDialog/);assert.match(p,/Speech.previewImportedSample/);
  assert.match(p,/const active = \(\): boolean => this\.pageShown && this\.previewSeq===seq && generation===this\.voiceLoadGeneration/);
  assert.match(p,/if \(!await requestGenerationLogin\([^\n]*, active, [^\n]*\)\) \{ return; \}/);
  assert.match(p,/if \(!active\(\)\) \{ return; \}[\s\S]*?await Speech\.previewConcurrent/);
- assert.match(v,/private hidePage\(\): void \{ this.pageShown = false;[^\n]*this.previewSeq\+\+;[^\n]*Speech.stopPreview\(\)/);
+ assert.match(v,/private hidePage\(\): void \{[\s\S]{0,700}this.pageShown = false;[^\n]*this.previewSeq\+\+;[^\n]*Speech.stopPreview\(\)/);
  assert.match(v,/private activeChanged\(\)[^\n]*!this.active && this.pageShown[^\n]*this.hidePage\(\)/);
  const speech=src('Speech','service');
  assert.match(speech,/const text = VOICE_PREVIEW_SAMPLE;[\s\S]*?await stopping;\s*GeneratedServiceGate\.assert\(generationAccount\);\s*if \(gen !== Speech.previewGeneration\) \{ return; \}/);

@@ -179,7 +179,7 @@ export struct AboutContent {
           Column({ space: 8 }) {
             Text(this.t('本地词典、网络分析与远程音色')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
             Text(this.t('长按选中文字仅自动查询设备内置中英词典，不联网发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择且授权的服务端点。每种用途均需明确授权，服务方的数据处理规则请先确认。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
-            Text(this.t('“允许联网功能”默认开启。远程分析和语音服务仍需按确切地址授权。新增或变更服务后，可在个人设置 → 多角色朗读设置中关闭再开启开关，授权当前配置的服务。关闭可停止后续联网分析和远程语音，并撤回相关授权。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
+            Text(this.t('联网能力默认可用。主动点击试听仅向选定音色服务发送固定示例文字，不发送书籍正文；远程朗读、分析及翻译仍须按确切服务授权。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('HTTP兼容仅限单独授权的固定来源，朗读文字明文直连，可能被查看或篡改；可在音色管理撤销。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             if (this.privacyRemoteRecipients.length > 0) {
               Text(this.t('本机当前已知的服务地址')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
@@ -192,7 +192,7 @@ export struct AboutContent {
             Text(this.t('插件及资源下载')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
             Text(this.t('网络插件可能向其声明并获准的服务发送请求，登录由相应第三方提供，取消登录不影响本地阅读。字体或模型下载会访问相应资源来源。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
             Text(this.t('华为账号通过系统服务授权；账号授权不代表开启同步。应用内不持久化保存登录凭据，仅保存主动授权后的本地恢复许可，以及系统直接返回账号标识时生成的不可逆摘要，用于验证是否同一账号。无法确认同一账号时，旧华为云自动同步许可不再使用。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
-            Text(this.t('使用朗读（含系统与离线音色）、试听及AI人物分析等生成合成功能前，需完成华为账号登录。账号状态由系统核验；阅听不单独获取手机号或身份证件，退出登录或授权失效后停止相关功能。基本阅读无需登录。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
+            Text(this.t('使用朗读（含系统与离线音色）、试听及AI人物分析等生成合成功能前，需完成华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件，退出登录或授权失效后停止相关功能。基本阅读无需登录。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('头像与昵称由系统单独授权，仅用于本次账号资料显示，不加入备份或同步；清除本地授权后立即不再显示。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('华为云空间阅读同步默认关闭。服务开通后，经独立授权并打开系统云空间同步开关，在同一华为账号的设备间同步书籍标识、解析版本、阅读位置、最近阅读时间、阅读时长、随机安装标识及去重键（含恢复的阅读数据）；不上传原书、正文、标注、设置、路径或凭据。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('WebDAV 默认手动同步。你自行配置服务器；完整同步含书架、阅读与听书数据、书签笔记及引文、规则和偏好。下载后需确认合并，设置另行选择恢复。JSON 备份未加密，本机文件路径、插件和认证凭据不作为备份内容。华为账号授权与WebDAV同步相互独立。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
@@ -219,7 +219,7 @@ export struct AboutContent {
                 Image($r('app.media.foreground')).width('100%').height('100%').objectFit(ImageFit.Contain)
               }.id('aboutIconFallback').width(88).height(88).borderRadius(20).clip(true).accessibilityLevel('no')
             }
-            Text(this.t('阅听')).id('aboutTitle').fontSize(24).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+            Text(this.t('页音')).id('aboutTitle').fontSize(24).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
             Text(this.version ? this.t('版本 ') + this.version : (this.versionLoading ? this.t('正在读取版本') : this.t('版本信息暂不可用')))
               .id('aboutVersion').fontSize(13).fontColor(this.tv().muted)
           }.width('100%').alignItems(HorizontalAlign.Center).padding({ top: 24, bottom: 16 })

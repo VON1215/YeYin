@@ -325,7 +325,7 @@ export struct ListeningPanel {
     role.speed = this.roleSpeed;
     this.savingRole=true;
     try {
-      if ((role.voice !== oldRole.voice || this.view === 'voice') && !await Speech.requestVoiceConsent(voice,(message: string): Promise<boolean> => this.confirmRemoteSpeech(message))) { return; }
+      if ((role.voice !== oldRole.voice || this.view === 'voice') && !await Speech.requestVoiceConsent(voice,(message: string): Promise<boolean> => this.confirmRemoteSpeech(message),():boolean=>!this.disposed&&this.view===draftView&&this.draftRoleIdentity===draftIdentity)) { return; }
       if (this.disposed || this.view!==draftView || this.draftRoleIdentity!==draftIdentity) { return; }
       if (this.roleIndexByIdentity(draftIdentity)!==roleIndex || JSON.stringify(this.cast.roles[roleIndex])!==oldSnapshot) {
         this.failEdit('角色已更新，请重新打开设置'); return;
@@ -369,7 +369,7 @@ export struct ListeningPanel {
       this.previewLease = lease;
       this.previewId = owner;
       this.previewPlaying = true;
-      await Speech.previewConcurrent(voice, speed, owner, lease);
+      if((voice.provider==='openai'||voice.provider==='legacy-tts')&&voice.id.startsWith('custom:')&&/^https:\/\//i.test(voice.endpoint)){await Speech.previewImportedSample(voice,speed,active,owner,lease);}else{await Speech.previewConcurrent(voice, speed, owner, lease);}
     } catch (e) {
       if (!this.disposed && this.previewSeq === seq) { this.getUIContext().getPromptAction().showToast({ message: listeningActionError(e as Error,'preview') }); }
     } finally {

@@ -1,0 +1,440 @@
+{
+  "format": "yueting.native-migration-candidate",
+  "version": 1,
+  "sourcePluginId": "io.shengqiao.tts",
+  "sourcePluginVersion": "1.1.94",
+  "sourceArchiveSha256": "b687703fd60218e82fb3fa658dccdf30cfe073f0bd25e690f3eef7944d8caa0d",
+  "source": "微软（含MAI）",
+  "runtimeExecutable": false,
+  "voiceCount": 16,
+  "voices": [
+    {
+      "originalVoiceId": "edge:e_xx2",
+      "originalName": "微｜晓晓2 · 温柔叙事",
+      "name": "晓晓2",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "温柔叙事",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Xiaoxiao2:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_xx",
+      "originalName": "微｜晓晓 · 明亮",
+      "name": "晓晓",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "明亮自然",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Xiaoxiao:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_xc",
+      "originalName": "微｜晓辰 · 诵读",
+      "name": "晓辰",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "清晰诵读",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Xiaochen:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_xy",
+      "originalName": "微｜晓伊 · 治愈",
+      "name": "晓伊",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "温柔治愈",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Xiaoyi:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_xh",
+      "originalName": "微｜晓涵 · 亲和",
+      "name": "晓涵",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "亲和柔和",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Xiaohan:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_you",
+      "originalName": "微｜晓悠 · 故事",
+      "name": "晓悠",
+      "gender": "女",
+      "ages": [
+        "儿童",
+        "少年"
+      ],
+      "description": "轻柔故事",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Xiaoyou:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_yx",
+      "originalName": "微｜云希 · 温润",
+      "name": "云希",
+      "gender": "男",
+      "ages": [
+        "青年"
+      ],
+      "description": "温润自然",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Yunxi:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_yxia",
+      "originalName": "微｜云夏 · 阳光",
+      "name": "云夏",
+      "gender": "男",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "阳光清朗",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Yunxia:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_yh",
+      "originalName": "微｜云涵 · 低语",
+      "name": "云涵",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "低语柔和",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Yunhan:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_yf",
+      "originalName": "微｜云帆 · 旁白",
+      "name": "云帆",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "平稳旁白",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Yunfan:DragonHDFlashLatestNeural",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_mai_bo",
+      "originalName": "微｜MAI · 波",
+      "name": "MAI · 波",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "自然叙事",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Bo:MAI-Voice-2",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_mai_mei",
+      "originalName": "微｜MAI · 梅",
+      "name": "MAI · 梅",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "柔和流畅",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Mei:MAI-Voice-2",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_mai_lan",
+      "originalName": "微｜MAI · 岚",
+      "name": "MAI · 岚",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "清朗叙事",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Lan:MAI-Voice-2",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_mai_wei",
+      "originalName": "微｜MAI · 卫",
+      "name": "MAI · 卫",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "稳健自然",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Wei:MAI-Voice-2",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_mai_bo_f",
+      "originalName": "微｜MAI · 波（快）",
+      "name": "MAI · 波（快）",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "自然叙事，快速合成",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Bo:MAI-Voice-2-Flash",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    },
+    {
+      "originalVoiceId": "edge:e_mai_mei_f",
+      "originalName": "微｜MAI · 梅（快）",
+      "name": "MAI · 梅（快）",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "柔和流畅，快速合成",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "pending_resource_entitlement_and_explicit_consent",
+      "nativeRoute": null,
+      "officialCandidate": {
+        "adapter": "azure-speech-v1",
+        "voiceId": "zh-CN-Mei:MAI-Voice-2-Flash",
+        "locale": "zh-CN",
+        "region": null,
+        "authentication": "user-owned-resource-key",
+        "status": "official_model_id_documented",
+        "realSpeechTested": false
+      }
+    }
+  ]
+}

@@ -104,6 +104,8 @@ export struct ReaderBody {
   private searchPreviousKeyboardMode: PageKeyboardAvoidMode | undefined = undefined;
   private readerStatusLayoutReady: boolean = false;
   private readerStatusInsetLoading: boolean = false;
+  private readerInsetResizeTimer: number = -1;
+  private pendingReaderInsets: number[] = [];
   private statusInsetNeedsRefresh: boolean = false;
   @State @Watch('onReaderOverlayChanged') drawer: boolean = false;
   @State drawerTab: number = 0;
@@ -257,6 +259,14 @@ export struct ReaderBody {
   private countsRevision: number = 0;
   private counterRevision: number = -1;
   private counterCounts?: number[];
+  private counterKnown: number = 0;
+  private counterTotal: number = 0;
+  private counterBefore: number = 0;
+  private counterChapter: number = -1;
+  private counterDeltaVector?: number[];
+  private counterDeltaRevision: number = -1;
+  private counterDeltaIndex: number = -1;
+  private counterDeltaOldCount: number = 0;
   private currentPages: ReadingPage[] = [];
   @State private continuousReady: boolean = false;
   private continuousList = new Scroller();
@@ -334,6 +344,7 @@ export struct ReaderBody {
   private volumePages: boolean = false;
   private screenTimeout: number = SCREEN_TIMEOUT_DEFAULT;
   private followingSpeech: boolean = true;
+  private speechFollowWriteHold: ReaderSpeechAnchor | undefined = undefined;
   private generationLoginPending: boolean = false;
   private readerSpeechAnchor: ReaderSpeechAnchor | undefined = undefined;
   private fromShelfPlayerReturn: boolean = false;
@@ -638,6 +649,8 @@ export struct ReaderBody {
     this.readerSpeechChangeHandler = (): void => { if (this.pageVisible) { this.syncSpeechState(); } }; Speech.onChange = this.readerSpeechChangeHandler;
     this.readerSpeechPositionHandler = (chapter: number, paragraph: number, character: number): void => {
       if (!this.pageVisible) { return; }
+      if (!this.sameSpeechSource(Speech.sessionBook()) || Speech.position.bookId !== this.book.id) { return; }
+      this.holdFollowProgress(Speech.sessionBook());
       this.speakingChapter = chapter; this.speakingParagraph = paragraph; this.speakingStart = character; this.speakingEnd = character + Speech.position.length;
       if (this.followingSpeech && !this.inlineZoomUri && !this.loading && !this.controls && !this.drawer && !this.showStyle && !this.showMore && !this.showListening && !this.showSearch && !this.showNote && !this.showReplace && !this.replacementSheetFlow && !this.hasSelection && (chapter !== this.book.chapter || !this.blocks.some((b: PageBlock) => !!b.text && b.paragraph === paragraph && character >= (b.sourceStart >= 0 ? b.sourceStart : b.start) && character < (b.sourceEnd >= 0 ? b.sourceEnd : b.end)))) { this.open(chapter, paragraph, character, false, false, -1, true); }
     };
@@ -847,14 +860,39 @@ export struct ReaderBody {
   }
   private startReaderViewportObserver(): void {
     this.stopReaderViewportObserver(); const token = ++this.readerViewportToken;
+    let sizeChanged = false;
     WindowStyle.observeReaderViewport((width: number, height: number, keyboard: number): void => {
-      if (token === this.readerViewportToken && this.pageVisible && !this.readerDisposed) { this.updateReaderNativeViewport(width, height, keyboard); }
+      if (token === this.readerViewportToken && this.pageVisible && !this.readerDisposed) {
+        const oldWidth=this.readerNativeWindowWidth,oldHeight=this.readerNativeWindowHeight;
+        this.updateReaderNativeViewport(width, height, keyboard);
+        sizeChanged=oldWidth!==this.readerNativeWindowWidth||oldHeight!==this.readerNativeWindowHeight;
+      }
+    }, (top: number, bottom: number): void => {
+      if (token !== this.readerViewportToken || !this.pageVisible || this.readerDisposed) { return; }
+      if (this.searchGeometryHolding) { this.pendingReaderInsets=[top,bottom]; return; }
+      const oldTop=this.readerStatusInset,oldBottom=this.readerNavigationInset;
+      const ui = this.getUIContext();
+      if (top > 0) { this.readerStatusInset = ui.px2vp(top); this.readerStatusLayoutReady = true; }
+      if (this.readerStatusInset > 0 && bottom >= 0) { this.readerNavigationInset = ui.px2vp(bottom); }
+      this.statusInsetNeedsRefresh = this.readerStatusInset <= 0;
+      if(sizeChanged||oldTop!==this.readerStatusInset||oldBottom!==this.readerNavigationInset){
+        if(this.readerInsetResizeTimer>=0)clearTimeout(this.readerInsetResizeTimer);
+        this.readerInsetResizeTimer=setTimeout(()=>{
+          this.readerInsetResizeTimer=-1;
+          if(token!==this.readerViewportToken||!this.pageVisible||this.readerDisposed||this.searchGeometryHolding)return;
+          try{
+            const size=ui.getComponentUtils().getRectangleById('readerTapSurface').size;
+            this.resize(ui.px2vp(size.width),ui.px2vp(size.height));
+          }catch(_){}
+        },48);
+      }
     }).then((unsubscribe: () => void): void => {
       if (token !== this.readerViewportToken || !this.pageVisible || this.readerDisposed) { unsubscribe(); }
       else { this.readerViewportUnsubscribe = unsubscribe; }
     }).catch(() => {});
   }
   private stopReaderViewportObserver(): void {
+    if(this.readerInsetResizeTimer>=0){clearTimeout(this.readerInsetResizeTimer);this.readerInsetResizeTimer=-1;}this.pendingReaderInsets=[];
     this.readerViewportToken++; if (this.readerViewportUnsubscribe) { this.readerViewportUnsubscribe(); this.readerViewportUnsubscribe = undefined; }
     this.readerKeyboardInset = 0;
   }
@@ -1039,12 +1077,13 @@ export struct ReaderBody {
       return;
     }
     this.pendingPlayerAnchor = undefined;
+    this.speechFollowWriteHold = undefined;
     this.save();
     this.speechOpening = true; this.openingPlayer = true; this.followingSpeech = true;
     let startError = '';
     const target = JSON.parse(JSON.stringify(this.book)) as Book;
     Library.copyAccountReadingOwner(this.book, target);
-    Speech.start(target).catch((error: Error): void => {
+    Speech.start(target,true).catch((error: Error): void => {
       startError = (error as Error).message || '请稍后重试';
       this.toast('无法开始朗读：' + startError);
     });
@@ -1071,11 +1110,21 @@ export struct ReaderBody {
   }
   private async stopSpeechFromFloating(): Promise<void> {
     if (!Speech.activeBookId) { return; }
+    const session=Speech.sessionBook();
+    this.holdFollowProgress(session);
+    const hold=this.speechFollowWriteHold;
+    const anchor=this.followingSpeech && this.sameSpeechSource(session) && Speech.playing && Speech.status.startsWith('正在朗读') && Speech.position.bookId===this.book.id
+      ? captureReaderSpeechAnchor(this.book.id,this.book.fingerprint,this.book.parserVersion,this.book.chapters.length,Speech.sessionId(),Speech.position.chapter,Speech.position.paragraph,Speech.position.character) : undefined;
     this.followingSpeech = false;
     try {
-      await Speech.stop('reader-stop');
+      const stopped=await Speech.stop('reader-stop');
       this.speaking = false;
       this.syncSpeechState();
+      if(anchor && hold && this.speechFollowWriteHold===hold && this.pageVisible && !this.readerDisposed && !this.exitingReaderRoute && Speech.sessionId()===stopped && !Speech.activeBookId && this.heldFollowProgress()){
+        if(anchor.chapter!==this.book.chapter || anchor.paragraph!==this.book.paragraph || anchor.character!==(this.book.character||0)){
+          await this.open(anchor.chapter,anchor.paragraph,anchor.character,false,false,-1,true);
+        }
+      }
     } catch (e) {
       this.toast('停止朗读失败：' + ((e as Error).message || '请稍后重试'));
     }
@@ -1174,8 +1223,12 @@ export struct ReaderBody {
     const live: Book | undefined = Speech.activeBookId ? Speech.sessionBook() : undefined;
     const source: Book = pending && pending.id ? pending : (live && live.id === Speech.activeBookId ? live : this.book);
     const anchor: string = JSON.stringify({ id: source.id, fingerprint: source.fingerprint, parserVersion: source.parserVersion, chapter: source.chapter, paragraph: source.paragraph, character: source.character });
-    this.save(); this.book.lastRead = Date.now();
-    try { await Library.progress(this.book, this.progressBasisPoints()); } catch (_) {}
+    this.holdFollowProgress(live);
+    this.save();
+    if (!this.heldFollowProgress()) {
+      this.book.lastRead = Date.now();
+      try { await Library.progress(this.book, this.progressBasisPoints()); } catch (_) {}
+    }
     if (!this.pageVisible) { return; }
     await this.route.push('Player', { playerSpeechAnchor: anchor });
   }
@@ -1187,8 +1240,26 @@ export struct ReaderBody {
     const source = session && session.id !== this.book.id ? session : this.book;
     Speech.skipSentence(JSON.parse(JSON.stringify(source)) as Book, direction).catch((error: Error): void => { this.toast('切换句子失败：' + (error.message || '请稍后重试')); });
   }
+  private sameSpeechSource(session: Book | undefined): boolean {
+    return !!session && Speech.activeBookId===this.book.id && session.id===this.book.id &&
+      session.fingerprint===this.book.fingerprint && session.parserVersion===this.book.parserVersion;
+  }
+  private holdFollowProgress(session: Book | undefined): void {
+    if(!this.followingSpeech || !session || !this.sameSpeechSource(session)) { return; }
+    // The narration owner publishes source progress on each ready segment. A
+    // passive viewport, including a suspended Player's original page, must
+    // not write an older anchor when hidden, stopped, or disposed.
+    const b=this.book;
+    const hold=captureReaderSpeechAnchor(b.id,b.fingerprint,b.parserVersion,b.chapters.length,Speech.sessionId(),session.chapter,session.paragraph,session.character);
+    if(hold){this.speechFollowWriteHold=hold;}
+  }
+  private heldFollowProgress(): boolean {
+    const h=this.speechFollowWriteHold,b=this.book;
+    return !!h && readerSpeechAnchorMatches(h,b.id,b.fingerprint,b.parserVersion,b.chapters.length);
+  }
   private syncSpeechState(): void {
     const session = this.isSpeechSession() ? Speech.sessionBook() : undefined;
+    this.holdFollowProgress(session);
     this.sessionActive = this.isSpeechSession();
     this.sessionPlaying = Speech.playing && this.sessionActive;
     this.sessionTitle = session?.title || (this.sessionActive && Speech.activeBookId === this.book.id ? this.book.title : '');
@@ -1197,13 +1268,14 @@ export struct ReaderBody {
   }
   private speechOnPage(): boolean { return this.speakingChapter === this.book.chapter && this.blocks.some((block: PageBlock) => !!block.text && block.paragraph === this.speakingParagraph && this.speakingStart >= (block.sourceStart >= 0 ? block.sourceStart : block.start) && this.speakingStart < (block.sourceEnd >= 0 ? block.sourceEnd : block.end)); }
   private async returnToSpeech(): Promise<void> {
-    if (Speech.activeBookId !== this.book.id) { return; } this.followingSpeech = true; this.controls = false;
+    if (!this.sameSpeechSource(Speech.sessionBook())) { return; } this.followingSpeech = true; this.holdFollowProgress(Speech.sessionBook()); this.controls = false;
     await this.open(Speech.position.chapter, Speech.position.paragraph, Speech.position.character, false, false, -1, true);
   }
   private async listenFromPage(): Promise<void> {
     if (!await this.readerGenerationLogin()) { return; }
+    this.speechFollowWriteHold=undefined;
     const source = JSON.parse(JSON.stringify(this.book)) as Book; Library.copyAccountReadingOwner(this.book, source); this.followingSpeech = true; this.controls = false;
-    try { await Speech.start(source); } catch (e) { this.toast((e as Error).message); }
+    try { await Speech.start(source,true); } catch (e) { this.toast((e as Error).message); }
   }
   private setHighlightColor(value:string):void { this.highlightRevision++;this.highlightColor=speechHighlightBackground(value); }
   private highlightInk(): string { return speechHighlightInk(this.highlightColor); }
@@ -1604,7 +1676,7 @@ export struct ReaderBody {
       console.info('JYPERF chapter-open index=' + index + ' cached=0 inflight=' + (pending ? 1 : 0) + ' permissionMs=' + (preparedAt - started) + ' layoutWaitMs=' + (Date.now() - preparedAt) + ' elapsedMs=' + (Date.now() - started));
     } catch (e) { if (this.exitingReaderRoute || this.readerDisposed || token !== this.generation || layout !== this.layoutGeneration) { return; } this.loading = false; this.error = (e as Error).message + '。请重新连接原文件夹后重试；阅读记录会保留。'; }
   }
-  private navigateChapter(index: number, paragraph: number = 0, character: number = 0): void { this.followingSpeech = false; this.open(index, paragraph, character); }
+  private navigateChapter(index: number, paragraph: number = 0, character: number = 0): void { this.followingSpeech = false; this.speechFollowWriteHold=undefined; this.open(index, paragraph, character); }
   private progressControlsActive(): boolean {
     // Opacity and hit-test flags on an overlay wrapper do not authorize its
     // children's queued input callbacks. The seek control stays mounted for
@@ -1640,7 +1712,7 @@ export struct ReaderBody {
     if (!this.chapterProgressAvailable(direction)) { return; }
     const target = this.chapterProgressIndex() + direction;
     if (target < 0 || target >= this.book.chapters.length) { return; }
-    this.cancelProgressSeek(); this.followingSpeech = false;
+    this.cancelProgressSeek(); this.followingSpeech = false; this.speechFollowWriteHold=undefined;
     // Explicit localPage zero also opens an EPUB's leading standalone visual page.
     this.open(target, 0, 0, false, false, 0);
   }
@@ -1697,7 +1769,7 @@ export struct ReaderBody {
     if (!this.wholeTotal) { return Promise.resolve(); }
     const target = globalPageTarget(this.counts, Math.round(value));
     if (!target) { return Promise.resolve(); }
-    this.followingSpeech = false; this.reflowParagraph = -1; this.turnDirection = 0;
+    this.followingSpeech = false; this.speechFollowWriteHold=undefined; this.reflowParagraph = -1; this.turnDirection = 0;
     if (target.chapter === this.book.chapter && !this.loading && !this.partialShown && target.page < this.currentPages.length) {
       if (target.page !== this.page) { this.selectPage(target.page); }
       return Promise.resolve();
@@ -1796,6 +1868,9 @@ export struct ReaderBody {
       if(this.counts[index]){ready.delete(index);this.updateCounter();continue;}
       const loaded=ready.get(index);ready.delete(index);
       let entry: ChapterPages;
+      // Only one verified mutation extends the cached summary. Concurrent
+      // foreground changes and replacement layouts retain the exact scan.
+      const vector=this.counts, revision=this.countsRevision, oldCount=this.counts[index];
       try {
         // A batch may wait while the reader is hidden. Recheck source identity
         // before using the retained chapter; never trust an obsolete payload.
@@ -1804,6 +1879,8 @@ export struct ReaderBody {
         entry = await this.chapterPages(index, layout, true, loaded);
       } catch (_) { if (!this.exitingReaderRoute && !this.readerDisposed && layout === this.layoutGeneration) { this.countFailed = true; } return; }
       if (!this.exitingReaderRoute && !this.readerDisposed && layout === this.layoutGeneration) {
+        this.counterDeltaVector=vector;this.counterDeltaRevision=revision;
+        this.counterDeltaIndex=index;this.counterDeltaOldCount=oldCount;
         this.updateCounter(); this.persistCounts();
         // Disposable cache failure never changes the accurate counted total.
         if (entry && this.book.format === 'txt') { try { await this.cacheCountedGeometry(index, entry, layout); } catch (_) {} }
@@ -1835,24 +1912,38 @@ export struct ReaderBody {
     return this.readerFooterPageReady() ? this.wholePage + ' / ' + this.wholeTotal : '';
   }
   private updateCounter(): void {
-    // Page turns do not alter chapter counts. Reuse the exact prefix only
-    // while its source vector and revision match; never cache a partial total.
-    if (Number.isInteger(this.countsRevision) && this.counterCounts === this.counts && this.counterRevision === this.countsRevision && this.wholeTotal > 0) {
-      this.wholePage = (this.book.chapter < this.tocPagePrefix.length ? this.tocPagePrefix[this.book.chapter] : this.wholeTotal) + this.page + 1;
-      return;
+    // Complete layout prefix remains exact and free on repeated page turns.
+    if (Number.isInteger(this.countsRevision) && this.counterCounts===this.counts && this.counterRevision===this.countsRevision && this.wholeTotal>0) {
+      this.wholePage=(this.book.chapter<this.tocPagePrefix.length?this.tocPagePrefix[this.book.chapter]:this.wholeTotal)+this.page+1;
+      this.counterDeltaIndex=-1;this.counterDeltaVector=undefined;return;
     }
-    let known = 0; let total = 0; let before = 0;
-    for (let i = 0; i < this.counts.length; i++) {
-      const count = this.counts[i]; if (count > 0) { known++; }
-      total += count; if (i < this.book.chapter) { before += count; }
+    const same=this.counterCounts===this.counts && this.counterChapter===this.book.chapter && Number.isInteger(this.countsRevision);
+    const unchanged=same && this.counterRevision===this.countsRevision;
+    const index=this.counterDeltaIndex;
+    const delta=same && this.counterDeltaVector===this.counts && index>=0 && index<this.counts.length &&
+      this.counterRevision===this.counterDeltaRevision && this.countsRevision===this.counterDeltaRevision+1;
+    let known=0,total=0,before=0;
+    if(unchanged){
+      known=this.counterKnown;total=this.counterTotal;before=this.counterBefore;
+    }else if(delta && this.counts[index]!==this.counterDeltaOldCount){
+      const old=this.counterDeltaOldCount,next=this.counts[index];
+      known=this.counterKnown+(next>0?1:0)-(old>0?1:0);
+      total=this.counterTotal+next-old;
+      before=this.counterBefore+(index<this.book.chapter?next-old:0);
+    }else{
+      for(let i=0;i<this.counts.length;i++){
+        const count=this.counts[i];if(count>0){known++;}
+        total+=count;if(i<this.book.chapter){before+=count;}
+      }
     }
-    this.countedChapters = known;
-    this.wholeTotal = this.counts.length && known === this.counts.length ? total : 0;
-    this.wholePage = before + this.page + 1;
-    // TOC shows chapter ordinal until the complete total is available.
-    if (this.wholeTotal > 0) { this.tocPagePrefix = tocPageStarts(this.counts); }
-    else { this.tocPagePrefix = []; }
-    this.counterCounts = this.counts; this.counterRevision = this.countsRevision;
+    this.counterDeltaIndex=-1;this.counterDeltaVector=undefined;
+    this.countedChapters=known;
+    this.wholeTotal=this.counts.length&&known===this.counts.length?total:0;
+    this.wholePage=before+this.page+1;
+    // The TOC consumes the prefix only after all chapters have true counts.
+    if(this.wholeTotal>0){this.tocPagePrefix=tocPageStarts(this.counts);}else{this.tocPagePrefix=[];}
+    this.counterCounts=this.counts;this.counterRevision=this.countsRevision;
+    this.counterKnown=known;this.counterTotal=total;this.counterBefore=before;this.counterChapter=this.book.chapter;
   }
   private scrollPages(chapter: number, pages: ReadingPage[]): ReaderScrollPage[] {
     return pages.map((page: ReadingPage, index: number) =>
@@ -2026,7 +2117,7 @@ export struct ReaderBody {
   }
   private turn(direction: number): void {
     if (this.inlineZoomUri || this.loading || this.error) { return; } this.lastInteraction = Date.now(); const started = Date.now(); this.controls = false;
-    this.reflowParagraph = -1; this.followingSpeech = false; this.keepAwake();
+    this.reflowParagraph = -1; this.followingSpeech = false; this.speechFollowWriteHold=undefined; this.keepAwake();
     if (direction < 0) { this.queuedForwardPage = -1; }
     if (direction > 0 && this.partialShown && this.page + 1 >= this.currentPages.length) {
       this.queuedForwardPage = this.page + 1; return;
@@ -2171,6 +2262,7 @@ export struct ReaderBody {
   }
   private save(): void {
     if (this.prepared && !this.loading && !this.error) {
+      if(this.speechFollowWriteHold && this.heldFollowProgress()){this.flushReadingTime();return;}
       const basis=this.progressBasisPoints();
       let progress=this.savedProgressTask;
       if(!progress||this.savedProgressKey!==this.progressWriteKey(basis)){
@@ -3028,9 +3120,18 @@ export struct ReaderBody {
     const changed = Math.abs(ui.px2vp(fresh[0]) - this.readerNativeWindowWidth) >= 1 || Math.abs(ui.px2vp(fresh[1]) - this.readerNativeWindowHeight) >= 1;
     this.cancelSearchGeometryHold();
     this.updateReaderNativeViewport(fresh[0], fresh[1], 0);
+    const insets=this.pendingReaderInsets;
+    let insetChanged=false;
+    if(insets&&insets.length===2){
+      const oldTop=this.readerStatusInset,oldBottom=this.readerNavigationInset;
+      if(insets[0]>0){this.readerStatusInset=ui.px2vp(insets[0]);this.readerStatusLayoutReady=true;}
+      if(this.readerStatusInset>0&&insets[1]>=0){this.readerNavigationInset=ui.px2vp(insets[1]);}
+      insetChanged=oldTop!==this.readerStatusInset||oldBottom!==this.readerNavigationInset;
+      this.pendingReaderInsets=[];
+    }
     if (this.readerOverlayActive()) { return; }
     this.cancelStatusGeometryHold();
-    if (!changed) { return; }
+    if (!changed && !insetChanged) { return; }
     const settledToken = this.searchGeometryToken;
     setTimeout((): void => {
       if (settledToken !== this.searchGeometryToken || this.searchGeometryHolding || this.readerOverlayActive() || !this.pageVisible || this.readerDisposed) { return; }
@@ -4034,7 +4135,7 @@ export struct ReaderBody {
       .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource) => {
         if (source === ScrollSource.DRAG && !this.continuousDragging) {
           this.continuousDragging = true;
-          this.followingSpeech = false;
+          this.followingSpeech = false; this.speechFollowWriteHold=undefined;
           this.lastInteraction = Date.now();
           this.controls = false;
         }

@@ -1,0 +1,274 @@
+{
+  "format": "yueting.native-voices",
+  "version": 1,
+  "voices": [
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓晓2（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoxiao2:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "温柔叙事",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓晓（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoxiao:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "明亮自然",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓辰（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaochen:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "清晰诵读",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓伊（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoyi:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "温柔治愈",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓涵（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaohan:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "亲和柔和",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓悠（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoyou:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "儿童",
+        "少年"
+      ],
+      "description": "轻柔故事",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "云希（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Yunxi:DragonHDFlashLatestNeural",
+      "gender": "男",
+      "ages": [
+        "青年"
+      ],
+      "description": "温润自然",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "云夏（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Yunxia:DragonHDFlashLatestNeural",
+      "gender": "男",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "阳光清朗",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "云涵（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Yunhan:DragonHDFlashLatestNeural",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "低语柔和",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "云帆（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Yunfan:DragonHDFlashLatestNeural",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "平稳旁白",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "MAI · 波（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "MAI-Voice-2",
+      "voiceId": "zh-CN-Bo:MAI-Voice-2",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "自然叙事",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "MAI · 梅（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "MAI-Voice-2",
+      "voiceId": "zh-CN-Mei:MAI-Voice-2",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "柔和流畅",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "MAI · 岚（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "MAI-Voice-2",
+      "voiceId": "zh-CN-Lan:MAI-Voice-2",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "清朗叙事",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "MAI · 卫（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "MAI-Voice-2",
+      "voiceId": "zh-CN-Wei:MAI-Voice-2",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "稳健自然",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "MAI · 波（快）（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "MAI-Voice-2-Flash",
+      "voiceId": "zh-CN-Bo:MAI-Voice-2-Flash",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "自然叙事，快速合成",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "MAI · 梅（快）（PCM 48kHz）",
+      "endpoint": "https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1",
+      "model": "MAI-Voice-2-Flash",
+      "voiceId": "zh-CN-Mei:MAI-Voice-2-Flash",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "柔和流畅，快速合成",
+      "responseFormat": "pcm16le",
+      "sampleRate": 48000,
+      "channels": 1
+    }
+  ]
+}

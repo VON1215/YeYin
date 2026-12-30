@@ -1,0 +1,155 @@
+{
+  "format": "yueting.native-voices",
+  "version": 1,
+  "voices": [
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓晓2（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoxiao2:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "温柔叙事",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓晓（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoxiao:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "明亮自然",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓辰（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaochen:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "清晰诵读",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓伊（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoyi:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "温柔治愈",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓涵（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaohan:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "亲和柔和",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "晓悠（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Xiaoyou:DragonHDFlashLatestNeural",
+      "gender": "女",
+      "ages": [
+        "儿童",
+        "少年"
+      ],
+      "description": "轻柔故事",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "云希（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Yunxi:DragonHDFlashLatestNeural",
+      "gender": "男",
+      "ages": [
+        "青年"
+      ],
+      "description": "温润自然",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "云夏（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Yunxia:DragonHDFlashLatestNeural",
+      "gender": "男",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "阳光清朗",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    },
+    {
+      "adapter": "azure-speech-v1",
+      "authentication": "azure-resource-key",
+      "name": "云涵（PCM 24kHz）（中国北部3）",
+      "endpoint": "https://chinanorth3.tts.speech.azure.cn/cognitiveservices/v1",
+      "model": "DragonHDFlashLatestNeural",
+      "voiceId": "zh-CN-Yunhan:DragonHDFlashLatestNeural",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "低语柔和",
+      "responseFormat": "pcm16le",
+      "sampleRate": 24000,
+      "channels": 1
+    }
+  ]
+}

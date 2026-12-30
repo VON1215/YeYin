@@ -1,0 +1,85 @@
+{
+  "format": "yueting.native-voices",
+  "version": 1,
+  "voices": [
+    {
+      "adapter": "baidu-sync-speech-v1",
+      "authentication": "baidu-api-key",
+      "name": "百度官方 · 度小美",
+      "endpoint": "https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1/tts",
+      "model": "baidu-sync",
+      "voiceId": "0",
+      "gender": "女",
+      "ages": [],
+      "description": "百度官方基础音库；需自有服务密钥及对应音库权限"
+    },
+    {
+      "adapter": "baidu-sync-speech-v1",
+      "authentication": "baidu-api-key",
+      "name": "百度官方 · 度小宇",
+      "endpoint": "https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1/tts",
+      "model": "baidu-sync",
+      "voiceId": "1",
+      "gender": "男",
+      "ages": [],
+      "description": "百度官方基础音库；需自有服务密钥及对应音库权限"
+    },
+    {
+      "adapter": "baidu-sync-speech-v1",
+      "authentication": "baidu-api-key",
+      "name": "百度官方 · 度逍遥",
+      "endpoint": "https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1/tts",
+      "model": "baidu-sync",
+      "voiceId": "3",
+      "gender": "男",
+      "ages": [],
+      "description": "百度官方基础音库；需自有服务密钥及对应音库权限"
+    },
+    {
+      "adapter": "baidu-sync-speech-v1",
+      "authentication": "baidu-api-key",
+      "name": "百度官方 · 度丫丫",
+      "endpoint": "https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1/tts",
+      "model": "baidu-sync",
+      "voiceId": "4",
+      "gender": "未知",
+      "ages": [
+        "儿童"
+      ],
+      "description": "百度官方基础音库；需自有服务密钥及对应音库权限"
+    },
+    {
+      "adapter": "baidu-sync-speech-v1",
+      "authentication": "baidu-api-key",
+      "name": "百度官方 · 度博文·精品",
+      "endpoint": "https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1/tts",
+      "model": "baidu-sync",
+      "voiceId": "106",
+      "gender": "男",
+      "ages": [],
+      "description": "百度官方精品音库；需自有服务密钥及对应音库权限"
+    },
+    {
+      "adapter": "baidu-sync-speech-v1",
+      "authentication": "baidu-api-key",
+      "name": "百度官方 · 度小雯",
+      "endpoint": "https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1/tts",
+      "model": "baidu-sync",
+      "voiceId": "4100",
+      "gender": "女",
+      "ages": [],
+      "description": "百度官方臻品音库；需自有服务密钥及对应音库权限"
+    },
+    {
+      "adapter": "baidu-sync-speech-v1",
+      "authentication": "baidu-api-key",
+      "name": "百度官方 · 度博文·臻品",
+      "endpoint": "https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1/tts",
+      "model": "baidu-sync",
+      "voiceId": "4106",
+      "gender": "男",
+      "ages": [],
+      "description": "百度官方臻品音库；需自有服务密钥及对应音库权限"
+    }
+  ]
+}

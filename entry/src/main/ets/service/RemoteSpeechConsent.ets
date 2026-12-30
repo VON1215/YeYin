@@ -9,6 +9,7 @@ export class RemoteSpeechGrant {
 }
 class RemoteSpeechState {
   enabled: boolean = true;
+  capabilityDefaultVersion?:number;
   grants: RemoteSpeechGrant[] = [];
 }
 class RemoteSpeechReadState {
@@ -50,11 +51,16 @@ export class RemoteSpeechConsent {
     if (raw.trim().startsWith('[')) {
       const grants = JSON.parse(raw) as RemoteSpeechGrant[];
       if (!Array.isArray(grants)) { throw new Error('联网授权记录无效'); }
-      out.state.grants = grants; out.legacy = true;
+      out.state.grants = grants; out.legacy = grants.length>0;
     } else {
       const state = JSON.parse(raw) as RemoteSpeechState;
       if (!state || typeof state.enabled !== 'boolean' || !Array.isArray(state.grants)) { throw new Error('联网授权记录无效'); }
-      out.state = state;
+      // The retired UI switch no longer disables basic network capability.
+      // Never revive grants stored in an old disabled state. A current explicit
+      // runtime disable (version 2) remains fail-closed.
+      if(!state.enabled&&state.capabilityDefaultVersion===undefined){
+        out.state=new RemoteSpeechState();
+      }else{out.state = state;}
     }
     out.state.grants = out.state.enabled ? out.state.grants.filter((grant: RemoteSpeechGrant): boolean => !!grant &&
       (grant.purpose === 'analysis' || grant.purpose === 'tts' || grant.purpose === 'translation') &&
@@ -91,7 +97,7 @@ export class RemoteSpeechConsent {
     } catch (_) { RemoteSpeechConsent.publishMaster(false, revision); return false; }
   }
   static async requireNetworkEnabled(): Promise<void> {
-    if (!await RemoteSpeechConsent.explicitNetworkEnabled()) { throw new Error('联网功能未启用或授权设置暂不可用，请在设置中勾选允许联网功能。'); }
+    if (!await RemoteSpeechConsent.explicitNetworkEnabled()) { throw new Error('联网授权暂不可用，请重试。'); }
   }
   static async checkOrigins(purpose: RemoteSpeechPurpose, endpoints: string[], binding: string = ''): Promise<boolean> {
     RemoteSpeechConsent.assertTransportSupported();
@@ -101,7 +107,7 @@ export class RemoteSpeechConsent {
     return RemoteSpeechConsent.current(revision);
   }
   static async requireOrigins(purpose: RemoteSpeechPurpose, endpoints: string[], binding: string = ''): Promise<void> {
-    if (!await RemoteSpeechConsent.checkOrigins(purpose,endpoints,binding)) { throw new Error('此服务未取得当前联网授权，请在设置中查看并勾选允许联网功能。'); }
+    if (!await RemoteSpeechConsent.checkOrigins(purpose,endpoints,binding)) { throw new Error('此服务未取得当前联网授权，请确认具体服务的授权。'); }
   }
   static subscribeNetworkDisabled(listener: () => void): () => void {
     RemoteSpeechConsent.masterDisabledListeners.add(listener);
@@ -121,7 +127,7 @@ export class RemoteSpeechConsent {
     // One durable value contains both master state and exact grants. A failed
     // write cannot publish enabled=true, nor revive grants within this process.
     const task = RemoteSpeechConsent.queue.catch(() => {}).then(async (): Promise<void> => {
-      const state = new RemoteSpeechState(); state.enabled = enabled;
+      const state = new RemoteSpeechState(); state.enabled = enabled; if(!enabled){state.capabilityDefaultVersion=2;}
       if (enabled) {
         const previous = await RemoteSpeechConsent.readState();
         if (stillDisclosed && !await stillDisclosed(previous.state.grants)) { throw new Error('联网服务已变更，请查看更新后的服务再勾选。'); }
@@ -136,6 +142,27 @@ export class RemoteSpeechConsent {
       }
     });
     RemoteSpeechConsent.queue = task; await task;
+  }
+  /** Explicit foreground approval of a single imported HTTPS TTS scope. Never
+   * enables the master, replaces unrelated grants, or authorizes HTTP. */
+  static async approveTtsScope(endpoint:string,binding:string,revision:number,stillCurrent:()=>Promise<boolean>):Promise<boolean>{
+    const origin=RemoteSpeechConsent.origin(endpoint);
+    if(!RemoteSpeechConsent.transportSupported()||!origin||(binding&&!/^[0-9a-f]{64}$/.test(binding))||!RemoteSpeechConsent.current(revision)){return false;}
+    let approved=false;
+    const task=RemoteSpeechConsent.queue.catch(()=>{}).then(async():Promise<void>=>{
+      if(!RemoteSpeechConsent.current(revision)||!await stillCurrent()){return;}
+      const loaded=await RemoteSpeechConsent.readState();
+      if(!loaded.state.enabled||(loaded.legacy&&!loaded.state.grants.length)||!RemoteSpeechConsent.current(revision)||!await stillCurrent()||!RemoteSpeechConsent.current(revision)){return;}
+      if(!loaded.state.grants.some((g:RemoteSpeechGrant):boolean=>g.purpose==='tts'&&g.origin===origin&&(g.binding||'')===binding)){
+        const grant=new RemoteSpeechGrant();grant.purpose='tts';grant.origin=origin;if(binding){grant.binding=binding;}
+        loaded.state.grants.push(grant);
+        await Library.saveSettingsPreference(RemoteSpeechConsent.key,JSON.stringify(loaded.state));
+      }
+      approved=RemoteSpeechConsent.current(revision);
+    });
+    RemoteSpeechConsent.queue=task;
+    try{await task;}catch(_){return false;}
+    return approved&&RemoteSpeechConsent.current(revision);
   }
   static async allowed(purpose: RemoteSpeechPurpose, endpoint: string, binding: string = ''): Promise<boolean> {
     const origin = RemoteSpeechConsent.origin(endpoint);
@@ -165,7 +192,7 @@ export class RemoteSpeechConsent {
   static async require(purpose: RemoteSpeechPurpose, endpoint: string, binding:string = ''): Promise<void> {
     RemoteSpeechConsent.assertTransportSupported();
     await RemoteSpeechConsent.requireNetworkEnabled();
-    if (!await RemoteSpeechConsent.allowed(purpose, endpoint, binding)) { throw new Error('此服务未取得当前联网授权，请在设置中查看并勾选允许联网功能。'); }
+    if (!await RemoteSpeechConsent.allowed(purpose, endpoint, binding)) { throw new Error('此服务未取得当前联网授权，请确认具体服务的授权。'); }
   }
   // Compatibility wrappers intentionally never show runtime prompts or grant.
   static async request(purpose: RemoteSpeechPurpose, endpoint: string,

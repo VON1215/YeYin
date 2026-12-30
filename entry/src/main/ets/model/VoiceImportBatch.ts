@@ -9,6 +9,8 @@ export class VoiceImportFileOutcome {
   httpImported: number = 0;
   unsupported: number = 0;
   sourceUpdated?: number;
+  pendingAdded?: number;
+  pendingDuplicates?: number;
 }
 export class VoiceImportBatchReport {
   succeeded: number = 0;
@@ -21,6 +23,8 @@ export class VoiceImportBatchReport {
   httpImported: number = 0;
   unsupported: number = 0;
   sourceUpdated: number = 0;
+  pendingAdded: number = 0;
+  pendingDuplicates: number = 0;
   structuredJson: boolean = false;
   unclassifiedFailures: number = 0;
 }
@@ -45,17 +49,19 @@ export async function runVoiceImportBatch(uris: string[], install: (uri: string)
       } else {
         const httpImported=committed.httpImported??0;
         const sourceUpdated = committed.sourceUpdated ?? 0;
-        const values: number[] = [committed.committed,committed.duplicates,committed.insecureHttp,committed.unsupported];
+        const pendingAdded=committed.pendingAdded??0,pendingDuplicates=committed.pendingDuplicates??0;
+        const values: number[] = [committed.committed,committed.duplicates,committed.insecureHttp,committed.unsupported,pendingAdded,pendingDuplicates];
         if (values.some((n: number): boolean=>!Number.isSafeInteger(n)||n<0) ||
             values.reduce((sum: number,n: number): number=>sum+n,0)>100||!Number.isSafeInteger(httpImported)||httpImported<0||httpImported>committed.committed ||
             !Number.isSafeInteger(sourceUpdated) || sourceUpdated < 0 || sourceUpdated > committed.duplicates) { report.failed++; report.unclassifiedFailures++; continue; }
         report.structuredJson=true; report.importedUnits+=committed.committed; report.duplicateUnits+=committed.duplicates;
         report.insecureHttp+=committed.insecureHttp; report.httpImported+=httpImported; report.unsupported+=committed.unsupported;
         report.sourceUpdated += sourceUpdated;
+        report.pendingAdded += pendingAdded; report.pendingDuplicates += pendingDuplicates;
         const invalid=committed.insecureHttp+committed.unsupported;
         if(invalid>0) {
-          if(committed.committed+committed.duplicates>0){report.partial++;}else{report.failed++;}
-        }else if(committed.committed>0){report.succeeded++;}else{report.skipped++;}
+          if(committed.committed+committed.duplicates+pendingAdded+pendingDuplicates>0){report.partial++;}else{report.failed++;}
+        }else if(committed.committed+pendingAdded>0){report.succeeded++;}else{report.skipped++;}
       }
     } catch (_) {
       // A single rejected file must never abort independent subsequent files.
@@ -74,6 +80,8 @@ export function voiceImportSummary(report: VoiceImportBatchReport, language: str
   if(kind==='json' && report.structuredJson){
     const en=language==='en',traditional=language==='zh-Hant';
     let result=en?'Imported '+report.importedUnits+' voices':(traditional?'已匯入':'已导入')+report.importedUnits+'款音色';
+    if(report.pendingAdded>0){result+=en?', '+report.pendingAdded+' catalog-only voices (not playable)':'，'+report.pendingAdded+(traditional?'款待授權目錄（不可朗讀）':'款待授权目录（不可朗读）');}
+    if(report.pendingDuplicates>0){result+=en?', '+report.pendingDuplicates+' catalog entries already exist':'，'+report.pendingDuplicates+(traditional?'款目錄已存在':'款目录已存在');}
     if(report.duplicateUnits>0){result+=en?', '+report.duplicateUnits+' already exist':'，'+report.duplicateUnits+(traditional?'款已存在':'款已存在');}
     if (report.sourceUpdated > 0) {
       result += en ? ', updated source for ' + report.sourceUpdated + ' voices' :

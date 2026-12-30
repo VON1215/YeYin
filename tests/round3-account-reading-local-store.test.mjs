@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ function fixture() {
   const query=(sql,values=[])=>{const stmt=raw.prepare(sql);stmt.setReturnArrays(true);const rows=stmt.all(...values);let ix=-1; return {goToFirstRow(){ix=0;return rows.length>0},goToNextRow(){return ++ix<rows.length},getLong(i){return Number(rows[ix][i])},getString(i){return String(rows[ix][i])},isColumnNull(i){return rows[ix][i]===null},close(){}}};
   const run=(sql,values=[])=>raw.prepare(sql).run(...values);
   const db={async querySql(sql,v){return query(sql,v)},async executeSql(sql,v){run(sql,v)},async createTransaction(config){raw.exec(config.transactionType===1?'BEGIN IMMEDIATE':'BEGIN');return {async execute(sql,v){run(sql,v)},async querySql(sql,v){return query(sql,v)},async commit(){raw.exec('COMMIT')},async rollback(){raw.exec('ROLLBACK')}}}};
-  const ctx={RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},...progress,relationalStore:{TransactionType:{IMMEDIATE:1,DEFERRED:0}}};
+  const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},...progress,relationalStore:{TransactionType:{IMMEDIATE:1,DEFERRED:0}}};
   withSource('model/AccountReadingSync.ts','globalThis.model={AccountReadingContribution,AccountReadingFloor,AccountReadingLocalSnapshot,AccountReadingSettlement,planAccountReadingSync,accountReadingWriterAddedMs};',ctx);
   Object.assign(ctx,ctx.model);
   withSource('service/AccountReadingLocalStore.ets','globalThis.Store=AccountReadingLocalStore;',ctx);
@@ -85,11 +86,11 @@ test('reader resume uses current account anchors despite a newer unrelated local
   const save=src.slice(src.indexOf('  static async progress(book: Book'),src.indexOf('  static async addReadingTime('));
   const owner=src.slice(src.indexOf('class RestoredAccountPosition {'),src.indexOf('export class Library {'));
   let scope=scopeA;const oldScope={scope:scopeA},newScope={scope:scopeB},writes=[];
-  const ctx={RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},...progress,ReadingDataBook:class{},ReadingDataProgress:class{},
+  const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},...progress,ReadingDataBook:class{},ReadingDataProgress:class{},
     AccountReadingLocalStore:{async positions(_db,requested,id,parser){assert.equal(id,'a'.repeat(64));assert.equal(parser,4);return requested===scopeA?[pos(2,1000)]:[]},async writePosition(_tx,scope,p,downloaded){assert.equal(downloaded,false);writes.push([scope,p.chapter,p.lastRead])}},
     PendingReadingDataV2:{async anchorsValid(){return true}},relationalStore:{TransactionType:{IMMEDIATE:1}}};
   vm.runInNewContext(stripTypeScriptTypes(owner+'\nclass Library{'+load+save+'\n};globalThis.Library=Library;'),ctx);
-  const lib=ctx.Library;Object.assign(lib,{portableResetTimes:new Map(),accountReadingOwnerEpoch:0,restoredAccountPositions:new WeakMap(),progressQueue:Promise.resolve(),activeAccountReading:()=>scope===scopeA?oldScope:newScope,db:()=>({async createTransaction(){return {async execute(){},async commit(){},async rollback(){}}},async executeSql(){}})});
+  const lib=ctx.Library;Object.assign(lib,{portableResetTimes:new Map(),accountReadingOwnerEpoch:0,restoredAccountPositions:new WeakMap(),progressQueue:Promise.resolve(),activeAccountReading:()=>scope===scopeA?oldScope:newScope,db:()=>({async createTransaction(){return {async querySql(){return {goToFirstRow:()=>true,close(){}}},async execute(){},async commit(){},async rollback(){}}},async executeSql(){}})});
   const book={id,parserVersion:4,chapter:8,paragraph:0,character:0,lastRead:8000};
   await lib.loadAccountReadingPosition(book);assert.equal(book.chapter,2);assert.equal(book.lastRead,1000);
   await lib.progress(book,200);assert.equal(writes.length,0,'opening a shadow alone cannot make it a new local contribution');
@@ -106,13 +107,13 @@ test('admitted reader/listening owner survives ordinary suspend locally, then ve
   const ownership=src.slice(src.indexOf('class AccountReadingSession {'),src.indexOf('export class Library {'));
   let scope=scopeA;let verified=true;let resumeRelease;const resumeGate=new Promise(r=>resumeRelease=r);
   const entries=[],totals=new Map(),global=[];
-  const ctx={RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},...progress,ReadingDataBook:class{},ReadingDataProgress:class{},
+  const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},...progress,ReadingDataBook:class{},ReadingDataProgress:class{},
     AccountReadingLocalStore:{async activate(_db,s,g){assert.ok(g());return {totalMs:totals.get(s)||0,lastSyncAt:0}},
       async positions(_db,s){return s===scopeA?[pos(2,1000)]:[]},async writePosition(_tx,s,p){entries.push([s,'position',p.chapter])},
       async addTime(_tx,s,_id,ms){entries.push([s,'time',ms]);totals.set(s,(totals.get(s)||0)+ms);return ms}},
     PendingReadingDataV2:{async anchorsValid(){return true}},relationalStore:{TransactionType:{IMMEDIATE:1}}};
   vm.runInNewContext(stripTypeScriptTypes(ownership+'\nclass Library{'+helpers+'\n};globalThis.Library=Library;'),ctx);
-  const lib=ctx.Library;Object.assign(lib,{accountReadingGeneration:0,accountReadingOwnerEpoch:0,portableResetTimes:new Map(),restoredAccountPositions:new WeakMap(),progressQueue:Promise.resolve(),db:()=>({async createTransaction(){return {async execute(){},async commit(){},async rollback(){}}},async executeSql(sql){global.push(sql)}})});
+  const lib=ctx.Library;Object.assign(lib,{accountReadingGeneration:0,accountReadingOwnerEpoch:0,portableResetTimes:new Map(),restoredAccountPositions:new WeakMap(),progressQueue:Promise.resolve(),db:()=>({async createTransaction(){return {async querySql(){return {goToFirstRow:()=>true,close(){}}},async execute(){},async commit(){},async rollback(){}}},async executeSql(sql){global.push(sql)}})});
   const sameA=()=>verified&&scope===scopeA;await lib.activateAccountReading(scopeA,sameA);
   const book={id,parserVersion:4,chapter:8,paragraph:0,character:0,lastRead:8000};await lib.loadAccountReadingPosition(book);assert.equal(book.chapter,2);
   const listening={...book};await lib.bindAccountReadingSession(book,listening);
@@ -127,4 +128,57 @@ test('admitted reader/listening owner survives ordinary suspend locally, then ve
   assert.equal(entries.length,3,'revoked old owner never writes either account');assert.equal(global.length,1,'unattributed new read remains ordinary local data');
   const next={...book};await lib.loadAccountReadingPosition(next);assert.equal(next.chapter,0);await lib.addReadingTime(id,3000,next);
   assert.deepEqual(entries.at(-1),[scopeB,'time',3000]);
+});
+
+test('actual local and account SQL commit share a guarded captured epoch; valid relink and same-content updates still persist',async()=>{
+ const h=fixture();
+ try {
+  await h.Store.activate(h.db,scopeA,h.guard);
+  const src=readFileSync(new URL('../entry/src/main/ets/service/Library.ets',import.meta.url),'utf8');
+  const save=src.slice(src.indexOf('  static async progress(book: Book'),src.indexOf('  /** Lifetime reading milliseconds'));
+  const book={id,parserVersion:4,format:'txt',fingerprint:'100:100',uri:'fixture/original',chapter:3,paragraph:1,character:2,lastRead:2000};
+  const meta=(b,visible=1)=>h.raw.prepare('UPDATE books SET metadata=?,visible=? WHERE id=?').run(JSON.stringify(b),visible,id);
+  const local=()=>h.raw.prepare('SELECT chapter,paragraph,character,last_read,progress_bp,read_ms FROM books WHERE id=?').get(id);
+  let scope=scopeA,gate=Promise.resolve(),events=[];
+  const ctx={readingSessionGate:new ReadingSessionGate(),...progress,RecentReadFeed:{capture(){return undefined},send(_,kind){events.push(kind)}},AccountReadingLocalStore:h.Store,relationalStore:{TransactionType:{IMMEDIATE:1}}};
+  vm.runInNewContext(stripTypeScriptTypes('class Library{'+save+'};globalThis.Library=Library;'),ctx);
+  const lib=ctx.Library;Object.assign(lib,{portableResetTimes:new Map(),restoredAccountPositions:new WeakMap(),progressQueue:Promise.resolve(),resumeAccountReadingScope:()=>gate,localAccountScope:()=>scope,db:()=>h.db});
+  meta(book);await lib.progress(book,300);assert.equal(local().chapter,3);
+  assert.equal((await h.Store.positions(h.db,scopeA,id,4))[0].chapter,3);
+  // Same SHA, format and epoch; rename changes the stat fingerprint, not content identity.
+  meta({...book,uri:'fixture/renamed',fingerprint:'100:101'});
+  await lib.progress({...book,chapter:2,lastRead:3000},200);
+  assert.equal(local().chapter,2);assert.equal((await h.Store.positions(h.db,scopeA,id,4))[0].chapter,2);
+  const before={...local()},previous=await h.Store.positions(h.db,scopeA,id,4);
+  let release;gate=new Promise(resolve=>release=resolve);
+  const queued={...book,chapter:5,lastRead:4000};
+  const stale=lib.progress(queued,500);
+  // Mutation of the JS Book after admission must not change the captured epoch.
+  queued.parserVersion=5;queued.chapter=99;meta({...book,parserVersion:5});
+  release();await assert.rejects(stale,/owner changed/);
+  assert.deepEqual({...local()},before);assert.deepEqual(await h.Store.positions(h.db,scopeA,id,4),previous);
+  assert.equal((await h.Store.positions(h.db,scopeA,id,5)).length,0);
+  await lib.progress({...book,parserVersion:5,chapter:6,lastRead:5000},600);
+  assert.equal(local().chapter,6);assert.equal((await h.Store.positions(h.db,scopeA,id,5))[0].chapter,6);
+  // A hidden or another-format row admits no old local or cloud position.
+  scope='';meta({...book,parserVersion:5},0);
+  await assert.rejects(lib.progress({...book,parserVersion:5,lastRead:6000},700),/owner changed/);
+  meta({...book,parserVersion:5,format:'epub'});
+  await assert.rejects(lib.progress({...book,parserVersion:5,lastRead:6000},700),/owner changed/);
+  meta({...book,parserVersion:5,id:'b'.repeat(64)});
+  await assert.rejects(lib.progress({...book,parserVersion:5,lastRead:6000},700),/owner changed/);
+  meta({...book,parserVersion:5});
+  const one=lib.progress({...book,parserVersion:5,chapter:7,lastRead:7000},700);
+  const two=lib.progress({...book,parserVersion:5,chapter:1,lastRead:7001},100);
+  await Promise.all([one,two]);assert.equal(local().chapter,1);assert.equal(local().progress_bp,100);
+  assert.equal(local().read_ms,55*min);
+  assert.equal(events.filter(x=>x==='commit').length,5);assert.equal(events.filter(x=>x==='reject').length,4);
+  scope=scopeA;const old={...book,parserVersion:5,chapter:4,lastRead:8000};await lib.progress(old,400);
+  const accountBefore=await h.Store.positions(h.db,scopeA,id,5);ctx.readingSessionGate.revoke(id);meta({...book,parserVersion:5},0);meta({...book,parserVersion:5},1);
+  old.chapter=9;old.lastRead=9000;await assert.rejects(lib.progress(old,900),/owner changed/);await lib.addReadingTime(id,60000,old);
+  assert.equal(local().chapter,4);assert.equal(local().read_ms,55*min);assert.deepEqual(await h.Store.positions(h.db,scopeA,id,5),accountBefore);
+  const reopened={...book,parserVersion:5,chapter:1,lastRead:10000};const state={scope:scopeA,totalMs:55*min};lib.activeAccountReading=()=>state;
+  await lib.progress(reopened,100);await lib.addReadingTime(id,60000,reopened);assert.equal(local().chapter,1);assert.equal(local().read_ms,56*min);assert.equal(state.totalMs,56*min);
+  assert.equal((await h.Store.positions(h.db,scopeA,id,5))[0].chapter,1);
+ } finally{h.close()}
 });

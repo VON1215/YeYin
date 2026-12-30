@@ -18,7 +18,7 @@ function fixture(phase='authorized'){
   HuaweiAccountReadingSync:{async setEnabled(value){assert.equal(value,false);events.push('disable-sync')}},'$r':x=>x
  };
  vm.runInNewContext(stripTypeScriptTypes('class S{'+['huaweiAccountCanLogout','openHuaweiAccount','logoutHuaweiAccount'].map(method).join('\n')+'};globalThis.S=S;'),ctx);
- const ui=Object.assign(new ctx.S(),{disposed:false,pageActive:true,huaweiAccountBusy:false,huaweiAccountStatus:ctx.HuaweiAccount.status(),t:x=>x,toast(){},settingsSaving(){return this.huaweiAccountBusy},async refreshHuaweiSync(){},getUIContext:()=>({getPromptAction:()=>({showDialog(config){prompts++;assert.equal(config.title,'退出阅听账号？');assert.equal(config.buttons[1].text,'退出登录');assert.match(config.message,/不退出系统华为账号/);assert.match(config.message,/不删除本地阅读数据/);return new Promise(r=>resolve=r)}})})});
+ const ui=Object.assign(new ctx.S(),{disposed:false,pageActive:true,huaweiAccountBusy:false,huaweiAccountStatus:ctx.HuaweiAccount.status(),t:x=>x,toast(){},settingsSaving(){return this.huaweiAccountBusy},async refreshHuaweiSync(){},getUIContext:()=>({getPromptAction:()=>({showDialog(config){prompts++;assert.equal(config.title,'退出页音账号？');assert.equal(config.buttons[1].text,'退出登录');assert.match(config.message,/不退出系统华为账号/);assert.match(config.message,/不删除本地阅读数据/);return new Promise(r=>resolve=r)}})})});
  return{ui,events,decide:i=>resolve({index:i}),changeAccount:()=>generation++,get prompts(){return prompts},get loginCalls(){return loginCalls}};
 }
 test('authorized card has explicit accessible logout action; signed-out card only logs in',()=>{
@@ -27,7 +27,7 @@ test('authorized card has explicit accessible logout action; signed-out card onl
  assert.match(card,/\.onClick\(\(\) => this\.logoutHuaweiAccount\(\)\)/);
  assert.match(card,/\.onClick\(this\.huaweiAccountCanLogout\(\) \? undefined : \(\) => this\.openHuaweiAccount\(\)\)/);
  for(const phase of ['authorized','clearFailed','signedOut','unavailable','authorizing'])assert.equal(fixture(phase).ui.huaweiAccountCanLogout(),['authorized','clearFailed'].includes(phase));
- for(const label of ['退出登录','退出阅听账号？','退出登录未完成，请重试'])for(const lang of ['en','zh-Hant'])assert.notEqual(localizeText(label,lang),label);
+ for(const label of ['退出登录','退出页音账号？','退出登录未完成，请重试'])for(const lang of ['en','zh-Hant'])assert.notEqual(localizeText(label,lang),label);
 });
 test('only distinct confirmed logout revokes current generated grant and disables Huawei sync',async()=>{
  const h=fixture();

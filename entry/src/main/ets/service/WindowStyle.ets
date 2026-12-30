@@ -83,23 +83,45 @@ export class WindowStyle {
   static cachedWindowHeightPx(): number { return WindowStyle.windowHeightPx; }
   // Reader-only observer: physical window dimensions are distinct from system
   // bar avoidance and the actual keyboard height. Callers own the unsubscribe.
-  static async observeReaderViewport(notify: (width: number, height: number, keyboard: number) => void): Promise<() => void> {
+  static async observeReaderViewport(notify: (width: number, height: number, keyboard: number) => void, insets?: (top: number, bottom: number) => void): Promise<() => void> {
     const epoch = WindowStyle.windowEpoch; const current = await WindowStyle.currentWindow();
     if (epoch !== WindowStyle.windowEpoch) { return (): void => {}; }
+    let active = true;
     let keyboard: number = 0;
     try { keyboard = Math.max(0, current.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect.height); } catch (_) {}
     const publish = (): void => {
-      if (epoch !== WindowStyle.windowEpoch) { return; }
+      if (!active || epoch !== WindowStyle.windowEpoch) { return; }
       WindowStyle.captureViewport(current);
       notify(WindowStyle.windowWidthPx, WindowStyle.windowHeightPx, keyboard);
+      if (insets && keyboard === 0) {
+        // Read system/navigation independently of the physical status visibility.
+        try {
+          const system = current.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+          const cutout = current.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+          const navigation = current.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+          const top = Math.max(system.topRect.height, cutout.topRect.height);
+          const bottom = Math.max(system.bottomRect.height, cutout.bottomRect.height, navigation.bottomRect.height);
+          if (system.topRect.height > 0 && Number.isFinite(top) && top > 0) { WindowStyle.statusTopPx = top; }
+          if (Number.isFinite(bottom) && bottom >= 0) {
+            WindowStyle.statusBottomPx = bottom; insets(WindowStyle.statusTopPx, bottom);
+          }
+        } catch (_) {}
+      }
     };
     const onSize = (_size: window.Size): void => { publish(); };
     const onKeyboard = (height: number): void => { keyboard = Math.max(0, height); publish(); };
-    let sizeSubscribed = false; let keyboardSubscribed = false;
+    const onAvoid = (options: window.AvoidAreaOptions): void => {
+      if (options.type === window.AvoidAreaType.TYPE_SYSTEM || options.type === window.AvoidAreaType.TYPE_CUTOUT ||
+        options.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) { publish(); }
+    };
+    let sizeSubscribed = false; let keyboardSubscribed = false; let avoidSubscribed = false;
     try { current.on('windowSizeChange', onSize); sizeSubscribed = true; } catch (_) {}
     try { current.on('keyboardHeightChange', onKeyboard); keyboardSubscribed = true; } catch (_) {}
+    if (insets) { try { current.on('avoidAreaChange', onAvoid); avoidSubscribed = true; } catch (_) {} }
     publish();
     return (): void => {
+      active = false;
+      if (avoidSubscribed) { try { current.off('avoidAreaChange', onAvoid); } catch (_) {} }
       if (sizeSubscribed) { try { current.off('windowSizeChange', onSize); } catch (_) {} }
       if (keyboardSubscribed) { try { current.off('keyboardHeightChange', onKeyboard); } catch (_) {} }
     };

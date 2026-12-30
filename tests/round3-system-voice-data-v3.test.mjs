@@ -176,3 +176,46 @@ test('restored HTTP import does not create approval or enable a voice; visible e
  assert.equal((await i.I.importJsonCompatible(JSON.stringify([http]))).committed,0);
  const list=await h.V.apply(JSON.parse(h.values.get('voices')));assert.equal(list.length,1);assert.equal(list[0].id,duplicate.id);
 });
+
+test('real exact repeat import leaves native in-flight voice lease, edited profile, order, grant and source order byte-identical',async()=>{
+ const h=harness({}),i=importer(h),a=voiceRow('Stable A'),b=voiceRow('Stable B'),c=voiceRow('Stable C');
+ await i.I.importJsonCompatible(JSON.stringify([a,b]),'first.json');
+ await i.I.importJsonCompatible(JSON.stringify([b,c]),'second.json');
+ const shared=(await h.V.apply(JSON.parse(h.values.get('voices')))).find(v=>v.name===b.name);
+ shared.name='Locally edited voice';shared.enabled=false;shared.speed=1.5;await h.V.save(shared,true);await h.V.saveOrder([shared.id]);h.values.set('httpVoiceConsentV1','opaque-fixture-grant');
+ const before=Array.from(h.values), assets=Array.from(i.assets), id=shared.id, lease=h.V.importedFailureLease(), flushes=h.flushes;
+ const repeat=await i.I.importJsonCompatible(JSON.stringify([a,b]),'first.json');
+ assert.equal(repeat.committed,0);assert.equal(repeat.duplicates,2);
+ assert.equal(h.V.importedFailureLease(),lease,'duplicate-only import must not cancel a native synthesis holding the current lease');
+ assert.deepEqual(Array.from(h.values),before);assert.deepEqual(Array.from(i.assets),assets);assert.equal(h.flushes,flushes);
+ const after=(await h.V.apply(JSON.parse(h.values.get('voices')))).find(v=>v.id===id);assert.equal(after.name,'Locally edited voice');assert.equal(after.enabled,false);assert.equal(after.speed,1.5);
+ await i.I.importJsonCompatible(JSON.stringify([voiceRow('New voice')]),'new.json');assert.notEqual(h.V.importedFailureLease(),lease,'real catalog change must keep stale work invalidation');
+});
+
+test('a pending actual native Speech response survives exact duplicate import but is discarded after a genuine catalogue change',async()=>{
+ const h=harness({}),i=importer(h);
+ const {createHash}=await import('node:crypto');
+ const diagnostics=await import('../entry/src/main/ets/service/VoiceResponseDiagnostic.ts');
+ Object.assign(h.ctx,{Uint8Array,ArrayBuffer,cryptoFramework:{createMd(){const m=createHash('sha256');return{async update({data}){m.update(data)},async digest(){return{data:new Uint8Array(m.digest())}}}}}});
+ vm.runInContext(stripTypeScriptTypes(strip('service/OfficialVoiceAdapters.ts')+'\n'+strip('service/NativeVoiceConfig.ts'))+'\nglobalThis.nativeVoiceIdentity=nativeVoiceIdentity;',h.ctx);
+ const fixture={adapter:'openai-speech-v1',authentication:'none',name:'Native example',endpoint:'https://speech.example.com/v1/audio/speech',model:'fixture',voiceId:'demo'};
+ const raw=JSON.stringify({format:'yueting.native-voices',version:1,voices:[fixture]});
+ const parsed=vm.runInContext('parseVoiceImport('+JSON.stringify(raw)+')',h.ctx);assert.equal(parsed.length,1);
+ const imported=await i.I.importJsonCompatible(raw,'first.json');assert.equal(imported.committed,1);await i.I.importJsonCompatible(raw,'second.json');
+ const v=JSON.parse(h.values.get('voices'))[0],binding=await i.I.nativeBinding(v,true);
+ let pending,openedResolve,closed=0,opened=0;
+ const waitForOpen=()=>new Promise(r=>openedResolve=r);
+ Object.assign(h.ctx,{RemoteSpeechConsent:{assertTransportSupported(){},generation:()=>1,current:g=>g===1,async require(kind,url,proof){assert.equal(kind,'tts');assert.equal(url,fixture.endpoint);assert.equal(proof,binding)}},
+  Speech:{clients:new Set(),async disableFailedImport(){throw Error('unexpected auto-disable')}},AudioResult:class{},nativeVoiceRateLimited:diagnostics.nativeVoiceRateLimited,voiceResponseDiagnostic:diagnostics.voiceResponseDiagnostic,voiceResponseMessage:diagnostics.voiceResponseMessage,voiceNetworkFailureMessage:diagnostics.voiceNetworkFailureMessage,permanentVoiceResponseFailure:diagnostics.permanentVoiceResponseFailure,
+  http:{RequestMethod:{POST:'POST'},HttpDataType:{ARRAY_BUFFER:'arraybuffer'},createHttp(){return{async request(){opened++;openedResolve();return await new Promise(r=>pending=r)},destroy(){closed++}}}}});
+ const speech=read('service/Speech.ets'),start=speech.indexOf('  private static async synthesizeNativeVoice'),end=speech.indexOf('  private static async disableFailedImport',start);
+ const extracted=speech.slice(start,end).replace('private static async synthesizeNativeVoice','async function synthesizeNativeVoice');
+ const run=vm.runInContext(stripTypeScriptTypes(extracted)+'\nsynthesizeNativeVoice',h.ctx);
+ const response={responseCode:200,result:Uint8Array.from([255,251,144,100,0,0,0,0,0,0,0,0]).buffer,header:{'Content-Type':'audio/mpeg'}};
+ let started=waitForOpen();const success=run(v,'原创测试句',()=>true);await started;
+ assert.equal((await i.I.importJsonCompatible(raw,'first.json')).committed,0);pending(response);
+ assert.equal((await success).outputFormat,'mp3');assert.equal(opened,1);assert.equal(closed,1);
+ started=waitForOpen();const stale=run(v,'原创测试句',()=>true);await started;
+ await i.I.importJsonCompatible(JSON.stringify([{name:'Unrelated new',endpoint:'https://speech.fixture.invalid/v1',model:'other',voiceId:'other'}]),'new.json');pending(response);
+ await assert.rejects(stale,/授权或配置已变更/);assert.equal(opened,2);assert.equal(closed,2);
+});

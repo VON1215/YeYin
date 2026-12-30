@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import {movedFilenameTitle} from '../entry/src/main/ets/model/BookFilenameTitle.ts';
 import {isComicFormat} from '../entry/src/main/ets/model/BookFormats.ts';
 import {BOOK_TITLE_PRESERVED} from '../entry/src/main/ets/model/BookFilenameTitle.ts';
@@ -8,7 +9,7 @@ import vm from 'node:vm';
 import {DatabaseSync} from 'node:sqlite';
 import {stripTypeScriptTypes} from 'node:module';
 import {parseReadingBackup} from '../entry/src/main/ets/model/ReadingBackup.ts';
-import {parseProgressSync} from '../entry/src/main/ets/model/ProgressSync.ts';
+import {parseProgressSync,progressSyncIdValid} from '../entry/src/main/ets/model/ProgressSync.ts';
 const A='a'.repeat(64),B='b'.repeat(64),W='11111111-1111-4111-8111-111111111111',W2='22222222-2222-4222-8222-222222222222';
 const rev={writer:'',counter:0,time:0};
 const archive=(extra={})=>({format:'yueting-reading-data',version:2,books:[],groups:[],memberships:[],rules:[],globalRulesEnabled:[],preferences:[],...extra});
@@ -26,7 +27,7 @@ function make(options={}){
  const body=source.slice(source.indexOf('  private static async recordPortableMetadataInStore('),source.indexOf('  static async setting('));
  const rebuildBody=source.slice(source.indexOf('  private static async reuseImportedBook('),source.indexOf('  // Read fresh metadata'));
  const progressBody=source.slice(source.indexOf('  private static async attachPortablePending('),source.indexOf('  static async addReadingTime('));
- let count=0;const ctx={RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},movedFilenameTitle,isComicFormat,BOOK_TITLE_PRESERVED,resolveImportOrder:(previous,highest)=>previous||highest+1,PendingReadingBackup:{async attach(){}},parseReadingBackup,parseProgressSync,READING_BACKUP_FORMAT:'yueting-reading-backup',util:{generateRandomUUID:()=>count++===0?W:W2},relationalStore:{TransactionType:{IMMEDIATE:1}},fileShare:{OperationMode:{READ_MODE:1},async activatePermission(){if(options.deny)throw Error('not active');}},BookTasks:{async info(){return options.changedAfterRead&&options.loaded>0?'changed':'fixture'},async identity(){return options.identity??A},async chapter(book,chapter){options.loaded=(options.loaded??0)+1;return chapter===options.invalidChapter?['x']:['original text paragraph'];}}};
+ let count=0;const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},movedFilenameTitle,isComicFormat,BOOK_TITLE_PRESERVED,resolveImportOrder:(previous,highest)=>previous||highest+1,PendingReadingBackup:{async attach(){}},parseReadingBackup,parseProgressSync,progressSyncIdValid,READING_BACKUP_FORMAT:'yueting-reading-backup',util:{generateRandomUUID:()=>count++===0?W:W2},relationalStore:{TransactionType:{IMMEDIATE:1}},fileShare:{OperationMode:{READ_MODE:1},async activatePermission(){if(options.deny)throw Error('not active');}},BookTasks:{async info(){return options.changedAfterRead&&options.loaded>0?'changed':'fixture'},async identity(){return options.identity??A},async chapter(book,chapter){options.loaded=(options.loaded??0)+1;return chapter===options.invalidChapter?['x']:['original text paragraph'];}}};
  vm.createContext(ctx);
  vm.runInContext(stripTypeScriptTypes(strip('../entry/src/main/ets/model/ReadingDataArchive.ts')+'\n'+strip('../entry/src/main/ets/service/ReadingDataRevisionJournal.ets')+'\n'+strip('../entry/src/main/ets/model/ReadingAnchorValidation.ts')+'\n'+strip('../entry/src/main/ets/service/BookSourceAccess.ets')+'\n'+strip('../entry/src/main/ets/service/PendingReadingDataV2.ets')+'\nclass Library{' +body+'\n'+rebuildBody+'\n'+progressBody+'\n};globalThis.api={Library,ReadingDataRevisionJournal,PendingReadingDataV2,canonicalReadingDataArchive};'),ctx);
  ctx.ReadingAnchorTasks={validate:(book,incoming,guard,complete)=>ctx.validateReadingDataAnchors(book.chapters.length,incoming,i=>ctx.BookTasks.chapter(book,i),guard,complete,100000)};

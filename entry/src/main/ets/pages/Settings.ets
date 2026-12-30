@@ -16,6 +16,8 @@ import { Plugins } from '../service/Plugins';
 import { Speech } from '../service/Speech';
 import { voiceCatalogDeadline, parseVoiceCatalogSummary, chooseVoiceCatalogSummary, countCatalogVoices, VOICE_CATALOG_EXTRAS_MS, VOICE_CATALOG_SUMMARY_MS } from '../model/VoiceCatalogLoad';
 import { CustomVoiceImport } from '../service/CustomVoiceImport';
+import { PendingVoiceCatalog, PendingVoiceRow } from '../service/PendingVoiceCatalog';
+import { PendingVoiceCatalogStore } from '../service/PendingVoiceCatalogStore';
 import { VoiceImportKind, VoiceImportFileOutcome, VOICE_IMPORT_BATCH_LIMIT, runVoiceImportBatch, voiceImportProgress, voiceImportSummary } from '../model/VoiceImportBatch';
 import { RemoteSpeechScopeCatalog, RemoteSpeechScopeSnapshot } from '../service/RemoteSpeechScopeCatalog';
 import { LocalVoices } from '../service/LocalVoices';
@@ -119,6 +121,8 @@ export struct SettingsContent {
   @State preferencesPending: boolean = true;
   private loadGeneration: number = 0;
   @State plugins: PluginRecord[] = [];
+  @State pendingVoiceCatalogs: PendingVoiceCatalog[] = [];
+  @State pendingVoiceExpanded: string = '';
   @State analysisModel: string = '配置角色分析接口';
   @State status: string = '';
   @State statusError: boolean = false;
@@ -277,6 +281,8 @@ export struct SettingsContent {
       } else if (this.section === 'voices') {
         await new Promise<void>((done) => setTimeout(done, 16));
         if (this.disposed || generation !== this.loadGeneration) { return; }
+        const pending = await PendingVoiceCatalogStore.list();
+        if (!this.disposed && generation === this.loadGeneration) { this.pendingVoiceCatalogs = pending; }
         const records = await voiceCatalogDeadline(Plugins.list(),VOICE_CATALOG_EXTRAS_MS);
         if (!this.disposed && generation === this.loadGeneration) { this.plugins = records; }
       }
@@ -396,7 +402,7 @@ export struct SettingsContent {
     this.huaweiAccountBusy = true;
     try {
       const confirm = await this.getUIContext().getPromptAction().showDialog({
-        title: this.t('退出阅听账号？'),
+        title: this.t('退出页音账号？'),
         message: this.t('仅清除此应用内本地授权及恢复许可，并关闭华为自动同步，不退出系统华为账号，也不删除本地阅读数据。'),
         buttons: [{ text: this.t('取消'), color: $r('app.color.app_dialog_cancel') },
           { text: this.t('退出登录'), color: $r('app.color.app_dialog_positive') }]
@@ -755,6 +761,9 @@ export struct SettingsContent {
             if (!this.disposed) { this.plugins = records; }
           } catch (_) { refreshFailed = true; }
         }
+      }
+      if (kind==='json' && (report.pendingAdded>0 || report.pendingDuplicates>0) && !this.disposed) {
+        try { this.pendingVoiceCatalogs=await PendingVoiceCatalogStore.list(); } catch (_) { refreshFailed=true; }
       }
       if (!this.disposed) {
         this.statusError = report.failed > 0 || report.partial > 0 || refreshFailed;
@@ -1126,34 +1135,49 @@ export struct SettingsContent {
             Row() { this.row('sparkles', '分析模型', this.analysisModel, () => this.onOpen('AnalysisSettings', settingsIslandParams())) }.id('multiRoleAnalysis').width('100%')
             Row() { this.row('import', '音色导入与插件', '内置音色开箱可用，插件与自定义接口按需导入', () => this.onOpen('Settings', settingsIslandParams('voices'))) }.id('multiRolePlugins').width('100%')
           }
-          // This privacy control is independent of ordinary settings load failures.
-          Column({ space: 4 }) {
-            Row({ space: 12 }) {
-              Text(this.t('允许联网功能')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
-              ForEach([this.remoteNetworkControlEpoch], (_epoch: number) => {
-              Toggle({ type: ToggleType.Switch, isOn: this.remoteNetworkEnabled }).id('remoteSpeechNetworking')
-                .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
-                .enabled((this.remoteNetworkReady || this.remoteNetworkEnabled) && !this.privacyRevokeSaving).accessibilityText(this.t('允许联网功能'))
-                .onChange((enabled: boolean) => { this.saveRemoteNetworkPermission(enabled); })
-              }, (epoch: number) => String(epoch))
-            }.id('remoteSpeechNetworkingRow').padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
-            if (this.remoteNetworkReadFinished && !this.remoteNetworkReady) {
-              Text(this.t('服务范围暂不可用，请返回后重试。')).fontSize(12).fontColor(this.tv().muted).width('100%')
-            }
-            if (this.remoteNetworkSaveError) {
-              Button(this.t(this.remoteNetworkDisableRetry ? '重试保存' : '重新读取授权')).id('remoteSpeechNetworkingRetry').height(44).fontSize(13).fontColor(this.tv().accent).backgroundColor(Color.Transparent)
-                .enabled(!this.privacyRevokeSaving).onClick(() => { if (this.remoteNetworkDisableRetry) { this.saveRemoteNetworkPermission(false, true); } else { this.loadRemoteNetworkPermission(); } })
-            }
-          }.width('100%')
         }.padding({ left: 20, right: 20, top: 8, bottom: 24 }).width('100%')
       }.layoutWeight(1).width('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
     }.id('multiRolePanel').width('100%').height('100%').backgroundColor(this.tv().bg)
   }
+  private async removePendingVoiceCatalog(source:string):Promise<void>{
+    if(this.busy||!this.settingsUsable())return;this.busy=true;
+    try{
+      const choice=await this.getUIContext().getPromptAction().showDialog({title:this.pendingLabel('移除待授权目录？','移除待授權目錄？','Remove pending catalog?'),buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('移除'),color:$r('app.color.app_dialog_danger')}]});
+      if(choice.index!==1)return;
+      await PendingVoiceCatalogStore.remove(source);
+      if(!this.disposed){this.pendingVoiceCatalogs=await PendingVoiceCatalogStore.list();if(this.pendingVoiceExpanded===source)this.pendingVoiceExpanded='';}
+    }catch(_){this.toast(this.t('操作失败，请重试'));}finally{this.busy=false;}
+  }
+  private pendingLabel(zh:string,hant:string,en:string):string {return this.uiLanguage==='en'?en:this.uiLanguage==='zh-Hant'?hant:zh;}
   @Builder pluginManager() {
     Column({ space: 8 }) {
       this.pluginEntry('download', '导入本地离线模型', '选择获授权的 sherpa-onnx VITS / Matcha ZIP，无需登录', () => this.importLocalModel())
       this.pluginEntry('import', '导入朗读插件', '支持 .qyplugin，在线声音按服务方规则使用', () => this.importPlugin())
-      this.pluginEntry('audio-lines', '导入音色配置', '导入 OpenAI 兼容 TTS 的 JSON 配置', () => this.importVoices())
+      this.pluginEntry('audio-lines', '导入音色配置', this.pendingLabel('导入音色 JSON 配置或待授权目录','匯入音色 JSON 設定或待授權目錄','Import voice JSON or pending catalog'), () => this.importVoices())
+      if(this.pendingVoiceCatalogs.length>0){
+        Text(this.pendingLabel('待授权音色目录（不可朗读）','待授權音色目錄（不可朗讀）','Pending voice catalogs (not playable)')).fontSize(14).fontColor(this.tv().muted).width('100%').margin({top:2})
+        ForEach(this.pendingVoiceCatalogs,(doc:PendingVoiceCatalog)=>{
+          Column({space:6}){
+            Row({space:8}){
+              Column({space:3}){
+                Text(doc.source+' · '+doc.voiceCount).fontSize(16).fontColor(this.tv().text)
+                Text(this.pendingLabel('待官方授权 / 未适配','待官方授權 / 未適配','Awaiting authorized integration')).fontSize(12).fontColor(this.tv().muted)
+              }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(()=>{this.pendingVoiceExpanded=this.pendingVoiceExpanded===doc.source?'':doc.source;})
+              Button(this.pendingVoiceExpanded===doc.source?this.pendingLabel('收起','收合','Hide'):this.pendingLabel('查看','查看','View')).height(44).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(()=>{this.pendingVoiceExpanded=this.pendingVoiceExpanded===doc.source?'':doc.source;})
+              Button({type:ButtonType.Circle}){AppIcon({name:'trash-2',iconSize:16,tone:'danger',themeKey:this.themeKey})}.width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(!this.busy&&this.settingsUsable()).onClick(()=>this.removePendingVoiceCatalog(doc.source))
+            }.width('100%')
+            if(this.pendingVoiceExpanded===doc.source){
+              ForEach(doc.voices,(row:PendingVoiceRow)=>{
+                Column({space:2}){
+                  Text(row.name+' · '+row.gender+' '+row.ages.join('/')).fontSize(14).fontColor(this.tv().text)
+                  Text(row.description).fontSize(12).fontColor(this.tv().muted)
+                  Text(row.originalVoiceId+' · '+row.originalName).fontSize(11).fontColor(this.tv().muted)
+                }.alignItems(HorizontalAlign.Start).width('100%').padding({top:4,bottom:4})
+              },(row:PendingVoiceRow):string=>row.originalVoiceId)
+            }
+          }.padding(12).backgroundColor(this.tv().surface).borderRadius(14).width('100%')
+        },(doc:PendingVoiceCatalog):string=>doc.source)
+      }
       Text(this.t('已安装插件')).fontSize(14).fontColor(this.tv().muted).width('100%').margin({ top: 2 })
       ForEach(this.plugins, (record: PluginRecord) => {
         Column({ space: 8 }) {

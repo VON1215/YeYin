@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
-import {voiceResponseDiagnostic,voiceResponseMessage,permanentVoiceResponseFailure} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
+import {voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
 import {publicHttpIpv4,parseHttpVoiceTarget,pinHttpVoiceRequest,validateHttpVoiceContentType} from '../entry/src/main/ets/service/HttpVoiceRuntimePolicy.ts';
 const endpoint='http://fiction.voice-source.example.com/text2audio';
 const request={method:'GET',url:endpoint+'?tex=hello%20world&spd=5',body:'',headers:{Accept:'audio/mpeg, audio/wav, audio/mp3'},expectedFormat:'audio/wav'};
@@ -26,18 +26,18 @@ test('exact pinned public host/path, port80, GET and static header; reject reque
 test('actual network entry uses authorization before DNS, pins validated address, no redirect/proxy/cookie/cache; revoked or tampered never sent',async()=>{
  const source=fs.readFileSync(new URL('../entry/src/main/ets/service/HttpVoiceTransport.ets',import.meta.url),'utf8').replaceAll(/^(?:import .*;)\r?\n/gm,'');
  function make(mode){
-  const calls=[],changes=new Set(),logs=[];let active=true,global=true,revision=4,globalRevision=2;
+  const calls=[],changes=new Set(),logs=[];let active=true,global=true,revision=4,globalRevision=2;let pending;
   const revoke=()=>{active=false;revision++;for(const cb of changes)cb();};
-  const client={enableAutoCookie(value){calls.push(['cookie',value])},async request(url,opts){calls.push(['send',url,opts]);if(mode==='revoke-response')revoke();return {responseCode:mode==='redirect'?302:mode==='auth'?403:mode==='rate'?429:mode==='server'?502:200,result:mode==='json-error'?new TextEncoder().encode('{"err_no":502,"err_msg":"SECRET"}').buffer:new ArrayBuffer(12),header:mode==='bad-content'?{'Content-Type':'text/html'}:mode==='mismatch-content'?{'Content-Type':'audio/mpeg'}:mode==='good-content'?{'content-type':'audio/wav'}:undefined}},destroy(){calls.push(['destroy']);}};
+  const client={enableAutoCookie(value){calls.push(['cookie',value])},async request(url,opts){calls.push(['send',url,opts]);if(mode==='revoke-response')revoke();if(mode==='pending')await new Promise(r=>pending=r);if(mode==='timeout')throw Error('PRIVATE');return {responseCode:mode==='redirect'?302:mode==='auth'?401:mode==='rate'?429:mode==='server'?502:200,result:mode==='json-error'?new TextEncoder().encode('{"err_no":502,"err_msg":"SECRET"}').buffer:new ArrayBuffer(12),header:mode==='bad-content'?{'Content-Type':'text/html'}:mode==='mismatch-content'?{'Content-Type':'audio/mpeg'}:mode==='good-content'?{'content-type':'audio/wav'}:undefined}},destroy(){calls.push(['destroy']);}};
   const ctx={ArrayBuffer,Uint8Array,Set,Error,deviceInfo:{sdkApiVersion:mode==='old-api'?25:26},
    HttpVoiceConsent:{generation:()=>revision,currentGeneration:g=>g===revision,async require(){calls.push(['require']);if(mode==='denied')throw Error('denied');return 'proof';},async current(){calls.push(['current']);return active;},subscribeChanged(cb){changes.add(cb);return()=>changes.delete(cb)}},
    RemoteSpeechConsent:{generation:()=>globalRevision,current:g=>global&&g===globalRevision,async requireNetworkEnabled(){calls.push(['global']);if(mode==='master-off')throw Error('off');},subscribeNetworkDisabled(){return()=>{}}},
    CustomVoiceImport:{async buildHttpRequest(){calls.push(['build']);return mode==='tampered'?{...request,headers:{Cookie:'x'}}:request}},
    connection:{FamilyType:{FAMILY_TYPE_IPV4:1},async getAddressesByNameWithOptions(host,options){calls.push(['dns',host,options]);if(mode==='revoke-dns')revoke();return mode==='private'?[{address:'10.0.0.1'}]:[{address:'8.8.8.8',family:1,port:0}]}},
    http:{createHttp(){calls.push(['client']);return client},RequestMethod:{GET:'GET'},HttpDataType:{ARRAY_BUFFER:2},HttpProtocol:{HTTP1_1:0}},
-   parseHttpVoiceTarget,pinHttpVoiceRequest,validateHttpVoiceContentType,voiceResponseDiagnostic,voiceResponseMessage,permanentVoiceResponseFailure,console:{info:s=>logs.push(s),warn:s=>logs.push(s)},AudioResult:class{},legacyAudioFormat:()=>{if(mode==='json-error')throw Error('SECRET');return 'wav'}};
+   parseHttpVoiceTarget,pinHttpVoiceRequest,validateHttpVoiceContentType,voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure,console:{info:s=>logs.push(s),warn:s=>logs.push(s)},AudioResult:class{},legacyAudioFormat:()=>{if(mode==='json-error')throw Error('SECRET');return 'wav'}};
   vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(source.replaceAll(/^export /gm,''))+'\nglobalThis.run=requestHttpVoice;',ctx);
-  return {calls,logs,run:ctx.run,clients:new Set()};
+  return {calls,logs,run:ctx.run,clients:new Set(),complete:()=>pending?.()};
  }
  const invalid=make('json-error');await assert.rejects(invalid.run({endpoint},'synthetic',()=>true,invalid.clients),e=>e.message===voiceResponseMessage(200));assert.deepEqual(invalid.logs,['JYVOICE_HTTP stage=response status=200 content=json service=502','JYVOICE_HTTP stage=signature failure']);
  for(const mode of ['auth','rate','server','denied','revoke-response','json-error']){
@@ -49,7 +49,13 @@ test('actual network entry uses authorization before DNS, pins validated address
  const valid=make('ok');await valid.run({endpoint},'synthetic',()=>true,valid.clients);
  const send=valid.calls.find(c=>c[0]==='send');assert.ok(send); assert.equal(send[1],'http://8.8.8.8/text2audio?tex=hello%20world&spd=5');assert.equal(send[2].maxRedirects,0);assert.equal(send[2].usingProxy,false);assert.equal(send[2].usingCache,false);assert.equal(send[2].usingProtocol,0);assert.deepEqual(valid.calls.find(c=>c[0]==='cookie'),['cookie',false]);assert.equal(valid.clients.size,0);assert.ok(valid.calls.findIndex(c=>c[0]==='require')<valid.calls.findIndex(c=>c[0]==='dns'));
  for(const mode of ['old-api','denied','master-off','revoke-dns','private','tampered']){const m=make(mode);await assert.rejects(m.run({endpoint},'synthetic',()=>true,m.clients));assert.equal(m.calls.filter(c=>c[0]==='send').length,0,mode);}
- for(const mode of ['redirect','revoke-response','bad-content','mismatch-content']){const m=make(mode);await assert.rejects(m.run({endpoint},'synthetic',()=>true,m.clients));assert.equal(m.clients.size,0);}
+ for(const mode of ['redirect','revoke-response','bad-content','mismatch-content','timeout']){const m=make(mode);await assert.rejects(m.run({endpoint},'synthetic',()=>true,m.clients));assert.equal(m.clients.size,0);}
+ const m=make('pending');let active=true;const handlers=[];
+ const waiting=m.run({endpoint},'synthetic',()=>active,m.clients,async()=>false,{current:()=>active,onCancel:cb=>handlers.push(cb)});
+ const rejection=assert.rejects(waiting);
+ for(let i=0;i<30&&!m.calls.some(c=>c[0]==='send');i++)await new Promise(setImmediate);
+ assert.ok(m.calls.some(c=>c[0]==='send'));active=false;handlers.forEach(cb=>cb());
+ assert.equal(m.calls.filter(c=>c[0]==='destroy').length,1);m.complete();await rejection;assert.equal(m.calls.filter(c=>c[0]==='destroy').length,1);
 });
 
 test('Speech preview and narration share the separate HTTP sending entry; unauthorized directory rows cannot become playback voices',async()=>{

@@ -1,11 +1,20 @@
+import {voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
 import {test} from 'node:test';
+import {isImportedVoice} from '../entry/src/main/ets/model/Voice.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
+import {validateHttpVoiceContentType} from '../entry/src/main/ets/service/HttpVoiceRuntimePolicy.ts';
 const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
+function synthesizeClientBinding(speech){
+ const a=speech.indexOf('private static async synthesize('),b=speech.indexOf('private static async synthesizeNativeVoice(',a);
+ const source=speech.slice(a,b);
+ const match=source.match(/^    const clients = previewGen > 0 \? Speech\.previewClients : Speech\.clients;$/m);
+ assert.ok(match,'extracted branch must use actual caller-dependent client registry');return match[0];
+}
 const raw=p=>read(p).replace(/^import[^;]+;/gm,'').replace(/^export /gm,'');
-const code=stripTypeScriptTypes(raw('model/Voice.ts')+raw('model/VoiceImportBatch.ts')+raw('service/VoiceManagement.ts')+raw('service/LegacyVoiceConfig.ts')+raw('service/CustomVoiceImport.ets'));
+const code=stripTypeScriptTypes(raw('model/Voice.ts')+raw('model/VoiceImportBatch.ts')+raw('service/VoiceManagement.ts')+raw('service/NativeVoiceConfig.ts')+raw('service/OfficialVoiceAdapters.ts')+raw('service/LegacyVoiceConfig.ts')+raw('service/CustomVoiceImport.ets'));
 function setup(fail=false){
  const assets=new Map(),catalog=[],reads=[],locked=new Set();let calls=0,ids=0,writes=0;let queue=Promise.resolve();
  const context=vm.createContext({Uint8Array,ArrayBuffer,util:{TextEncoder:class{encodeInto(s){return s.length ? new TextEncoder().encode(s) : undefined}},generateRandomUUID:()=>('00000000-0000-4000-8000-'+String(++ids).padStart(12,'0'))},
@@ -20,7 +29,7 @@ function setup(fail=false){
    writes++;catalog.push(...rows);count=rows.length+(restoredIds?.size||0);
   });queue=task;await task;return count}}
  });
- const api=vm.runInContext(code+'\n({parseVoiceImport,buildLegacyRequest,legacyAudioFormat,CustomVoiceImport})',context);
+ const api=vm.runInContext(code+'\n({parseVoiceImport,selectCompatibleVoiceImport,buildLegacyRequest,legacyAudioFormat,CustomVoiceImport})',context);
  return {api,assets,catalog,reads,locked,calls:()=>calls,writes:()=>writes,ids:()=>ids};
 }
 const make=(url,contentType='audio/mpeg',header='')=>({id:1,name:'Synthetic',url,contentType,header,loginUi:'',loginUrl:'',loginCheckJs:''});
@@ -56,10 +65,15 @@ test('reject executable or unsupported templates, injection, redirects encoded i
  ]) assert.throws(()=>api.parseVoiceImport(JSON.stringify([row])));
 });
 test('strict audio bytes reject HTML/string data, mismatched WAV, empty and oversize',()=>{
- const {api}=setup();const wav=Uint8Array.from([82,73,70,70,0,0,0,0,87,65,86,69,0]);
- const mp3=Uint8Array.from([73,68,51,3,0,0,0,0,0,0,0,0]);
+ const {api}=setup();const wav=new Uint8Array(46);const view=new DataView(wav.buffer);
+ wav.set([82,73,70,70]);view.setUint32(4,38,true);wav.set([87,65,86,69,102,109,116,32],8);view.setUint32(16,16,true);
+ view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,16000,true);view.setUint32(28,32000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);wav.set([100,97,116,97],36);view.setUint32(40,2,true);
+ const mp3=Uint8Array.from([255,251,144,100,0,0,0,0,0,0,0,0]);
  assert.equal(api.legacyAudioFormat(wav,'audio/wav'),'wav');assert.equal(api.legacyAudioFormat(mp3,'audio/mpeg'),'mp3');
- assert.equal(api.legacyAudioFormat(mp3,''),'mp3');assert.throws(()=>api.legacyAudioFormat(wav,'audio/mpeg'));
+ assert.equal(api.legacyAudioFormat(mp3,''),'mp3');
+ assert.throws(()=>api.legacyAudioFormat(Uint8Array.from([73,68,51,3,0,0,0,0,0,0,0,0]),'audio/mpeg'));
+ assert.throws(()=>api.legacyAudioFormat(Uint8Array.from([82,73,70,70,0,0,0,0,87,65,86,69]),'audio/wav'));
+ assert.throws(()=>api.legacyAudioFormat(wav,'audio/mpeg'));
  assert.throws(()=>api.legacyAudioFormat(new TextEncoder().encode('<html>response</html>'),''));
  assert.throws(()=>api.legacyAudioFormat(new Uint8Array(5242881),''));
 });
@@ -89,22 +103,24 @@ test('real Speech legacy transport branch mock blocks denied/cancelled grants an
  const speech=read('service/Speech.ets');
  const start=speech.indexOf("    else if (voice.provider === 'legacy-tts') {");const end=speech.indexOf("    else if (voice.provider === 'openai') {",start);
  const branch=speech.slice(start,end).replace("else if (voice.provider === 'legacy-tts') ","");
- const fn=stripTypeScriptTypes('async function run(voice:Voice,text:string,stillValid:()=>boolean):Promise<AudioResult>{let result:AudioResult;'+branch+'return result;}');
+ const fn=stripTypeScriptTypes('async function run(voice:Voice,text:string,stillValid:()=>boolean,work?:unknown,previewGen:number=0,sampleScope?:unknown):Promise<AudioResult>{'+synthesizeClientBinding(speech)+' let result:AudioResult;'+branch+'return result;}');
  const {api}=setup();
- for(const mode of ['denied','ok','redirect','revoked']){
-  let sends=0, destroys=0,authorized=false;
-  const req={method:'GET',url:'https://safe.fixture.invalid/tts?t=sample',headers:{Authorization:'Bearer dummy'},expectedFormat:'audio/mpeg'};
-  const c=vm.createContext({Uint8Array,ArrayBuffer,legacyAudioFormat:api.legacyAudioFormat,AudioResult:class{},
+ for(const route of ['get','form'])for(const previewGen of [0,1])for(const mode of ['denied','ok','redirect','revoked','json','bad-content','tls','timeout']){
+  let sends=0, destroys=0,authorized=false;const narrationMarker={},previewMarker={};
+  let req={method:'GET',url:'https://safe.fixture.invalid/tts?t=sample',headers:{Authorization:'Bearer dummy'},expectedFormat:'audio/mpeg'};
+  if(route==='form'){const [row]=api.parseVoiceImport(JSON.stringify([formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded',Authorization:'Bearer fixture-key'},'audio/mpeg')]));req=api.buildLegacyRequest(row.template,row.authorization,'sample',1);}
+  const c=vm.createContext({Uint8Array,ArrayBuffer,legacyAudioFormat:api.legacyAudioFormat,validateHttpVoiceContentType,AudioResult:class{},
    RemoteSpeechConsent:{assertTransportSupported(){},generation:()=>1,current:()=>authorized,require:async()=>{if(mode==='denied')throw Error('denied');authorized=true;},actualOrigin:x=>new URL(x).origin,origin:x=>new URL(x).origin},
    CustomVoiceImport:{binding:async()=> 'a'.repeat(64),buildRequest:async()=>{assert.equal(authorized,true);if(mode==='revoked')authorized=false;return req;}},
-   Speech:{clients:new Set()},VoiceLibrary:{importedFailureLease:()=>1},permanentVoiceResponseFailure:()=>false,
-   http:{RequestMethod:{GET:'GET',POST:'POST'},HttpDataType:{ARRAY_BUFFER:'arraybuffer'},createHttp(){return {async request(url,o){sends++;assert.equal(url,req.url);assert.equal(o.maxRedirects,0);assert.equal(o.maxLimit,5242880);return {responseCode:mode==='redirect'?302:200,result:Uint8Array.from([73,68,51,3,0,0,0,0,0,0,0,0]).buffer};},destroy(){destroys++;}};}}
+   Speech:{clients:new Set([narrationMarker]),previewClients:new Set([previewMarker])},VoiceLibrary:{importedFailureLease:()=>1},voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure:()=>false,
+   http:{RequestMethod:{GET:'GET',POST:'POST'},HttpDataType:{ARRAY_BUFFER:'arraybuffer'},createHttp(){return {async request(url,o){sends++;assert.equal(c.Speech.clients.size,previewGen?1:2);assert.equal(c.Speech.previewClients.size,previewGen?2:1);assert.equal(url,req.url);assert.equal(o.method,req.method);assert.equal(o.extraData,route==='form'?req.body:undefined);assert.deepEqual(o.header,req.headers);assert.equal(o.maxRedirects,0);assert.equal(o.maxLimit,5242880);assert.equal(o.usingCache,false);assert.equal(o.connectTimeout,12000);assert.equal(o.readTimeout,45000);assert.ok(!('caData' in o)&&!('caPath' in o)&&!('clientCert' in o));if(mode==='tls'||mode==='timeout')throw Error('NETWORK_SECRET');return {responseCode:mode==='redirect'?302:200,result:mode==='json'?new TextEncoder().encode('{"error":502}').buffer:Uint8Array.from([255,251,144,100,0,0,0,0,0,0,0,0]).buffer,header:{'Content-Type':mode==='bad-content'?'text/html':'audio/mpeg'}};},destroy(){destroys++;}};}}
   });
   const run=vm.runInContext(fn+'\nrun',c);
-  if(mode==='ok'){const audio=await run({provider:'legacy-tts',endpoint:'https://safe.fixture.invalid/tts'},'sample',()=>true);assert.equal(audio.outputFormat,'mp3');}
-  else await assert.rejects(run({provider:'legacy-tts',endpoint:'https://safe.fixture.invalid/tts'},'sample',()=>true));
-  assert.equal(sends,mode==='ok'||mode==='redirect'?1:0);
+  if(mode==='ok'){const audio=await run({provider:'legacy-tts',endpoint:'https://safe.fixture.invalid/tts'},'sample',()=>true,undefined,previewGen);assert.equal(audio.outputFormat,'mp3');}
+  else await assert.rejects(run({provider:'legacy-tts',endpoint:'https://safe.fixture.invalid/tts'},'sample',()=>true,undefined,previewGen),e=>!e.message.includes('NETWORK_SECRET'));
+  assert.equal(sends,['denied','revoked'].includes(mode)?0:1);
   assert.equal(destroys,sends);
+  assert.deepEqual([...c.Speech.clients],[narrationMarker]);assert.deepEqual([...c.Speech.previewClients],[previewMarker]);
  }
 });
 
@@ -320,4 +336,163 @@ test('exactly reimported old rows and overlaps retain real file memberships; nam
  const before=s.writes();
  await s.api.CustomVoiceImport.importJsonCompatible(JSON.stringify([b,c]),'second.json');
  assert.equal(s.writes(),before);
+});test('common HTTPS JSON POST static/omitted neutral speed and safe case-insensitive headers normalize without arbitrary fields',()=>{
+ const {api}=setup();
+ const body={model:'tts-1',voice:'demo',input:'{{speakText}}',response_format:'mp3'};
+ const build=(b,headers)=>make('https://speech.fixture.invalid/v1/audio/speech,'+JSON.stringify({method:'POST',body:b}),'audio/mpeg',JSON.stringify(headers));
+ for(const post of [build(body,{'content-type':'application/json','accept':'audio/mpeg','authorization':'','user-agent':'fixture'}),build({...body,speed:1},{'Content-Type':'application/json; charset=utf-8','Accept':'audio/mp3','Authorization':'Bearer owner-fixture'}),build(JSON.stringify(body),{'Content-Type':'application/json'})]){
+  const imported=api.parseVoiceImport(JSON.stringify([post]))[0];const request=api.buildLegacyRequest(imported.template,imported.authorization,'A & < " fixture');
+  assert.equal(request.method,'POST');assert.equal(JSON.parse(request.body).input,'A & < " fixture');assert.equal(request.headers['Content-Type'],'application/json');assert.ok(!Object.hasOwn(request.headers,'authorization'));assert.equal(request.headers.Authorization,imported.authorization||undefined);
+ }
+ for(const post of [build({...body,speed:0.5},{}),build({...body,extra:'x'},{}),build(body,{'authorization':'Bearer x','Authorization':'Bearer y'}),build(body,{'Content-Type':'text/html'}),build(body,{'accept':'text/html'}),build(body,{'cookie':'x'}),build(body,{'x-api-key':'secret'})])assert.throws(()=>api.parseVoiceImport(JSON.stringify([post])));
+ const get=make('https://speech.fixture.invalid/tts?t={{encodeURIComponent(speakText)}}','audio/mpeg');
+ const r=api.parseVoiceImport(JSON.stringify([get]))[0];assert.equal(new URL(api.buildLegacyRequest(r.template,'','A & x').url).searchParams.get('t'),'A & x');
+ assert.throws(()=>api.parseVoiceImport(JSON.stringify([make('https://speech.fixture.invalid/tts?t={{otherFunction(speakText)}}')])));
+});
+test('legacy static OpenAI endpoint arrays refuse credentials, query/fragment and dynamic addressing in URL',()=>{
+ const {api}=setup();
+ for(const endpoint of ['https://me:secret@speech.fixture.invalid/v1','https://speech.fixture.invalid/v1?token=x','https://speech.fixture.invalid/v1#x','https://127.0.0.1/v1','https://api.local/v1','https://speech.fixture.invalid/../v1','https://speech.fixture.invalid/{{host}}']){
+  assert.throws(()=>api.parseVoiceImport(JSON.stringify([{name:'fixture',endpoint,model:'m',voiceId:'v'}])));
+ }
+ assert.equal(api.parseVoiceImport(JSON.stringify([{name:'fixture',endpoint:'https://speech.fixture.invalid',model:'m',voiceId:'v'}])).length,1);
+});
+
+test('vendor config extras, cookies and dynamic schemes do not silently become an OpenAI or GET row',()=>{
+ const {api}=setup();const base={name:'Fixture',endpoint:'https://speech.fixture.invalid/v1',model:'m',voiceId:'v'};
+ for(const bad of [{...base,apiKey:'x'},{...base,script:'x'},{...base,nativeAdapter:'azure-speech-v1'},{...base,provider:'azure'},{...patterns[0],enabledCookieJar:true},{...patterns[0],enabledCookieJar:'false'}])assert.throws(()=>api.parseVoiceImport(JSON.stringify([bad])));
+ assert.equal(api.parseVoiceImport(JSON.stringify([{...base,enabled:false,provider:'openai'}]))[0].voice.enabled,false);
+});
+test('cross-community fixed adapter matrix rejects unrelated protocols and executable vendor-specific formats',()=>{
+ const {api}=setup();
+ const get=(query)=>make('https://community.fixture.invalid/synthesize?'+query,'audio/wav');
+ const post=(body,method='POST')=>make('https://community.fixture.invalid/synthesize,'+JSON.stringify({method,body}),'audio/wav');
+ const unsupported=[
+  get('text={{speakText}}&id=3&format=wav&lang=zh&length=1&streaming=false'), // VITS
+  get('text={{speakText}}&speed=1'), // Android forwarder unrecognized speed key
+  post({text:'{{speakText}}',text_lang:'zh',ref_audio_path:'/private/a.wav',prompt_lang:'zh',media_type:'wav',streaming_mode:false}), // GPT-SoVITS
+  post({text:'{{speakText}}',voice:'fixture',speaker:0,length_scale:1}), // Piper
+  post('{{speakText}}'),post('<speak>{{speakText}}</speak>'), // Mimic3 plain/SSML
+  get('INPUT_TEXT={{speakText}}&INPUT_TYPE=TEXT&OUTPUT_TYPE=AUDIO&AUDIO=WAVE&LOCALE=en_US'), // Mary
+  post({text:'{{speakText}}',speaker_id:'x',language_id:'zh'}), // Coqui non-compatible
+  get('tex={{speakText}}&tok=fixture&cuid=fixture&aue=3'), // Baidu official requires independently scoped token
+  post({text:'{{speakText}}',appkey:'fixture',voice:'demo'}), // Aliyun
+  post({input:{text:'{{speakText}}'},voice:{languageCode:'en-US'},audioConfig:{audioEncoding:'MP3'}}), // Google
+  post({Text:'{{speakText}}',VoiceType:1,Codec:'mp3'}), // Tencent
+  post({text:'{{speakText}}',voice_settings:{stability:0.5}}), // ElevenLabs
+  post({Text:'{{speakText}}',TextType:'text',VoiceId:'fixture',OutputFormat:'mp3'}), // Polly
+  make('wss://community.fixture.invalid/tts?text={{speakText}}'),
+  {...make('https://community.fixture.invalid/tts?text={{speakText}}'),loginCheckJs:'fixture()'}
+ ];
+ const accepted=api.selectCompatibleVoiceImport(JSON.stringify([...unsupported,...patterns]),true);
+ assert.equal(accepted.rows.length,patterns.length);assert.equal(accepted.unsupported,unsupported.length);
+ // OpenAI-compatible Kokoro/Coqui wrappers work only using the explicit supported HTTPS shape.
+ assert.equal(api.parseVoiceImport(JSON.stringify([{name:'Fixture compatible',endpoint:'https://community.fixture.invalid/v1',model:'fixture',voiceId:'fixture'}])).length,1);
+});
+test('actual old OpenAI and HTTPS legacy requests preserve TLS defaults, omit empty auth, and reject bad MIME/JSON/cert failure',async()=>{
+ const speech=read('service/Speech.ets');
+ const a=speech.indexOf("    else if (voice.provider === 'openai') {",speech.indexOf('private static async synthesize('));
+ const b=speech.indexOf("    } else { throw",a);
+ const branch=speech.slice(a,b).replace("else if (voice.provider === 'openai') ","")+'}';
+ const fn=stripTypeScriptTypes('async function run(voice:Voice,text:string,stillValid:()=>boolean,work?:unknown,previewGen:number=0,sampleScope?:unknown):Promise<AudioResult>{'+synthesizeClientBinding(speech)+' let result:AudioResult;'+branch+'return result;}');
+ const {api}=setup();
+ // actual validator is included in the production source VM.
+ const validate=vm.runInNewContext(stripTypeScriptTypes(raw('service/NativeVoiceConfig.ts'))+'\nvalidateNativeMp3');
+ for(const previewGen of [0,1])for(const mode of ['success','json','mime','redirect','tls','timeout','denied','cancel']){
+  const sends=[],closes=[];const narrationMarker={},previewMarker={};let pending;const c=vm.createContext({isImportedVoice,Uint8Array,ArrayBuffer,AudioResult:class{},validateNativeMp3:validate,
+    VoiceLibrary:{importedFailureLease:()=>1},voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure:()=>false,
+    Speech:{clients:new Set([narrationMarker]),previewClients:new Set([previewMarker]),url:(base,path)=>base+'/'+path},
+    RemoteSpeechConsent:{assertTransportSupported(){},generation:()=>1,current:()=>true,require:async()=>{if(mode==='denied')throw Error('denied');}},
+    SecureStore:{async get(){return '';}},
+    http:{RequestMethod:{POST:'POST'},HttpDataType:{ARRAY_BUFFER:'arraybuffer'},createHttp(){return {async request(url,options){sends.push({url,options});assert.equal(c.Speech.clients.size,previewGen?1:2);assert.equal(c.Speech.previewClients.size,previewGen?2:1);
+      assert.equal(options.maxRedirects,0);assert.equal(options.usingCache,false);assert.equal(options.connectTimeout,12000);assert.equal(options.readTimeout,45000);
+      for(const key of ['caPath','caData','clientCert','sslType','sniHostName','certPinning','skipCertificateValidation'])assert.ok(!(key in options));
+      assert.ok(!Object.hasOwn(options.header,'Authorization'));
+      if(mode==='tls')throw Error('2300060');if(mode==='timeout')throw Error('2300028');
+      if(mode==='cancel')await new Promise(r=>pending=r);
+      return {responseCode:mode==='redirect'?302:200,result:mode==='json'?new TextEncoder().encode('{"error":"fixture"}').buffer:Uint8Array.from([255,251,144,100,0,0,0,0,0,0,0,0]).buffer,header:{'Content-Type':mode==='mime'?'text/html':'audio/mpeg'}};
+    },destroy(){closes.push(1)}}}}
+  });
+  const run=vm.runInContext(fn+'\nrun',c),voice={provider:'openai',id:'fixture',endpoint:'https://community.fixture.invalid/v1',model:'m',voiceId:'v'};
+  if(mode==='success')assert.equal((await run(voice,'Original fixture',()=>true,undefined,previewGen)).outputFormat,'mp3');
+  else if(mode==='cancel'){const callbacks=[];let valid=true;const task=run(voice,'Original fixture',()=>valid,{onCancel:cb=>callbacks.push(cb)},previewGen);const reject=assert.rejects(task);
+    for(let i=0;i<30&&!sends.length;i++)await new Promise(r=>setImmediate(r));
+    assert.equal(sends.length,1);valid=false;callbacks.forEach(cb=>cb());assert.equal(closes.length,1);pending();await reject;
+  }else await assert.rejects(run(voice,'Original fixture',()=>true,undefined,previewGen));
+  assert.equal(sends.length,mode==='denied'?0:1);assert.equal(closes.length,sends.length);assert.deepEqual([...c.Speech.clients],[narrationMarker]);assert.deepEqual([...c.Speech.previewClients],[previewMarker]);
+ }
+});
+
+const formFixture=(body='text={{encodeURIComponent(speakText)}}&voice=fixture-voice&language_code=zh-CN&speaking_rate=1&volume=70',
+  headers={'Content-Type':'application/x-www-form-urlencoded',Authorization:'Bearer fixture-key'},contentType='audio/wav',endpoint='https://safe.fixture.invalid/tts')=>
+  make(endpoint+','+JSON.stringify({method:'POST',body}),contentType,JSON.stringify(headers));
+
+test('fixed HTTPS form voice imports disabled and renders exact encoded text without script execution',async()=>{
+ const s=setup(),row=formFixture(),sample='汉字 &x=2 + % ? # \r\n " \\ !';
+ const [parsed]=s.api.parseVoiceImport(JSON.stringify([row]));
+ assert.equal(parsed.voice.enabled,false);
+ assert.equal(parsed.template.endpoint,'https://safe.fixture.invalid/tts');
+ const request=s.api.buildLegacyRequest(parsed.template,parsed.authorization,sample,1.5);
+ assert.equal(request.method,'POST');assert.equal(request.url,parsed.template.endpoint);
+ assert.equal(request.headers['Content-Type'],'application/x-www-form-urlencoded');
+ assert.equal(request.expectedFormat,'audio/wav');
+ assert.equal(request.body,'text='+encodeURIComponent(sample)+'&voice=fixture-voice&language_code=zh-CN&speaking_rate=1&volume=70');
+ assert.deepEqual([...new URLSearchParams(request.body).entries()],[['text',sample],['voice','fixture-voice'],['language_code','zh-CN'],['speaking_rate','1'],['volume','70']]);
+ assert.throws(()=>s.api.buildLegacyRequest(parsed.template,'',sample,1));
+ assert.equal(await s.api.CustomVoiceImport.importJson(JSON.stringify([row])),1);
+ assert.equal(s.catalog[0].enabled,false);
+ assert.doesNotMatch(JSON.stringify(s.catalog),/fixture-key|encodeURIComponent|Authorization/);
+ assert.ok([...s.assets.values()].includes('Bearer fixture-key'));
+ const stored=await s.api.CustomVoiceImport.buildRequest(s.catalog[0],sample);
+ assert.equal(stored.body,request.body);
+ assert.equal(await s.api.CustomVoiceImport.importJson(JSON.stringify([row])),0);
+ const variant=formFixture('text={{encodeURIComponent(speakText)}}&voice=other-voice&language_code=zh-CN&speaking_rate=1&volume=70');
+ assert.equal(await s.api.CustomVoiceImport.importJson(JSON.stringify([variant])),1,'distinct exact form identity must not collapse');
+ assert.ok(s.catalog.every(v=>v.enabled===false));
+});
+
+test('form compatibility is opt-in fixed HTTPS only and refuses ambiguous, executable or credential-bearing fields',()=>{
+ const {api}=setup();
+ for(const row of [
+  formFixture('text={{speakText}}'),formFixture('text={{java.encodeURI(speakText)}}'),formFixture('text={{eval(speakText)}}'),
+  formFixture('text={{encodeURIComponent(speakText)}}&t={{encodeURIComponent(speakText)}}'),
+  formFixture('text={{encodeURIComponent(speakText)}}&voice=a&voice=b'),formFixture('text={{encodeURIComponent(speakText)}}&token=fixture-key'),
+  formFixture('text={{encodeURIComponent(speakText)}}&url=https%3A%2F%2Felsewhere.invalid'),
+  formFixture('text={{encodeURIComponent(speakText)}}&voice=Long1secretlikeidentifier123456'),
+  formFixture('text={{encodeURIComponent(speakText)}}&volume=101'),
+  formFixture('text={{encodeURIComponent(speakText)}}&speaking_rate={{speed}}'),
+  formFixture({text:'{{encodeURIComponent(speakText)}}'}),formFixture(undefined,{}),
+  formFixture(undefined,{'Content-Type':'application/json'}),
+  formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded',Cookie:'fixture'}),
+  formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded','User-Agent':'fixture'}),
+  formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded','Referer':'https://elsewhere.invalid/'}),
+  formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded'},''),
+  formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded'},'audio/wav','http://safe.fixture.invalid/tts'),
+  formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded'},'audio/wav','https://127.0.0.1/tts')
+ ]) assert.throws(()=>api.parseVoiceImport(JSON.stringify([row])),JSON.stringify(row));
+ const clear=api.selectCompatibleVoiceImport(JSON.stringify([formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded'},'audio/wav','http://safe.fixture.invalid/tts')]),true);
+ assert.equal(clear.rows.length,0);
+});
+
+test('form runtime fails closed for malformed stored templates, absent/extra auth and encoded bounds',()=>{
+ const {api}=setup();const [keyless]=api.parseVoiceImport(JSON.stringify([formFixture(undefined,{'content-type':'application/x-www-form-urlencoded',Accept:'audio/wav'})]));
+ const t=keyless.template,request=api.buildLegacyRequest(t,'','sample');
+ assert.equal(request.headers.Accept,'audio/wav');assert.equal(request.headers.Authorization,undefined);
+ assert.throws(()=>api.buildLegacyRequest(t,'Bearer unrelated-fixture','sample'));
+ assert.throws(()=>api.buildLegacyRequest({...t,script:'fixture'},'','sample'));
+ assert.throws(()=>api.buildLegacyRequest({...t,body:t.body+'&cookie=fixture'},'','sample'));
+ assert.throws(()=>api.buildLegacyRequest(t,'','汉'.repeat(4096)));
+ assert.throws(()=>api.parseVoiceImport(JSON.stringify([formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded',Accept:'audio/mpeg'})])));
+ assert.throws(()=>api.parseVoiceImport(JSON.stringify([formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded','Referer':''})])));
+});
+test('valid anonymous HTTPS single object and form defaults enabled without touching explicit disabled or prior failure',async()=>{
+ const s=setup(),fixed={...patterns[1],name:'Single valid',enabled:undefined};
+ assert.equal(s.api.parseVoiceImport(JSON.stringify(fixed))[0].voice.enabled,true);
+ assert.equal(s.api.parseVoiceImport(JSON.stringify({...fixed,enabled:false}))[0].voice.enabled,false);
+ const form=formFixture(undefined,{'Content-Type':'application/x-www-form-urlencoded'},'audio/mpeg');
+ assert.equal(s.api.parseVoiceImport(JSON.stringify([form]))[0].voice.enabled,true);
+ assert.equal(s.api.parseVoiceImport(JSON.stringify([{...form,enabled:false}]))[0].voice.enabled,false);
+ assert.equal(await s.api.CustomVoiceImport.importJson(JSON.stringify([form])),1);
+ s.catalog[0].enabled=false;s.catalog[0].autoDisabled=true;
+ assert.equal(await s.api.CustomVoiceImport.importJson(JSON.stringify([{...form,enabled:true}])),0);
+ assert.equal(s.catalog[0].enabled,false);assert.equal(s.catalog[0].autoDisabled,true);
 });

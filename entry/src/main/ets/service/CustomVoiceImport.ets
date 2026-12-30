@@ -8,9 +8,11 @@ import { VoiceImportFileOutcome } from '../model/VoiceImportBatch';
 import { VoiceLibrary } from './VoiceLibrary';
 import { Library } from './Library';
 import { VoiceImportTasks } from './VoiceImportTasks';
+import { PendingVoiceCatalogStore } from './PendingVoiceCatalogStore';
 import { HttpVoiceConsentStore } from './HttpVoiceConsentStore';
 import { identifiedVoiceSource, voiceSourceMissing } from './VoiceManagement';
 import { isLegacyHttpVoice, legacyHttpEndpoint, httpTemplateComparison, buildLegacyHttpRequest } from './LegacyVoiceConfig';
+import { nativeVoiceIdentity, requiresOfficialVoiceCredential } from './NativeVoiceConfig';
 class HttpVoiceSnapshot { template:LegacyVoiceTemplate=new LegacyVoiceTemplate(); binding:string=''; }
 
 /** No executable script or network operation is involved in import. Full
@@ -38,6 +40,11 @@ export class CustomVoiceImport {
       const authority=/^https:\/\/([a-z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)$/i.exec(endpoint);
       if(authority){endpoint='https://'+authority[1].toLowerCase()+(authority[2]&&authority[2]!=='443'?':'+authority[2]:'')+authority[3];}
     }
+    // Native declared auth/route must not deduplicate against legacy openai
+    // records or a different credential policy, including keyless vs BYOK.
+    if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){
+      try{return JSON.stringify([voice.provider,requiresOfficialVoiceCredential(voice)?'':voice.name,nativeVoiceIdentity(voice)]);}catch(_){return '';}
+    }
     // Enabled/hidden and edited metadata are user preferences, not import identity.
     return JSON.stringify([voice.provider,voice.name,endpoint,voice.voiceId,voice.model]);
   }
@@ -57,6 +64,9 @@ export class CustomVoiceImport {
       if(!template||comparison!==template){return false;}
       return (await CustomVoiceImport.candidateCredential(CustomVoiceImport.authKey(candidate.id),credentialCache))===row.authorization;
     }
+    // Native v1 import cannot contain a credential. A manually supplied key
+    // is not file identity, never inspect or duplicate it during reimport.
+    if(row.voice.nativeAdapter!==undefined){return candidate.nativeAdapter===row.voice.nativeAdapter&&candidate.nativeAuthentication===row.voice.nativeAuthentication;}
     // OpenAI JSON intentionally imports no credential. Do not overwrite or
     // collapse an otherwise identical voice with a different saved key.
     return (await CustomVoiceImport.candidateCredential('voice:'+candidate.id,credentialCache))===row.authorization;
@@ -85,11 +95,15 @@ export class CustomVoiceImport {
   static async importFileCompatible(uri:string,fileName:string=''):Promise<VoiceImportFileOutcome>{
     let selected:LegacyVoiceImportSelection;
     try{selected=await VoiceImportTasks.prepare(uri);}catch(_){console.warn('R3VOICEIMPORT stage=prepare');throw new Error('音色配置无效');}
-    const sourceId = safeVoiceImportName(fileName) ? await CustomVoiceImport.fileIdentity(uri) : '';
+    const sourceId = !selected.pendingCatalog && safeVoiceImportName(fileName) ? await CustomVoiceImport.fileIdentity(uri) : '';
     return await CustomVoiceImport.persistCompatible(selected,fileName,sourceId);
   }
   private static async persistCompatible(selected:LegacyVoiceImportSelection,fileName:string,sourceId:string=''):Promise<VoiceImportFileOutcome>{
     const result=new VoiceImportFileOutcome();result.insecureHttp=selected.insecureHttp;result.unsupported=selected.unsupported;
+    if(selected.pendingCatalog){
+      result.pendingAdded=await PendingVoiceCatalogStore.add(selected.pendingCatalog);
+      result.pendingDuplicates=selected.pendingCatalog.voiceCount-result.pendingAdded;return result;
+    }
     const rows:LegacyVoiceImportRow[]=[];
     // Validate every candidate first, and atomically commit only the accepted
     // subset. No invalid row reaches the secure store or the voice catalog.
@@ -244,24 +258,34 @@ export class CustomVoiceImport {
     for (const voice of existing) {
       if (!matched.has(voice.id)) { continue; }
       const before = voiceImportSources(voice);
-      let next = before.filter((old: VoiceImportSource): boolean => old.id !== source.id && old.id !== adopted);
-      next = next.concat(source);
+      // Update an existing association in place; moving it to the tail would
+      // rewrite exact repeats of the first of two overlapping files and switch
+      // the primary importFileName/importBatch to a different source. A genuine
+      // historical alias adoption replaces its earliest matching position only.
+      const next: VoiceImportSource[] = [];
+      let retained = false;
+      for (const old of before) {
+        if (old.id === source.id || (adopted && old.id === adopted)) {
+          if (!retained) { next.push(source); retained = true; }
+        } else { next.push(old); }
+      }
+      if (!retained) { next.push(source); }
       // An exactly repeated selection must not write preferences or secure assets.
       if (JSON.stringify(before) !== JSON.stringify(next)) { updates.set(voice.id, next); }
     }
     return source;
   }
   static async removeImportedFile(id: string): Promise<number> {
-    const removed = await VoiceLibrary.removeImportedFile(id);
-    const httpIds = removed.filter((voice: Voice): boolean => isLegacyHttpVoice(voice)).map((voice: Voice): string => voice.id);
-    try {
+    const removed = await VoiceLibrary.removeImportedFile(id, async (rows: Voice[]): Promise<void> => {
+      const httpIds = rows.filter((voice: Voice): boolean => isLegacyHttpVoice(voice)).map((voice: Voice): string => voice.id);
       if (httpIds.length) { await HttpVoiceConsentStore.change([], httpIds); }
-    } finally {
-      for (const voice of removed) {
-        await SecureStore.set(CustomVoiceImport.templateKey(voice.id), '');
-        await SecureStore.set(CustomVoiceImport.authKey(voice.id), '');
-        await SecureStore.set('voice:' + voice.id, '');
-      }
+    });
+    // Only a durably removed last owner loses its secure assets. A catalogue
+    // write failure retains the file and assets, but never reinstates grants.
+    for (const voice of removed) {
+      await SecureStore.set(CustomVoiceImport.templateKey(voice.id), '');
+      await SecureStore.set(CustomVoiceImport.authKey(voice.id), '');
+      await SecureStore.set('voice:' + voice.id, '');
     }
     return removed.length;
   }
@@ -296,6 +320,31 @@ export class CustomVoiceImport {
     if(snapshot.binding!==proof||!await HttpVoiceConsentStore.current(voice.id,snapshot.binding)||
       !HttpVoiceConsentStore.currentGeneration(generation))throw new Error('HTTP音色尚未授权');
     return buildLegacyHttpRequest(snapshot.template,text,util.generateRandomUUID());
+  }
+  /** Exact identity for newly authorized old-style OpenAI JSON. Existing
+   * origin-only grants remain readable for backward compatibility. */
+  static async openaiBinding(voice:Voice):Promise<string>{
+    if(!isImportedVoice(voice)||voice.provider!=='openai'||voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined)throw new Error('音色服务地址无效');
+    const base=voice.endpoint.trim().replace(/\/+$/,'');
+    const endpoint=legacyEndpoint(base.endsWith('/audio/speech')?base:base+'/audio/speech');
+    const bytes=new util.TextEncoder().encodeInto(JSON.stringify(['yueting-legacy-openai-tts-v1',voice.id,endpoint,voice.model,voice.voiceId]));
+    try{const md=cryptoFramework.createMd('SHA256');await md.update({data:bytes});return Array.from((await md.digest()).data).map((n:number):string=>n.toString(16).padStart(2,'0')).join('');}
+    finally{bytes.fill(0);}
+  }
+  static async nativeBinding(voice:Voice,verifyCatalog:boolean=false):Promise<string>{
+    if(!/^custom:[a-f0-9-]{36}$/i.test(voice.id)){throw new Error('原生音色配置无效');}
+    const identity=nativeVoiceIdentity(voice);
+    if(verifyCatalog){
+      const rows=JSON.parse(await Library.readSettingsPreference('voices','[]')) as Voice[];
+      if(!Array.isArray(rows)||rows.length>1000){throw new Error('原生音色配置无效');}
+      const matching=rows.filter((row:Voice):boolean=>row.id===voice.id);
+      if(matching.length!==1||nativeVoiceIdentity(matching[0])!==identity){throw new Error('原生音色配置已变更，请重新选择');}
+    }
+    const bytes=new util.TextEncoder().encodeInto(JSON.stringify(['yueting-native-tts-v1',voice.id,identity]));
+    try{
+      const md=cryptoFramework.createMd('SHA256');await md.update({data:bytes});
+      return Array.from((await md.digest()).data).map((n:number):string=>n.toString(16).padStart(2,'0')).join('');
+    }finally{bytes.fill(0);}
   }
   static async binding(voice:Voice):Promise<string>{
     if(voice.provider!=='legacy-tts'||!/^custom:[a-f0-9-]{36}$/i.test(voice.id)||legacyEndpoint(voice.endpoint)!==voice.endpoint){

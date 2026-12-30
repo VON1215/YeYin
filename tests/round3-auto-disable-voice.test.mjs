@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {permanentVoiceResponseFailure} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
 test('only explicit service refusals are permanent, including exact verified Baidu error',()=>{
- for(const status of [401,403,404,410]) assert.equal(permanentVoiceResponseFailure(status),true);
- for(const status of [0,200,400,408,429,500,502,503,504]) assert.equal(permanentVoiceResponseFailure(status),false);
+ for(const status of [401,404,410]) assert.equal(permanentVoiceResponseFailure(status),true);
+ for(const status of [0,200,400,403,408,429,500,502,503,504]) assert.equal(permanentVoiceResponseFailure(status),false);
  const code='status=200 content=json service=502';
  assert.equal(permanentVoiceResponseFailure(200,code,'tts.baidu.com'),true);
  assert.equal(permanentVoiceResponseFailure(200,code,'tsn.baidu.com'),true);

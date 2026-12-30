@@ -1,0 +1,274 @@
+{
+  "format": "yueting.native-migration-candidate",
+  "version": 1,
+  "sourcePluginId": "io.shengqiao.tts",
+  "sourcePluginVersion": "1.1.94",
+  "sourceArchiveSha256": "b687703fd60218e82fb3fa658dccdf30cfe073f0bd25e690f3eef7944d8caa0d",
+  "source": "小艺",
+  "runtimeExecutable": false,
+  "voiceCount": 15,
+  "voices": [
+    {
+      "originalVoiceId": "celia:cl_14",
+      "originalName": "艺｜艺柠",
+      "name": "艺柠",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "温婉亲切，经典叙事",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_16",
+      "originalName": "艺｜艺萱",
+      "name": "艺萱",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "柔和，台湾口音",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_24",
+      "originalName": "艺｜艺欢",
+      "name": "艺欢",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "爽朗自然",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_32",
+      "originalName": "艺｜星芒",
+      "name": "星芒",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "活泼灵动",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_100",
+      "originalName": "艺｜可爱璇子",
+      "name": "璇子",
+      "gender": "女",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "轻快可爱",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_101",
+      "originalName": "艺｜理性阿源",
+      "name": "阿源",
+      "gender": "男",
+      "ages": [
+        "青年"
+      ],
+      "description": "理性清晰",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_102",
+      "originalName": "艺｜谦谦子轩",
+      "name": "子轩",
+      "gender": "男",
+      "ages": [
+        "青年"
+      ],
+      "description": "温和谦逊",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_103",
+      "originalName": "艺｜大气小玉",
+      "name": "小玉",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "大气从容",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_104",
+      "originalName": "艺｜文静阿言",
+      "name": "阿言",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "文静轻柔",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_105",
+      "originalName": "艺｜活泼小桃",
+      "name": "小桃",
+      "gender": "女",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "活泼明快",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_106",
+      "originalName": "艺｜邻家阿琪",
+      "name": "阿琪",
+      "gender": "女",
+      "ages": [
+        "青年"
+      ],
+      "description": "邻家亲和，有耐心",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_107",
+      "originalName": "艺｜理性慧慧",
+      "name": "慧慧",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "理性稳重",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_108",
+      "originalName": "艺｜天真小欣",
+      "name": "小欣",
+      "gender": "女",
+      "ages": [
+        "儿童"
+      ],
+      "description": "天真调皮",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_110",
+      "originalName": "艺｜子津",
+      "name": "子津",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "爽朗，天津口音",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "celia:cl_111",
+      "originalName": "艺｜子阳",
+      "name": "子阳",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "自然，东北口音",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    }
+  ]
+}

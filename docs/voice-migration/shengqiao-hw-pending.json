@@ -1,0 +1,259 @@
+{
+  "format": "yueting.native-migration-candidate",
+  "version": 1,
+  "sourcePluginId": "io.shengqiao.tts",
+  "sourcePluginVersion": "1.1.94",
+  "sourceArchiveSha256": "b687703fd60218e82fb3fa658dccdf30cfe073f0bd25e690f3eef7944d8caa0d",
+  "source": "华为",
+  "runtimeExecutable": false,
+  "voiceCount": 14,
+  "voices": [
+    {
+      "originalVoiceId": "hw:sg",
+      "originalName": "花｜书馆先生",
+      "name": "书馆先生",
+      "gender": "男",
+      "ages": [
+        "中年"
+      ],
+      "description": "沉稳书卷气，适合旁白",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 24000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:by_f",
+      "originalName": "花｜播音女声[会员]",
+      "name": "播音女声[会员]",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "清晰端正，播音腔",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:by_m",
+      "originalName": "花｜播音男声[会员]",
+      "name": "播音男声[会员]",
+      "gender": "男",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "稳重清晰，播音腔",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:csm",
+      "originalName": "花｜成熟男士",
+      "name": "成熟男士",
+      "gender": "男",
+      "ages": [
+        "中年"
+      ],
+      "description": "成熟稳重",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:cxd",
+      "originalName": "花｜磁性大叔",
+      "name": "磁性大叔",
+      "gender": "男",
+      "ages": [
+        "中年",
+        "老年"
+      ],
+      "description": "磁性低沉",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:wrn",
+      "originalName": "花｜温柔男生",
+      "name": "温柔男生",
+      "gender": "男",
+      "ages": [
+        "青年"
+      ],
+      "description": "温柔亲切",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:ygsn",
+      "originalName": "花｜阳光少年",
+      "name": "阳光少年",
+      "gender": "男",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "阳光清亮",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:zxn",
+      "originalName": "花｜知性女士",
+      "name": "知性女士",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "知性自然",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:zxyj",
+      "originalName": "花｜率性御姐",
+      "name": "率性御姐",
+      "gender": "女",
+      "ages": [
+        "青年",
+        "中年"
+      ],
+      "description": "率性干练",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:qcsn",
+      "originalName": "花｜清纯少女",
+      "name": "清纯少女",
+      "gender": "女",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "清纯柔和",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:ygns",
+      "originalName": "花｜阳光女生",
+      "name": "阳光女生",
+      "gender": "女",
+      "ages": [
+        "少年",
+        "青年"
+      ],
+      "description": "阳光明快",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:rmzt",
+      "originalName": "花｜软萌正太",
+      "name": "软萌正太",
+      "gender": "男",
+      "ages": [
+        "儿童",
+        "少年"
+      ],
+      "description": "软萌童声",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:kena",
+      "originalName": "花｜可爱男童",
+      "name": "可爱男童",
+      "gender": "男",
+      "ages": [
+        "儿童"
+      ],
+      "description": "活泼男童",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    },
+    {
+      "originalVoiceId": "hw:kent",
+      "originalName": "花｜可爱女童",
+      "name": "可爱女童",
+      "gender": "女",
+      "ages": [
+        "儿童"
+      ],
+      "description": "可爱女童",
+      "language": "zh-CN",
+      "originalOutputFormat": "pcm16le",
+      "originalSampleRate": 16000,
+      "enabled": false,
+      "metadataEvidence": "reviewed_manifest_plus_local_listening_profile",
+      "authorizationStatus": "unverified",
+      "nativeRoute": null
+    }
+  ]
+}

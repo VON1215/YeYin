@@ -70,7 +70,7 @@ test('privacy network switch commits displayed scope identity, guards duplicate 
  await bad.call(ui,true);assert.equal(ui.privacyRevokeSaving,false);assert.equal(ui.remoteNetworkEnabled,false);assert.equal(ui.remoteNetworkSaveError,true);assert.match(notices[0],/保存失败/);assert.equal(ui.remoteNetworkIdentity,'new');assert.equal(calls,1);
  await run.call(ui,true);assert.equal(ui.remoteNetworkEnabled,true);assert.equal(ui.remoteNetworkSaveError,false);assert.equal(calls,2);
  assert.match(about,/id\('aboutPrivacyDataEntry'\)/);assert.doesNotMatch(about,/saveRemoteNetworkPermission/);
- assert.match(settings,/id\('remoteSpeechNetworking'\)[\s\S]{0,600}onChange\(\(enabled: boolean\) => \{ this.saveRemoteNetworkPermission\(enabled\); \}\)/);
+ assert.doesNotMatch(settings,/remoteSpeechNetworking/);
 });
 test('plugin login cancellation and completion only address the active request, with guarded back behavior',()=>{
  function syncMethod(name,next){
@@ -96,14 +96,14 @@ test('privacy copy discloses local selected-text lookup and revokes historical/r
  const title='本地词典、网络分析与远程音色';
  const button='允许联网功能';
  const copy='长按选中文字仅自动查询设备内置中英词典，不联网发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择且授权的服务端点。每种用途均需明确授权，服务方的数据处理规则请先确认。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。';
- const revoke='“允许联网功能”默认开启。远程分析和语音服务仍需按确切地址授权。新增或变更服务后，可在个人设置 → 多角色朗读设置中关闭再开启开关，授权当前配置的服务。关闭可停止后续联网分析和远程语音，并撤回相关授权。';
- for(const value of [title,button,copy,revoke]){
+ const revoke='联网能力默认可用。主动点击试听仅向选定音色服务发送固定示例文字，不发送书籍正文；远程朗读、分析及翻译仍须按确切服务授权。';
+ for(const value of [title,copy,revoke]){
   assert.ok((value===button ? settings : about).includes(value),value);
   assert.notEqual(language.localizeText(value,'zh-Hant'),value);
   assert.notEqual(language.localizeText(value,'en'),value);
  }
  assert.match(language.localizeText(copy,'en'),/selected text is not sent online/);
- assert.match(language.localizeText(revoke,'en'),/is on by default/);
- assert.match(language.localizeText(revoke,'en'),/revokes the related permissions/);
+ assert.match(language.localizeText(revoke,'en'),/available by default/);
+ assert.match(language.localizeText(revoke,'en'),/not book text/);
  assert.match(settings,/RemoteSpeechScopeCatalog\.setChecked\(enabled, identity\)/);
 });

@@ -1,3 +1,4 @@
+import {ReadingSessionGate} from '../entry/src/main/ets/service/ReadingSessionGate.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,7 +28,7 @@ function harness(){
  let recentReads=0;const chapterReads=[];const cache=new PlayerChapterCache();
  const speech={activeBookId:'',playing:false,status:'',position:{bookId:''},sessionBook(){return this.session;},sessionId(){return 10;}};
  const library={current:undefined,async recent(){recentReads++;return [foreign()]},async find(id){return id==='fixture-own'?own():undefined}};
- const context={Book,Speech:speech,Library:library,BookTasks:{async chapter(book,chapter){chapterReads.push([book.id,chapter]);return [book.id+' source text'];}},
+ const context={readingSessionGate:new ReadingSessionGate(),Book,Speech:speech,Library:library,BookTasks:{async chapter(book,chapter){chapterReads.push([book.id,chapter]);return [book.id+' source text'];}},
   ReplacementStore:{async snapshot(){return{version:'new',rules:[]}}},ChineseText:{async ensure(){},display:s=>s},
   playerChapterCache:cache,playerChapterCacheKey,pickPlayerBook,
   speechSegments:paragraphs=>paragraphs.map((text,paragraph)=>({text,paragraph,start:0,role:'narrator',dialogue:false})),

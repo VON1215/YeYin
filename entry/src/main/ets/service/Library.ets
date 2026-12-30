@@ -7,6 +7,7 @@ import { util } from '@kit.ArkTS';
 import { Book, Chapter, BookAnchor, Mark, Note, ReadingStyle, PARSER_VERSION, EPUB_PARSER_VERSION } from '../model/Books';
 import { ReadingRecord } from '../model/ReadingRecord';
 import { RecentReadFeed } from './RecentReadFeed';
+import { readingSessionGate } from './ReadingSessionGate';
 import { READER_EDGE_DEFAULT_MARGIN, READER_EDGE_LAYOUT_REVISION, resolveReaderEdgePreferences } from '../model/ReaderEdgeLayout';
 import { READER_BOTTOM_ALIGN_REVISION, resolveReaderBottomAlignPreference } from '../model/ReaderBottomAlign';
 import { EPUB_TOC_VERSION, EPUB_TOC_LAYOUT_VERSION } from '../model/EpubToc';
@@ -603,8 +604,9 @@ export class Library {
   // Read fresh metadata rather than a reused shelf cell's captured Book object.
   // Group views pass visibleOnly so books removed with their folder never leak back into the shelf.
   static async find(id: string, visibleOnly: boolean = false): Promise<Book | undefined> {
+    const lease=readingSessionGate.begin(id);
     const rows = await Library.db().querySql('SELECT metadata,COALESCE(imported_order,0) FROM books WHERE id=?' + (visibleOnly ? ' AND visible=1' : ''), [id]);
-    try { if (!rows.goToFirstRow()) { return undefined; } const book = JSON.parse(rows.getString(0)) as Book; book.importedOrder = rows.getLong(1); return book; } finally { rows.close(); }
+    try { if (!rows.goToFirstRow()) { return undefined; } const book = JSON.parse(rows.getString(0)) as Book; book.importedOrder = rows.getLong(1); readingSessionGate.attach(book,lease); return book; } finally { rows.close(); }
   }
   // N148: resolve books that live in virtual shelf folders (old groups) in one batch.
   // Includes books that are also linked under a real connected folder: the folder view is a
@@ -672,6 +674,7 @@ export class Library {
     return task || Library.prepare(id);
   }
   static async prepare(id: string): Promise<Book> {
+    const lease=readingSessionGate.begin(id);
     const started = Date.now();
     await Library.resumeAccountReadingScope();
     await Library.progressQueue;
@@ -712,6 +715,7 @@ export class Library {
     }
     await Library.rememberPortableReset(book);
     await Library.loadAccountReadingPosition(book);
+    readingSessionGate.attach(book,lease);
     console.info('R3OPEN prepareMs=' + (Date.now() - started));
     return book;
   }
@@ -1064,6 +1068,7 @@ export class Library {
   }
   static copyAccountReadingOwner(source: Book, target: Book): void {
     if (source.id !== target.id || source.parserVersion !== target.parserVersion) { return; }
+    readingSessionGate.copy(source,target);
     const owner = Library.restoredAccountPositions.get(source);
     if (owner) { Library.restoredAccountPositions.set(target, owner); }
   }
@@ -1180,10 +1185,13 @@ export class Library {
     Library.restoredAccountPositions.set(book, new RestoredAccountPosition(state.scope, chosen, Library.accountReadingOwnerEpoch));
   }
   static async progress(book: Book, progressBp: number = -1): Promise<void> {
+    const id=book.id; const parserVersion=book.parserVersion; const format=book.format; const fingerprint=book.fingerprint;
+    const lease=readingSessionGate.capture(book);
+    if(!readingSessionGate.current(lease,id)){throw new Error('Reading progress owner changed');}
     const chapter=book.chapter; const paragraph=book.paragraph; const character=book.character || 0;
     // Real reads after a confirmed remote/local reset supersede its observed
     // clock even if the other device had a small forward clock skew.
-    const reset=Library.portableResetTimes.get(book.id+':'+book.parserVersion)||0;
+    const reset=Library.portableResetTimes.get(id+':'+parserVersion)||0;
     const lastRead=book.lastRead>0 ? Math.max(book.lastRead,reset+1) : 0;
     if (lastRead>book.lastRead) { book.lastRead=lastRead; }
     const restored = Library.restoredAccountPositions.get(book);
@@ -1200,7 +1208,6 @@ export class Library {
     // an account's shadow position into the ordinary local reading history.
     if (restored && (!scope ||
       (restored.shadowOnly && chapter === restored.record.chapter && paragraph === restored.record.paragraph && character === restored.record.character))) { return; }
-    const id = book.id;
     const basisPoints = progressBp < 0 ? 0 : Math.max(0, Math.min(10000, Math.round(progressBp)));
     const values: relationalStore.ValueType[] = progressBp >= 0 ?
       [chapter,paragraph,lastRead,character,basisPoints,id] : [chapter,paragraph,lastRead,character,id];
@@ -1210,38 +1217,63 @@ export class Library {
     let position: ProgressSyncRecord | undefined;
     if (scope && lastRead > 0) {
       const candidate = new ProgressSyncRecord();
-      candidate.id = id; candidate.parserVersion = book.parserVersion;
+      candidate.id = id; candidate.parserVersion = parserVersion;
       candidate.chapter = chapter; candidate.paragraph = paragraph; candidate.character = Math.floor(character);
       candidate.lastRead = lastRead; candidate.progressBp = basisPoints;
       try { position = validateProgressSyncRecord(candidate); } catch (_) {}
     }
-    Library.progressQueue = Library.progressQueue.catch(() => {}).then(async () => {
+    // Only the commit transaction can prove the tuple belongs to the visible
+    // content and parser that produced it. A SHA-based id remains the same
+    // when identical bytes are moved or reimported with a different mtime.
+    // Legacy/non-SHA identifiers also require the original fingerprint.
+    const ownerSql = "SELECT 1 FROM books WHERE id=? AND visible=1 AND json_extract(metadata,'$.id')=? AND json_extract(metadata,'$.parserVersion')=? AND json_extract(metadata,'$.format')=?" +
+      (progressSyncIdValid(id) ? '' : " AND json_extract(metadata,'$.fingerprint')=?");
+    const ownerValues: relationalStore.ValueType[] = [id,id,parserVersion,format];
+    if (!progressSyncIdValid(id)) { ownerValues.push(fingerprint); }
+    const write = async (account: boolean): Promise<void> => {
+      const tx = await Library.db().createTransaction({ transactionType: relationalStore.TransactionType.IMMEDIATE });
+      try {
+        const rows = await tx.querySql(ownerSql,ownerValues);
+        let current: boolean;
+        try { current=rows.goToFirstRow(); } finally { rows.close(); }
+        if (!current || !readingSessionGate.current(lease,id)) { throw new Error('Reading progress owner changed'); }
+        if ((restored || account) && !ownerCurrent()) { throw new Error('Reading progress account owner changed'); }
+        await tx.execute(sql,values);
+        if (account && position && ownerCurrent()) {
+          await AccountReadingLocalStore.writePosition(tx,scope,position,false);
+        }
+        if ((restored || account) && !ownerCurrent()) { throw new Error('Reading progress account owner changed'); }
+        await tx.commit(); written=true;
+        if (account && restored) { restored.shadowOnly=false; }
+      } catch (error) { try { await tx.rollback(); } catch (_) {} throw error as Error; }
+    };
+    const queued = Library.progressQueue.catch(() => {}).then(async () => {
+      if (!readingSessionGate.current(lease,id)) { throw new Error('Reading progress owner changed'); }
       if (restored && !ownerCurrent()) { return; }
       if (position && ownerCurrent()) {
-        const tx = await Library.db().createTransaction({ transactionType: relationalStore.TransactionType.IMMEDIATE });
-        try {
-          await tx.execute(sql, values);
-          if (ownerCurrent()) { await AccountReadingLocalStore.writePosition(tx, scope, position, false); }
-          if (!ownerCurrent()) { throw new Error('阅读同步账号已变化'); }
-          await tx.commit();written=true;
-          if (restored) { restored.shadowOnly = false; }
-          return;
-        } catch (error) { try { await tx.rollback(); } catch (_) {} if (ownerCurrent()) { throw error as Error; } }
+        try { await write(true); return; }
+        catch (error) { if (ownerCurrent()) { throw error as Error; } }
       }
-      if (!restored || ownerCurrent()) { await Library.db().executeSql(sql, values);written=true; }
+      if (!restored || ownerCurrent()) { await write(false); }
     });
-    await Library.progressQueue;
+    // Rejections invalidate the originating reader save without poisoning
+    // unrelated imports, reads, or deletes waiting on the serialization queue.
+    Library.progressQueue=queued.catch(()=>{});
+    await queued;
     }finally{if(written||!restored){RecentReadFeed.send(recent,written?'commit':'reject');}}
   }
   static async addReadingTime(id: string, ms: number, book?: Book): Promise<void> {
     const amount = Math.floor(ms);
     if (!id || !Number.isFinite(amount) || amount <= 0) { return; }
+    const lease=book?readingSessionGate.capture(book):readingSessionGate.begin(id);
+    if(!readingSessionGate.current(lease,id)){return;}
     const restored = book ? Library.restoredAccountPositions.get(book) : undefined;
     await Library.resumeAccountReadingScope();
     const scope = Library.localAccountScope(book);
     const ownerCurrent = (): boolean => !!scope && (!book || Library.restoredAccountPositions.get(book) === restored) && Library.localAccountScope(book) === scope;
     const sql = 'UPDATE books SET read_ms=COALESCE(read_ms,0)+? WHERE id=?';
     Library.progressQueue = Library.progressQueue.catch(() => {}).then(async () => {
+      if(!readingSessionGate.current(lease,id)){return;}
       if (ownerCurrent() && progressSyncIdValid(id)) {
         const tx = await Library.db().createTransaction({ transactionType: relationalStore.TransactionType.IMMEDIATE });
         try {
@@ -1470,6 +1502,7 @@ export class Library {
         }
         await db.executeSql('DELETE FROM folder_books WHERE root_uri=?',[book.folderUri]);
         await db.executeSql('DELETE FROM roots WHERE uri=?',[book.folderUri]);db.commit();
+        for(const id of removedIds){readingSessionGate.revoke(id);}
       }catch(e){db.rollBack();throw e as Error;}
       return removedIds;
     });
@@ -1506,7 +1539,7 @@ export class Library {
           } finally { row.close(); }
           if (!clearReadingData) {
             if (visible) { await Library.recordPortableMetadataInStore(db,metadata,false); await db.executeSql('UPDATE books SET visible=0 WHERE id=?', [book.id]); }
-            db.commit(); return;
+            db.commit(); readingSessionGate.revoke(book.id); return;
           }
           await Library.clearPortableReadingData(db,metadata);
           metadata.chapter=0; metadata.paragraph=0; metadata.character=0; metadata.lastRead=0;
@@ -1516,7 +1549,7 @@ export class Library {
           await db.executeSql('DELETE FROM marks WHERE book_id=?', [book.id]);
           await db.executeSql('DELETE FROM notes WHERE book_id=?', [book.id]);
           await db.executeSql('DELETE FROM pending_reading_backup WHERE book_id=?', [book.id]);
-          db.commit();
+          db.commit(); readingSessionGate.revoke(book.id);
         } catch (e) { db.rollBack(); throw e as Error; }
       });
       Library.progressQueue = task.catch(() => {});

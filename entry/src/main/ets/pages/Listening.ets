@@ -28,6 +28,7 @@ export struct ListeningBody {
   @State voiceCatalogPartial: boolean = false;
   private voiceLoadGeneration: number = 0;
   private previewLoginEpoch: number = 0;
+  private importedPreviewLease:number=0;
   @State playing: boolean = false;
   @State previewId: string = '';
   @State previewPlaying: boolean = false;
@@ -77,7 +78,7 @@ export struct ListeningBody {
     this.speechStateObserver = (status: string, playing: boolean): void => { if (!this.pageShown) { return; } this.playing = playing && Speech.activeBookId === this.book.id; this.previewPlaying = playing && !Speech.activeBookId; if (!Speech.activeBookId) { this.previewHint = ''; } if (status) { this.status = status; } };
     Speech.onChange = this.speechStateObserver;
   }
-  private hidePage(): void { if (!this.pageShown) { return; } this.pageShown = false; this.voiceLoadGeneration++; this.voiceCatalogPending = false; this.finishRemoteSpeech(false); if (Speech.onChange === this.speechStateObserver) { Speech.onChange = undefined; } this.speechStateObserver = undefined; if (this.previewPlaying && !Speech.activeBookId) { Speech.stop('preview-page-hide'); this.previewPlaying = false; } }
+  private hidePage(): void { if (!this.pageShown) { return; } this.pageShown = false; this.voiceLoadGeneration++; this.voiceCatalogPending = false; this.finishRemoteSpeech(false); if (Speech.onChange === this.speechStateObserver) { Speech.onChange = undefined; } this.speechStateObserver = undefined; if(this.importedPreviewLease){const lease=this.importedPreviewLease;this.importedPreviewLease=0;Speech.stopPreview(lease).catch(()=>{});this.previewPlaying=false;} if (this.previewPlaying && !Speech.activeBookId) { Speech.stop('preview-page-hide'); this.previewPlaying = false; } }
   private async load(): Promise<void> {
     const id = this.book.id; const generation = ++this.voiceLoadGeneration;
     const active = (): boolean => this.pageShown && this.book.id === id && this.voiceLoadGeneration === generation;
@@ -96,6 +97,7 @@ export struct ListeningBody {
   }
   private speechSheetChanged(): void {
     this.previewLoginEpoch++;
+    if(this.importedPreviewLease){const lease=this.importedPreviewLease;this.importedPreviewLease=0;Speech.stopPreview(lease).catch(()=>{});this.previewPlaying=false;}
     if (!this.voiceSheet && this.consentFromSheet) { this.finishRemoteSpeech(false); }
   }
   private bottomInset():number { return Math.max(0,this.navigationInset); }
@@ -159,7 +161,7 @@ export struct ListeningBody {
     const role=new Role();role.name=name;role.gender=this.roleGender.trim();role.age=this.roleAge;role.voice=this.selectedVoice;role.speed=this.roleSpeed;role.voiceSelection='manual';
     this.savingRole=true;
     try {
-      if ((role.voice!==old.voice || this.voiceChosen) && !await Speech.requestVoiceConsent(voice,(message: string): Promise<boolean>=>this.confirmRemoteSpeech(message))) { return; }
+      if ((role.voice!==old.voice || this.voiceChosen) && !await Speech.requestVoiceConsent(voice,(message: string): Promise<boolean>=>this.confirmRemoteSpeech(message),():boolean=>this.pageShown&&roleIndex===this.activeRole)) { return; }
       if (!this.pageShown || roleIndex!==this.activeRole) { return; }
       await Speech.renameRole(this.book,old.name,name);
       this.cast.roles=this.cast.roles.map((item: Role,index: number): Role=>index===roleIndex?role:item);
@@ -172,7 +174,7 @@ export struct ListeningBody {
     const blocked = Speech.previewBlockedMessage();
     if (blocked) { this.previewPlaying = false; this.previewHint = blocked; this.status = blocked; this.getUIContext().getPromptAction().showToast({ message: blocked }); return; }
     this.previewHint = '';
-    if (this.previewPlaying && this.previewId === owner) { await Speech.stop('preview-toggle'); return; }
+    if (this.previewPlaying && this.previewId === owner) { if(this.importedPreviewLease){const lease=this.importedPreviewLease;this.importedPreviewLease=0;await Speech.stopPreview(lease);this.previewPlaying=false;}else{await Speech.stop('preview-toggle');} return; }
     if (!this.pageShown) { return; }
     const generation=this.voiceLoadGeneration;const sheet=this.voiceSheet;const loginEpoch=this.previewLoginEpoch;
     const active=():boolean=>this.pageShown&&this.voiceLoadGeneration===generation&&this.voiceSheet===sheet&&loginEpoch===this.previewLoginEpoch;
@@ -180,7 +182,10 @@ export struct ListeningBody {
     try {
       if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => { this.getUIContext().getPromptAction().showToast({ message }); })) { return; }
       this.previewId = owner; this.previewPlaying = true;
-      await Speech.preview(voice, speed, owner);
+      if((voice.provider==='openai'||voice.provider==='legacy-tts')&&voice.id.startsWith('custom:')&&voice.endpoint.toLowerCase().startsWith('https://')){
+        const lease=Speech.newPreviewLease();this.importedPreviewLease=lease;this.previewConsentPending=false;
+        try{await Speech.previewImportedSample(voice,speed,active,owner,lease);}finally{if(this.importedPreviewLease===lease){this.importedPreviewLease=0;this.previewPlaying=false;}}
+      }else{await Speech.preview(voice, speed, owner);}
     } catch (e) { if (active()) { this.previewPlaying = false; this.getUIContext().getPromptAction().showToast({ message: listeningActionError(e as Error,'preview') }); } }
     finally { this.previewConsentPending=false; }
   }
