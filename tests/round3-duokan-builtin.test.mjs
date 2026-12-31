@@ -6,7 +6,7 @@ import {stripTypeScriptTypes} from 'node:module';
 import {paragraphSlices,txtBomLength} from '../entry/src/main/ets/service/TxtStructure.ts';
 import {extractEpubText} from '../entry/src/main/ets/service/EpubText.ts';
 const source=fs.readFileSync(new URL('../entry/src/main/ets/model/DuokanMigration.ts',import.meta.url),'utf8').replace(/^import[^;]+;/gm,'').replace(/^export /gm,'');
-const api=vm.runInNewContext(stripTypeScriptTypes(source)+'\n({duokanResolveTxt,duokanResolveEpub,duokanEpubGlobalMatches,duokanShortEpubComment,duokanReadingPosition,duokanReadingTime,duokanPathWitness,duokanTxtProgressConsistent,duokanTxtReadingPosition,duokanEpubReadingPosition,duokanRange,duokanNormalized,duokanQuote,duokanSourceName})',{paragraphSlices,Uint8Array});
+const api=vm.runInNewContext(stripTypeScriptTypes(source)+'\n({duokanResolveTxt,duokanUniqueTxtBookmarkPosition,duokanOrderedTxtBookmarkPosition,DuokanTxtOrderWitness,duokanTxtTextAnchor,duokanResolveEpub,duokanEpubGlobalMatches,duokanEpubIndexModes,duokanShortEpubComment,duokanReadingPosition,duokanReadingTime,duokanPathWitness,duokanTxtProgressConsistent,duokanTxtReadingPosition,duokanEpubReadingPosition,duokanRange,duokanNormalized,duokanQuote,duokanSourceName})',{paragraphSlices,Uint8Array});
 const decode=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
 test('TXT exact byte offset, unicode and note span map to current paragraph; malformed, repeated, or wrong text fail closed',()=>{
  const s='Chapter 1\nFirst. A new sentence, unique 水流 passage.\nRepeat phrase.\nRepeat phrase.',bytes=Buffer.from(s);
@@ -94,7 +94,7 @@ test('service converts actual SQLite copy in read-only mode, checks source ident
   }};
   const util={generateRandomUUID:()=>crypto.randomUUID(),TextDecoder:{create:(e,o)=>({decodeToString:b=>new TextDecoder(e,o).decode(b)})},TextEncoder:class{encodeInto(s){return new TextEncoder().encode(s);}}};
   const cryptoFramework={createMd(){const h=crypto.createHash('sha256');return {update:b=>h.update(b.data),digest:()=>({data:h.digest()})};}};
-  const pvm=vm.runInNewContext(stripTypeScriptTypes(readSource('../entry/src/main/ets/model/DuokanMigration.ts'))+'\n({DuokanSourceRow,DuokanReadingRow,DuokanProgressSummary,DuokanChapter,DuokanMatch,DuokanAnchor,duokanReadingTime,duokanPathWitness,duokanTxtProgressConsistent,duokanReadingPosition,duokanTxtReadingPosition,duokanEpubReadingPosition,duokanCompareName,duokanNormalized,duokanSourceName,duokanRange,duokanResolveTxt,duokanResolveEpub,duokanEpubGlobalMatches,duokanShortEpubComment,duokanQuote,duokanTrim})',{paragraphSlices,Uint8Array});
+  const pvm=vm.runInNewContext(stripTypeScriptTypes(readSource('../entry/src/main/ets/model/DuokanMigration.ts'))+'\n({DuokanSourceRow,DuokanReadingRow,DuokanProgressSummary,DuokanChapter,DuokanMatch,DuokanAnchor,duokanReadingTime,duokanPathWitness,duokanTxtProgressConsistent,duokanReadingPosition,duokanTxtReadingPosition,duokanEpubReadingPosition,duokanCompareName,duokanNormalized,duokanSourceName,duokanRange,duokanResolveTxt,duokanUniqueTxtBookmarkPosition,duokanOrderedTxtBookmarkPosition,DuokanTxtOrderWitness,duokanTxtTextAnchor,duokanResolveEpub,duokanEpubGlobalMatches,duokanEpubIndexModes,duokanShortEpubComment,duokanQuote,duokanTrim})',{paragraphSlices,Uint8Array});
   const actual=getActualV3Api();
   class ReadingDataAnnotation{constructor(){Object.assign(this,{id:'',chapter:0,paragraph:0,character:0,quote:'',text:'',revision:{writer:'',counter:0,time:0},deleted:false});}}
   class ReadingDataBook{constructor(){Object.assign(this,{id:'',parserVersion:0,marks:[],notes:[]});}}
@@ -166,6 +166,27 @@ test('service converts actual SQLite copy in read-only mode, checks source ident
   assert.equal((await run([{...initial,id:md(notWhitespace)}])).portable.reading.books.length,0);
   fs.writeFileSync(srcBook,bytes);
   await assert.rejects(convert({cacheDir:temp,filesDir:dir},srcDb,[],()=>false));assert.equal(fs.readdirSync(temp).length,0);
+  // Changed-size original: exact title + filename and two independent unique
+  // long quotations allow annotations only; never carry old reading offsets.
+  const revPath=path.join(dir,'Revision.txt'),revDbPath=path.join(dir,'Revision.db'),revDb=new DatabaseSync(revDbPath);
+  revDb.exec('CREATE TABLE books (_id INTEGER,book_name TEXT,author TEXT,book_format TEXT,file_size INTEGER,book_uri TEXT,last_reading_date INTEGER,last_reading_position TEXT,reading_statistics TEXT); CREATE TABLE annotations (_id INTEGER,book_id INTEGER,annotation_uuid TEXT,annotation_type TEXT,added_date INTEGER,modified_date INTEGER,annotation_range TEXT,annotation_sample TEXT,annotation_body TEXT);');
+  const first='Original unique first long paragraph for proven revision source matching.';
+  const second='Another distinct complete long paragraph provides independent evidence.';
+  const older='Chapter 1\n'+first+'\n'+second+'\n',newerSource='Chapter 1\nNew inserted paragraph.\n'+first+'\n'+second+'\n';
+  const revBytes=Buffer.from(newerSource);fs.writeFileSync(revPath,revBytes);
+  revDb.prepare('INSERT INTO books VALUES(?,?,?,?,?,?,?,?,?)').run(1,'Revision','Fixture','TXT',Buffer.byteLength(older),'/original/Revision.txt',date,JSON.stringify({byte_offset:5,percent:10}),JSON.stringify({readMillis:1000}));
+  const revInsert=revDb.prepare('INSERT INTO annotations VALUES(?,?,?,?,?,?,?,?,?)');
+  for(const [i,sample] of [first,second].entries())revInsert.run(i+1,1,'rev'+i,'BOOKMARK',1,2,range(Buffer.byteLength(older.slice(0,older.indexOf(sample)))),sample,'');
+  revDb.close();
+  context.loadChapter=()=>paragraphSlices(newerSource).map(p=>p.text);
+  const revisionBook={...realBook,title:'Revision',uri:revPath,id:md(revBytes),chapters:[{start:0,end:revBytes.length}]};
+  const revision=JSON.parse(await convert({cacheDir:temp,filesDir:dir},revDbPath,[revisionBook],()=>true));
+  assert.equal(revision.portable.reading.books[0].marks.length,2);
+  assert.equal(revision.portable.reading.books[0].progress,undefined);
+  const incorrect=new DatabaseSync(revDbPath);incorrect.prepare('DELETE FROM annotations WHERE _id=2').run();incorrect.close();
+  const insufficient=JSON.parse(await convert({cacheDir:temp,filesDir:dir},revDbPath,[revisionBook],()=>true));
+  assert.equal(insufficient.portable.reading.books.length,0);assert.equal(insufficient.unresolved.records[0].reason,'source-size-mismatch');
+  context.loadChapter=()=>paragraphSlices(text).map(p=>p.text);
   const large=new DatabaseSync(srcDb);
   const insert=large.prepare('INSERT INTO books VALUES(?,?,?,?,?,?,?,?,?)');
   const paddedPosition=JSON.stringify({byte_offset:0,percent:0})+' '.repeat(65000);

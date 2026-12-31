@@ -145,23 +145,38 @@ async function readDuokanPositions(store:relationalStore.RdbStore,active:()=>boo
   }}finally{cursor.close();}
   return rows;
 }
-async function choose(r:DuokanSourceRow,books:Book[],active:()=>boolean):Promise<Book|undefined> {
-  const candidates:Book[]=[];
+class DuokanBookChoice {
+  book:Book=new Book();size:number=0;sameSize:boolean=false;
+}
+async function choose(r:DuokanSourceRow,books:Book[],active:()=>boolean):Promise<DuokanBookChoice|undefined> {
+  const candidates:DuokanBookChoice[]=[],revisions:DuokanBookChoice[]=[];
   for(const b of books){
     alive(active);
     if(!/^[a-f0-9]{64}$/.test(b.id)||b.format.toUpperCase()!==r.format||!b.uri)continue;
-    if(duokanCompareName(b.title)!==duokanCompareName(r.bookName)&&(!r.sourceName||duokanSourceName(b.uri)!==r.sourceName))continue;
+    const sameTitle=duokanCompareName(b.title)===duokanCompareName(r.bookName);
+    const sameFilename=!!r.sourceName&&duokanSourceName(b.uri)===r.sourceName;
+    if(!sameTitle&&!sameFilename)continue;
     // Resolve existing folder-relative sources through the production grant,
     // fingerprint and content-hash verifier, never Android source paths.
     const verified=await BookSourceAccess.validationSource(b,b.sourceRoot||'',active);
     if(!verified)continue;
     try{
       const f=fs.openSync(verified.uri,fs.OpenMode.READ_ONLY);
-      try{if(fs.statSync(f.fd).size===r.size&&!candidates.some((x:Book):boolean=>x.id===verified.id))candidates.push(verified);}
-      finally{fs.closeSync(f);}
+      try{
+        const size=fs.statSync(f.fd).size;
+        if(size===r.size||r.format==='TXT'&&sameTitle&&sameFilename&&size>0&&size<=64*1024*1024){
+          const item=new DuokanBookChoice();item.book=verified;item.size=size;item.sameSize=size===r.size;
+          const list=item.sameSize?candidates:revisions;
+          if(!list.some((x:DuokanBookChoice):boolean=>x.book.id===verified.id))list.push(item);
+        }
+      }finally{fs.closeSync(f);}
     }catch(_){}
   }
-  return candidates.length===1?candidates[0]:undefined;
+  // When the edition size changed, require a unique exact title and filename;
+  // the worker separately corroborates it with independent long source samples.
+  if(candidates.length===1)return candidates[0];
+  if(candidates.length>0)return undefined;
+  return revisions.length===1?revisions[0]:undefined;
 }
 /** Witnessless progress requires exact path suffix and unique verified source. */
 async function chooseProgressSource(r:DuokanReadingRow,books:Book[],active:()=>boolean,witnessedBooks:Set<string>):Promise<Book|undefined>{
@@ -273,10 +288,10 @@ export async function convertDuokanDatabase(context:common.UIAbilityContext,uri:
     alive(active);
     const current=rows[first].sourceBookId;let end=first+1;
     while(end<rows.length&&rows[end].sourceBookId===current)end++;
-    const group=rows.slice(first,end),book=await choose(group[0],books,active);let witnessed=false;
+    const group=rows.slice(first,end),choice=await choose(group[0],books,active),book=choice?.book;let witnessed=false;
     let result:DuokanBookResult|undefined;
-    if(book){
-      try{result=await DuokanTasks.resolve(context.filesDir+'/epub',book,group[0].size,group,progressRows.get(current),true,active);}
+    if(book&&choice){
+      try{result=await DuokanTasks.resolve(context.filesDir+'/epub',book,choice.size,group,choice.sameSize?progressRows.get(current):undefined,true,active);}
       catch(_){alive(active);result=undefined;}
       if(result&&result.records.length!==group.length)result=undefined;
     }
@@ -296,7 +311,7 @@ export async function convertDuokanDatabase(context:common.UIAbilityContext,uri:
       const list=r.type==='COMMENT'?target.notes:target.marks;
       if(!list.some((x:ReadingDataAnnotation):boolean=>x.id===record.id||(x.chapter===record.chapter&&x.paragraph===record.paragraph&&x.character===record.character&&x.text===record.text&&x.quote===record.quote)))list.push(record);
     }
-    addVerifiedProgress(book,witnessed,progressRows.get(current),targets,progressSummary,known,false,result?.progress,result?.progressFailed??false);
+    if(choice?.sameSize)addVerifiedProgress(book,witnessed,progressRows.get(current),targets,progressSummary,known,false,result?.progress,result?.progressFailed??false);
     result=undefined;first=end;
   }
   rows.length=0;

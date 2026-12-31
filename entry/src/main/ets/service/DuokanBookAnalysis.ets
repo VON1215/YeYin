@@ -4,7 +4,7 @@ import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Book } from '../model/Books';
 import { ReadingDataAnnotation, ReadingDataProgress } from '../model/ReadingDataArchive';
-import { DuokanSourceRow, DuokanReadingRow, DuokanChapter, DuokanMatch, DuokanAnchor, duokanNormalized, duokanRange, duokanResolveTxt, duokanResolveEpub, duokanEpubGlobalMatches, duokanShortEpubComment, duokanQuote, duokanTrim, duokanTxtProgressConsistent, duokanReadingPosition, duokanTxtReadingPosition, duokanEpubReadingPosition } from '../model/DuokanMigration';
+import { DuokanSourceRow, DuokanReadingRow, DuokanChapter, DuokanMatch, DuokanAnchor, duokanNormalized, duokanRange, duokanResolveTxt, duokanUniqueTxtBookmarkPosition, duokanOrderedTxtBookmarkPosition, DuokanTxtOrderWitness, duokanTxtTextAnchor, duokanResolveEpub, duokanEpubGlobalMatches, duokanEpubIndexModes, duokanShortEpubComment, duokanQuote, duokanTrim, duokanTxtProgressConsistent, duokanReadingPosition, duokanTxtReadingPosition, duokanEpubReadingPosition } from '../model/DuokanMigration';
 import { bookIdentity, loadChapter, duokanEpubSpine } from './BookParsing';
 import { extractEpubText } from './EpubText';
 const SOURCE_MAX_BYTES:number=64*1024*1024;
@@ -16,6 +16,7 @@ class DuokanAnalysis {
   book:Book=new Book(); bytes:Uint8Array=new Uint8Array(0);
   fullText:string='';normalized:string='';bom:number=0;
   chapters:DuokanChapter[]=[];
+  txtChapterStarts:Map<number,number>=new Map();
 }
 function alive(active:()=>boolean):void { if(!active())throw new Error('Migration cancelled'); }
 function fail():Error { return new Error('Unsupported or incomplete Duokan database'); }
@@ -105,10 +106,10 @@ function readingProgress(state:DuokanAnalysis,r:DuokanReadingRow,pathProof:boole
   progress.lastRead=r.lastRead;progress.progressBp=Math.round(point.percent*100);progress.readMs=r.readMillis;
   return progress;
 }
-function resolve(state:DuokanAnalysis,r:DuokanSourceRow,globalMatches?:Map<string,number[]>):DuokanMatch{
+function resolve(state:DuokanAnalysis,r:DuokanSourceRow,globalMatches?:Map<string,number[]>,indexModes?:Map<string,string>):DuokanMatch{
   const range=duokanRange(r.range),book=state.book;
   if(book.format==='epub'){
-    const match=duokanResolveEpub(state.chapters,range,r.sample,globalMatches);
+    const match=duokanResolveEpub(state.chapters,range,r.sample,globalMatches,r.type,indexModes);
     if(!match.anchor&&match.reason==='missing-or-short-sample'&&r.type==='COMMENT'){
       return duokanShortEpubComment(state.chapters,range,r.sample,(index:number):Uint8Array=>{
         const f=fs.openSync(book.chapters[index].path,fs.OpenMode.READ_ONLY);
@@ -123,18 +124,77 @@ function resolve(state:DuokanAnalysis,r:DuokanSourceRow,globalMatches?:Map<strin
   const chapter=txtChapter(state,index);
   return duokanResolveTxt(state.bytes,state.fullText,chapter,index,range,r.sample,r.type,(x:Uint8Array):string=>decode(x,book.encoding),state.bom,state.normalized);
 }
+/** Find an exact long-sample position only on the already verified original.
+ * Prefix lengths are cached lazily across fallback records. Byte boundaries
+ * are decoded in the actual book encoding, not guessed from UTF-8 lengths. */
+function recoverTxtBookmark(state:DuokanAnalysis,r:DuokanSourceRow,position:number):DuokanMatch{
+  const range=duokanRange(r.range);
+  if(r.type!=='BOOKMARK'||range.length!==2)return new DuokanMatch();
+  const start=range[0].byte_offset??-1,end=range[1].byte_offset??-1;
+  const sourceSize=r.size>0?r.size:state.bytes.length;
+  if(!Number.isSafeInteger(start)||start<0||start>=sourceSize||end!==start)return new DuokanMatch();
+  // The caller established a unique sample or a source-order interval.
+  if(position<0)return new DuokanMatch();
+  const book=state.book;
+  let lo=0,hi=book.chapters.length-1,chapterIndex=-1,chapterStart=0;
+  while(lo<=hi){
+    const index=Math.floor((lo+hi)/2);
+    let at=state.txtChapterStarts.get(index);
+    if(at===undefined){
+      at=decode(state.bytes.subarray(state.bom,Math.max(state.bom,book.chapters[index].start)),book.encoding).length;
+      state.txtChapterStarts.set(index,at);
+    }
+    if(at<=position){chapterIndex=index;chapterStart=at;lo=index+1;}else hi=index-1;
+  }
+  if(chapterIndex<0)return new DuokanMatch();
+  const chapter=txtChapter(state,chapterIndex),local=position-chapterStart;
+  if(local<0||local>=chapter.text.length||chapter.text[local]!==state.fullText[position])return new DuokanMatch();
+  return duokanTxtTextAnchor(chapter,chapterIndex,local);
+}
+function txtOrderWitness(state:DuokanAnalysis,r:DuokanSourceRow):DuokanTxtOrderWitness|undefined{
+  const range=duokanRange(r.range);
+  if(r.type!=='BOOKMARK'||range.length!==2||Array.from(duokanNormalized(r.sample).replace(/\s/g,'')).length<32)return undefined;
+  const start=range[0].byte_offset??-1;
+  if(!Number.isSafeInteger(start)||start<state.bom||start>=state.bytes.length||range[1].byte_offset!==start)return undefined;
+  const prefix=decode(state.bytes.subarray(state.bom,start),state.book.encoding).length;
+  const probe=state.fullText.substring(prefix,prefix+4096+r.sample.length*4);
+  if(!duokanNormalized(probe).startsWith(duokanNormalized(r.sample)))return undefined;
+  const leading=/^\s*/.exec(probe),w=new DuokanTxtOrderWitness();
+  w.source=start;w.position=prefix+(leading?leading[0].length:0);return w;
+}
 /** Worker-only source analysis. Pass one verified Book and its source rows;
  * never send full text, raw bytes or chapter paragraphs back to the UI thread. */
 export async function analyzeDuokanBook(cacheRoot:string,book:Book,size:number,rows:DuokanSourceRow[],reading:DuokanReadingRow|undefined,withAnnotations:boolean,active:()=>boolean):Promise<DuokanBookResult>{
   let state:DuokanAnalysis|undefined;
   try{
     state=await analyze(cacheRoot,book,size,active,withAnnotations);
-    const result=new DuokanBookResult();let witnessed=false;
+    const result=new DuokanBookResult();let witnessed=false;const orderWitnesses:DuokanTxtOrderWitness[]=[];
+    // A different-size TXT edition must be corroborated by two independent
+    // complete unique source passages before importing any annotation.
+    const differentEdition=book.format==='txt'&&rows.length>0&&rows[0].size>0&&rows[0].size!==size;
+    if(differentEdition){
+      const proofs=new Set<string>(),positions=new Set<string>();
+      for(const r of rows){
+        alive(active);
+        if(r.type!=='BOOKMARK')continue;
+        try{
+          const position=duokanUniqueTxtBookmarkPosition(state.fullText,state.normalized,r.sample);
+          if(position<0)continue;let m=resolve(state,r);if(!m.anchor)m=recoverTxtBookmark(state,r,position);
+          if(m.anchor){const a=m.anchor;proofs.add(duokanNormalized(r.sample));positions.add(a.chapter+':'+a.paragraph+':'+a.character);}
+          if(proofs.size>=2&&positions.size>=2)break;
+        }catch(_){}
+      }
+      if(proofs.size<2||positions.size<2){
+        for(let i=0;i<rows.length;i++){const missing=new DuokanResolvedRecord();missing.reason='source-size-mismatch';result.records.push(missing);}
+        return result;
+      }
+    }
     const globalMatches=book.format==='epub'?duokanEpubGlobalMatches(state.chapters,rows,active):undefined;
+    const indexModes=globalMatches?duokanEpubIndexModes(state.chapters,rows,globalMatches):undefined;
     for(const r of rows){
       alive(active);
       const out=new DuokanResolvedRecord();let match=new DuokanMatch();
-      try{match=resolve(state,r,globalMatches);}catch(_){}
+      try{match=resolve(state,r,globalMatches,indexModes);}catch(_){}
       if(!match.anchor){out.reason=match.reason;result.records.push(out);continue;}
       const a=match.anchor,record=new ReadingDataAnnotation();record.chapter=a.chapter;record.paragraph=a.paragraph;record.character=a.character;
       const para=state.chapters[a.chapter]?.paras[a.paragraph];
@@ -150,10 +210,55 @@ export async function analyzeDuokanBook(cacheRoot:string,book:Book,size:number,r
           record.quote=duokanQuote(para,a.character,r.sample);
         }
         out.record=record;witnessed=true;
+        if(book.format==='txt'){try{const w=txtOrderWitness(state,r);if(w)orderWitnesses.push(w);}catch(_){}}
       }catch(_){out.reason='invalid-annotation-content';}
       result.records.push(out);
     }
-    if(reading&&(witnessed||!withAnnotations)){
+    // Only after checking every strict anchor: a verified exact annotation or
+    // two independent, globally unique long samples corroborates this source.
+    // Do not turn an old disagreeing byte offset into reading progress.
+    if(book.format==='txt'&&withAnnotations){
+      const recovered=new Map<number,DuokanAnchor>(),distinct=new Set<string>();
+      for(let i=0;i<rows.length;i++){
+        alive(active);
+        if(result.records[i].record||rows[i].type!=='BOOKMARK')continue;
+        try{
+          const position=duokanUniqueTxtBookmarkPosition(state.fullText,state.normalized,rows[i].sample);const m=recoverTxtBookmark(state,rows[i],position);
+          if(m.anchor){
+            const a=m.anchor;recovered.set(i,a);distinct.add(a.chapter+':'+a.paragraph+':'+a.character);
+            const w=new DuokanTxtOrderWitness();w.source=duokanRange(rows[i].range)[0].byte_offset??-1;w.position=position;orderWitnesses.push(w);
+          }
+        }catch(_){}
+      }
+      if(witnessed||distinct.size>=2){
+        // Independently validated exact/unique witnesses disambiguate only
+        // one source-order occurrence. Do not let inferred matches bootstrap
+        // further inferred matches.
+        for(let i=0;i<rows.length;i++){
+          alive(active);
+          if(result.records[i].record||recovered.has(i)||rows[i].type!=='BOOKMARK')continue;
+          try{
+            const range=duokanRange(rows[i].range);
+            const position=duokanOrderedTxtBookmarkPosition(state.fullText,state.normalized,rows[i].sample,range[0]?.byte_offset??-1,orderWitnesses);
+            const m=recoverTxtBookmark(state,rows[i],position);
+            if(m.anchor)recovered.set(i,m.anchor);
+          }catch(_){}
+        }
+        for(const i of recovered.keys()){ const a=recovered.get(i);if(!a)continue;
+          alive(active);
+          try{
+            const para=txtChapter(state,a.chapter).paras[a.paragraph];
+            if(!para)continue;
+            const record=new ReadingDataAnnotation();
+            record.chapter=a.chapter;record.paragraph=a.paragraph;record.character=a.character;
+            record.id=book.id+':'+a.chapter+':'+a.paragraph+':'+a.character;
+            record.quote=duokanQuote(para,a.character,rows[i].sample);
+            result.records[i].record=record;result.records[i].reason='';
+          }catch(_){}
+        }
+      }
+    }
+    if(reading&&!differentEdition&&(witnessed||!withAnnotations)){
       try{result.progress=readingProgress(state,reading,!withAnnotations);}catch(_){result.progressFailed=true;}
     }
     alive(active);
