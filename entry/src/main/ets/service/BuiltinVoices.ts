@@ -182,21 +182,93 @@ export function chooseAssignmentVoice(roleGender: string, roleAge: string, voice
   return voices[0].id;
 }
 
+/** Normalize only unambiguous model labels. Broad adult evidence is retained
+ * as broad, not guessed as youth or silently made age-unknown. */
+export function normalizeRoleGender(value?:string):string{
+  if(typeof value!=='string'){return '';}
+  const v=value.trim().toLowerCase();
+  if(['男','男性','male'].includes(v)){return '男';}
+  if(['女','女性','female'].includes(v)){return '女';}
+  return '';
+}
+export function normalizeRoleAge(value?:string):string{
+  if(typeof value!=='string'){return '';}
+  const v=value.trim().toLowerCase();
+  if(['儿童','幼儿','小孩','child','kid'].includes(v)){return '儿童';}
+  if(['少年','青少年','teen','teenager','adolescent'].includes(v)){return '少年';}
+  if(['青年','青年人','年轻成人','young adult'].includes(v)){return '青年';}
+  if(['中年','中年人','middle-aged','middle aged'].includes(v)){return '中年';}
+  if(['老年','老年人','老人','elderly','senior'].includes(v)){return '老年';}
+  if(['成人','成年人','成年','adult'].includes(v)){return '成人';}
+  return '';
+}
+// Fixed role-characteristic vocabulary; never store arbitrary model prose,
+// instructions, or inferred provider metadata. Voice traits use description only.
+const CHARACTER_TRAIT_ALIASES:string[][]=[
+  ['温柔','温和','柔和','gentle'],['亲切','和蔼','friendly'],['活泼','俏皮','lively'],['开朗','爽朗','cheerful'],
+  ['沉稳','稳重','calm'],['冷静','镇定','composed'],['冷淡','冷漠','aloof'],['严肃','serious'],
+  ['坚定','果断','firm'],['急躁','impatient'],['幽默','风趣','humorous'],['威严','庄重','authoritative'],
+  ['稚嫩','童真','childlike'],['清亮','清脆','bright'],['低沉','deep']
+];
+export function normalizeCharacterTraits(values?:string[]):string[]{
+  const out:string[]=[];if(!Array.isArray(values)){return out;}
+  for(const raw of values.slice(0,16)){
+    if(typeof raw!=='string'){continue;}
+    const value=raw.trim().toLowerCase();const match=CHARACTER_TRAIT_ALIASES.find((row:string[]):boolean=>row.includes(value));
+    if(match&&!out.includes(match[0])){out.push(match[0]);if(out.length===4){break;}}
+  }
+  return out;
+}
+function characterTraitScore(description:string,traits:string[]):number{
+  const text=(description||'').toLowerCase();let score=0;
+  for(const trait of normalizeCharacterTraits(traits)){
+    const row=CHARACTER_TRAIT_ALIASES.find((a:string[]):boolean=>a[0]===trait);
+    if(row&&row.some((word:string):boolean=>text.includes(word)&&!text.includes('不'+word)&&!text.includes('不够'+word)&&!text.includes('缺乏'+word)&&!text.includes('not '+word))){score++;}
+  }
+  return score;
+}
 /** Dialogue is not narration: a known demographic must match declared metadata.
  * Input contains only already eligible online candidates, never an authorization. */
 export function characterAssignmentMatches(roleGender: string, roleAge: string, voice: Voice): boolean {
-  if (!voice || voice.enabled === false || voice.hidden === true || voice.autoDisabled === true ||
-      !['openai','legacy-tts','plugin'].includes(voice.provider)) { return false; }
+  if (!characterVoiceEligible(voice)) { return false; }
   if ((roleGender === '男' || roleGender === '女') && voice.gender !== roleGender) { return false; }
   return (!roleAge || Array.isArray(voice.ages) && voice.ages.includes(roleAge)) && !(/(?:旁白专用|仅(?:用于)?旁白|专用旁白|适合旁白|通用旁白|播音旁白|纯旁白|^旁白$)/i.test(voice.description||''));
 }
-export function chooseCharacterAssignmentVoice(roleGender:string,roleAge:string,voices:Voice[],usedVoiceIds:string[]):string {
-  const candidates=voices.filter((voice:Voice):boolean=>characterAssignmentMatches(roleGender,roleAge,voice));
-  // Prefer dialogue-appropriate descriptions within an exact demographic match;
-  // never infer a gender/age from arbitrary names, and spread unused voices.
+/** Demographic preference affects ranking, never transport safety. The caller
+ * first establishes local eligibility or exact runtime authorization. */
+export function characterVoiceEligible(voice:Voice):boolean{
+  return !!voice&&voice.enabled!==false&&voice.hidden!==true&&voice.autoDisabled!==true&&['openai','legacy-tts','plugin'].includes(voice.provider);
+}
+function characterGenderRank(gender:string,voice:Voice):number{
+  const expected=normalizeRoleGender(gender),actual=normalizeRoleGender(voice.gender);
+  return expected?(actual===expected?2:actual?0:1):(actual?1:2);
+}
+function characterAgeRank(age:string,voice:Voice):number{
+  const expected=normalizeRoleAge(age);if(!expected){return 0;}
+  const ages=(voice.ages||[]).map((value:string):string=>normalizeRoleAge(value)).filter((value:string):boolean=>!!value);
+  if(ages.includes(expected)){return 10;}
+  const order=['儿童','少年','青年','中年','老年'];const index=order.indexOf(expected);
+  // An unspecified age is weaker than a neighboring declared age but safer
+  // than an explicitly distant age; no missing metadata is invented.
+  let best=ages.length?1:6;
+  for(const actual of ages){
+    const current=order.indexOf(actual);
+    if(expected==='成人'){best=Math.max(best,current>=2?8:current>=0?2:1);}
+    else if(actual==='成人'){best=Math.max(best,index>=2?7:2);}
+    else if(index>=0&&current>=0){best=Math.max(best,9-2*Math.abs(index-current));}
+  }
+  return best;
+}
+export function chooseCharacterAssignmentVoice(roleGender:string,roleAge:string,voices:Voice[],usedVoiceIds:string[],traits:string[]=[]):string {
+  const candidates=voices.filter((voice:Voice):boolean=>characterVoiceEligible(voice));
+  // Exact demographics and described traits come first. Sparse metadata or a
+  // finite approved pool must not leave characters unassigned. Variety is only
+  // a tie-breaker; reuse the better-fitting voice if necessary.
   const score=(voice:Voice):number=> /旁白|播音|叙事|narrat/i.test(voice.description||'') ? 0 : 1;
-  const ordered=candidates.slice().sort((a:Voice,b:Voice):number=>score(b)-score(a));
-  return (ordered.find((voice:Voice):boolean=>!usedVoiceIds.includes(voice.id))||ordered[0])?.id||'';
+  const ordered=candidates.slice().sort((a:Voice,b:Voice):number=>characterGenderRank(roleGender,b)-characterGenderRank(roleGender,a)||
+    characterAgeRank(roleAge,b)-characterAgeRank(roleAge,a)||characterTraitScore(b.description,traits)-characterTraitScore(a.description,traits)||score(b)-score(a)||
+    Number(usedVoiceIds.includes(a.id))-Number(usedVoiceIds.includes(b.id)));
+  return ordered[0]?.id||'';
 }
 export interface NarratorAssignmentInput {
   voice: string;

@@ -1,7 +1,7 @@
 import { applyDeclaredVoiceMetadata } from './VoiceManagement';
 import { Voice } from '../model/Voice';
 import { PendingVoiceCatalog, parsePendingVoiceCatalog } from './PendingVoiceCatalog';
-import { NativeVoiceInput, nativeVoiceItems, parseNativeVoice, validateNativeMp3 } from './NativeVoiceConfig';
+import { NativeVoiceInput, nativeVoiceItems, parseNativeVoice, validateNativeMp3, isOfficialOpenAiSpeechVoice } from './NativeVoiceConfig';
 
 export class LegacyVoiceTemplate {
   endpoint: string = '';
@@ -350,7 +350,7 @@ function parseVoiceImportRow(item:LegacyInput,allowHttp:boolean=false):LegacyVoi
       // Preserve existing OpenAI configuration shape without loading credentials from it.
       const base=item.endpoint.trim().replace(/\/+$/,'');if(!/^https:\/\//i.test(base)){fail('请填写 HTTPS 接口地址');}
       legacyEndpoint(base.endsWith('/audio/speech')?base:base+'/audio/speech');
-      row.voice.provider='openai';row.voice.endpoint=item.endpoint;row.voice.voiceId=item.voiceId;row.voice.model=item.model;row.voice.enabled=item.enabled!==false;return row;
+      row.voice.provider='openai';row.voice.endpoint=item.endpoint;row.voice.voiceId=item.voiceId;row.voice.model=item.model;row.voice.enabled=item.enabled!==false&&!isOfficialOpenAiSpeechVoice(row.voice);return row;
     }
     if(!ownKeys(item,['id','name','url','contentType','concurrentRate','header','loginUrl','loginUi','loginCheckJs','jsLib','jsEngine','enabledCookieJar','enabled','lastUpdateTime','customOrder','gender','sex','ages','age','description','features','characteristics']))fail('不支持该音色字段');
     if(item.enabledCookieJar!==undefined&&item.enabledCookieJar!==false)fail('不支持依赖 Cookie 的音色');

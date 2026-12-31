@@ -1,3 +1,4 @@
+import {officialOpenAiRouteFixture} from './official-openai-voice-route-fixture.mjs';
 import {voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
 import {pluginRouteFixture} from './plugin-network-route-fixture.mjs';
 import {attachListeningIdleRegistration} from './speech-listening-registration-fixture.mjs';
@@ -48,7 +49,7 @@ test('automatic chapter analysis uses opt-in, no castEnabled auto-write, network
  assert.match(legacy,/Speech\.requestVoiceConsent\(/);
 });
 function actual(name,context){
- if(name==='Speech')Object.assign(context,{validateNativeMp3,isImportedVoice});
+ if(name==='Speech')Object.assign(context,{...officialOpenAiRouteFixture,validateNativeMp3,isImportedVoice});
  context.GeneratedServiceGate ??= {async require(){return 1},current(){return true},assert(){},subscribe(){},watch(){return ()=>{}}};
  const checkListeningRegistration=name==='Speech'?attachListeningIdleRegistration(context):undefined;
  const source=read('service/'+name+'.ets').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'')+'\nglobalThis.service='+name+';';

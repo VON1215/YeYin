@@ -89,7 +89,7 @@ test('N44 compact role row removes the three action buttons and keeps only the p
 test('N44 role metadata directly shows voice name, feature and speed under the role name', () => {
   const row = blockAfter(panel, '@Builder roleRow(');
   assert.match(row, /Text\(this\.voiceName\(role\.voice\)\)\.id\('roleVoiceName_' \+ index\)/);
-  assert.match(row, /Text\(this\.roleVoiceFeature\(role\.voice\)\)\.id\('roleVoiceFeature_' \+ index\)/);
+  assert.match(row, /Text\(this\.roleVoiceFeature\(role\.voice,role\)\)\.id\('roleVoiceFeature_' \+ index\)/);
   assert.match(row, /Text\(role\.speed\.toFixed\(1\) \+ '×'\)\.id\('roleSpeedMeta_' \+ index\)/);
   assert.doesNotMatch(row, /role\.speed\.toFixed\(1\) \+ '× · 点击/);
   const feature = blockAfter(panel, 'private roleVoiceFeature(');

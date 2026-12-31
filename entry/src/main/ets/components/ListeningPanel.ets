@@ -208,7 +208,13 @@ export struct ListeningPanel {
     return listeningVoiceFeature(voice);
   }
 
-  private roleVoiceFeature(voiceId: string): string {
+  private roleVoiceFeature(voiceId: string, role?: Role): string {
+    if (!voiceId) {
+      const reason=role?.voiceMatchReason;
+      const message=reason==='catalog'?'音色信息未完整':reason==='no-online'?'暂无可用在线音色':reason==='no-match'?'无符合角色条件的音色':reason==='unavailable'?'匹配音色暂不可用':'暂无适配音色';
+      const traits:string[]=role&&Array.isArray(role.traits)?role.traits.slice(0,2):[];
+      return traits.length?'角色：'+traits.join('、')+' · '+message:message;
+    }
     const voice = this.voices.find((item: Voice) => item.id === voiceId);
     return voice ? this.voiceDescription(voice) : '暂无特点描述';
   }
@@ -320,6 +326,7 @@ export struct ListeningPanel {
     role.name = name;
     role.gender = this.roleGender.trim();
     role.age = this.roleAge;
+    role.traits=oldRole.traits;
     role.voice = this.selectedVoice;
     role.voiceSelection = 'manual';
     role.speed = this.roleSpeed;
@@ -509,7 +516,7 @@ export struct ListeningPanel {
             .onClick(() => this.startEdit(role.name, false))
         }.id('roleHeading_' + index).width('100%').constraintSize({ minHeight: 20 }).alignItems(VerticalAlign.Center)
         Row({ space: 6 }) {
-          Text(this.roleVoiceFeature(role.voice)).id('roleVoiceFeature_' + index).fontSize(12).fontColor(this.tv().text)
+          Text(this.roleVoiceFeature(role.voice,role)).id('roleVoiceFeature_' + index).fontSize(12).fontColor(this.tv().text)
             .lineHeight(17).textAlign(TextAlign.Start).layoutWeight(1)
           Row({ space: 2 }) {
             Text(role.speed.toFixed(1) + '×').id('roleSpeedMeta_' + index).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text)

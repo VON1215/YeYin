@@ -53,7 +53,14 @@ function openAiModelIdentifier(value: string | undefined): string {
       !/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(id))invalid();
   return id;
 }
-export function requiresOfficialVoiceCredential(voice:Voice):boolean{return voice.nativeAdapter===NATIVE_AZURE_ADAPTER||voice.nativeAdapter===NATIVE_BAIDU_ADAPTER||voice.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER;}
+/** Only the exact first-party speech API (or its base URL) has a known
+ * mandatory credential; similarly named hosts and compatible proxies do not. */
+export function isOfficialOpenAiSpeechVoice(voice:Voice):boolean {
+  return voice.provider==='openai'&&typeof voice.endpoint==='string'&&/^https:\/\/api\.openai\.com(?::443)?(?:\/v1)?(?:\/audio\/speech)?\/?$/i.test(voice.endpoint.trim().replace(/\/+$/,''));
+}
+export function requiresOfficialVoiceCredential(voice:Voice):boolean {
+  return voice.nativeAdapter===NATIVE_AZURE_ADAPTER||voice.nativeAdapter===NATIVE_BAIDU_ADAPTER||voice.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER||isOfficialOpenAiSpeechVoice(voice);
+}
 export function hasNativeVoiceMarker(voice: Voice): boolean { return voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined; }
 function jsonAudioAdapter(adapter:string|undefined):boolean{
   return adapter===NATIVE_JSON_WAV_ADAPTER||adapter===NATIVE_MULTIPART_PCM_ADAPTER;
@@ -78,6 +85,7 @@ function nativeResponseContract(voice:Voice):string {
   return voice.nativeResponseFormat!;
 }
 export function nativeVoiceIdentity(voice: Voice): string {
+  if(isOfficialOpenAiSpeechVoice(voice)&&(voice.nativeAdapter!==NATIVE_OPENAI_ADAPTER||voice.nativeAuthentication!=='bearer-key')){invalid();}
   const response=nativeResponseContract(voice);
   if(voice.provider==='openai'&&voice.nativeAdapter===NATIVE_AZURE_ADAPTER){
     if(voice.nativeAuthentication!=='azure-resource-key')invalid();
@@ -133,6 +141,11 @@ export function parseNativeVoice(input: NativeVoiceInput): Voice {
   nativeVoiceIdentity(out);return out;
 }
 export function validateNativeVoiceCredential(voice: Voice,key: string,requirePresent: boolean): string {
+  // The old direct OpenAI shape has no adapter marker, but this exact official route still needs a bearer key.
+  if(!hasNativeVoiceMarker(voice)&&isOfficialOpenAiSpeechVoice(voice)){
+    const token=key.trim();if(token.length>1024||/[\u0000-\u0020\u007f-\uFFFF]/.test(token))invalid();
+    if(requirePresent&&!token){throw new Error('OpenAI 需要 API Key，请先在音色设置中填写');}return token;
+  }
   nativeVoiceIdentity(voice);
   const token=key.trim();
   if(token.length>1024||/[\u0000-\u0020\u007f-\uFFFF]/.test(token))invalid();

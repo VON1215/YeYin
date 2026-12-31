@@ -30,6 +30,16 @@ test('unknown, empty and custom characteristics have readable fallbacks without 
  const page=harness();page.publishCatalogVoices([{...catalog[0],description:'   ',provider:'openai',group:'自定义'}]);assert.equal(page.roleVoiceFeature(roles[0].voice),'自定义音色 · 暂无特点描述');assert.equal(page.roleVoiceFeature('missing'),'暂无特点描述');
  assert.equal(roles[0].voice,'local:original-a');assert.equal(roles[1].speed,1.2);
 });
+test('unassigned roles explain the actual match failure, character traits remain separate from voice descriptions and refresh rows',()=>{
+ const page=harness();page.publishCatalogVoices(catalog);
+ const role={name:'原创角色',voice:'',speed:1,gender:'女',age:'青年',traits:['温柔'],voiceMatchReason:'no-match'};
+ assert.equal(page.roleVoiceFeature('',role),'角色：温柔 · 无符合角色条件的音色');
+ assert.equal(page.roleVoiceFeature('',{...role,traits:[],voiceMatchReason:'no-online'}),'暂无可用在线音色');
+ assert.equal(page.roleVoiceFeature('',{...role,traits:[],voiceMatchReason:'catalog'}),'音色信息未完整');
+ assert.equal(page.roleVoiceFeature(catalog[0].id,role),catalog[0].description);
+ assert.notEqual(listeningRoleRows([role])[1].key,listeningRoleRows([{...role,traits:['冷静']}])[1].key);
+ assert.notEqual(listeningRoleRows([role])[1].key,listeningRoleRows([{...role,voiceMatchReason:'unavailable'}])[1].key);
+});
 test('only exact retired system default descriptions normalize; user characteristics remain unchanged',()=>{
  for(const description of ['官方内置 · 离线可用','官方内置 · 首次使用自动下载'])assert.equal(listeningVoiceFeature({...catalog[1],description}),'系统离线');
  assert.equal(listeningVoiceFeature({...catalog[1],description:'清晰、轻柔，适合原创故事。'}),'清晰、轻柔，适合原创故事。');

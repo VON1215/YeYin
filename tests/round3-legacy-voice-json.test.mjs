@@ -1,3 +1,4 @@
+import {officialOpenAiRouteFixture} from './official-openai-voice-route-fixture.mjs';
 import {voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
 import {test} from 'node:test';
 import {isImportedVoice} from '../entry/src/main/ets/model/Voice.ts';
@@ -273,7 +274,7 @@ test('actual OpenAI catalog upsert keeps import identity and raw order while edi
  const methods=head+source.slice(source.indexOf('  static upsertCustom('),source.lastIndexOf('}'));
  const {api}=setup(),row=api.parseVoiceImport(JSON.stringify([{name:'微软 云夏 中性少年',endpoint:'https://openai.fixture.invalid/v1',voiceId:'neutral',model:'tts'}]))[0].voice;
  row.id='custom:original';row.group='微软';let store=[{...row},{id:'other',name:'Other'}];
- const ctx=vm.createContext({Library:{async setting(){return JSON.stringify(store)},async setSetting(_,v){store=JSON.parse(v)}}});
+ const ctx=vm.createContext({...officialOpenAiRouteFixture,Library:{async setting(){return JSON.stringify(store)},async setSetting(_,v){store=JSON.parse(v)}}});
  const lib=vm.runInContext(stripTypeScriptTypes(raw('service/VoiceManagement.ts')+'class VoiceLibrary{'+methods+'};VoiceLibrary'),ctx);
  await lib.upsertCustom({...row,name:'云夏',group:'自定义',description:'中性',ages:['少年'],gender:'未知'});
  assert.deepEqual(store.map(v=>v.id),['custom:original','other']);assert.equal(store[0].name,row.name);assert.equal(store[0].description,'中性');
@@ -398,7 +399,7 @@ test('actual old OpenAI and HTTPS legacy requests preserve TLS defaults, omit em
  // actual validator is included in the production source VM.
  const validate=vm.runInNewContext(stripTypeScriptTypes(raw('service/NativeVoiceConfig.ts'))+'\nvalidateNativeMp3');
  for(const previewGen of [0,1])for(const mode of ['success','json','mime','redirect','tls','timeout','denied','cancel']){
-  const sends=[],closes=[];const narrationMarker={},previewMarker={};let pending;const c=vm.createContext({isImportedVoice,Uint8Array,ArrayBuffer,AudioResult:class{},validateNativeMp3:validate,
+  const sends=[],closes=[];const narrationMarker={},previewMarker={};let pending;const c=vm.createContext({...officialOpenAiRouteFixture,isImportedVoice,Uint8Array,ArrayBuffer,AudioResult:class{},validateNativeMp3:validate,
     VoiceLibrary:{importedFailureLease:()=>1},voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure:()=>false,
     Speech:{clients:new Set([narrationMarker]),previewClients:new Set([previewMarker]),url:(base,path)=>base+'/'+path},
     RemoteSpeechConsent:{assertTransportSupported(){},generation:()=>1,current:()=>true,require:async()=>{if(mode==='denied')throw Error('denied');}},

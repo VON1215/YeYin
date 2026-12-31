@@ -158,7 +158,7 @@ export struct ListeningBody {
     if (this.cast.roles.some((item: Role,index: number): boolean=>item.name===name&&index!==roleIndex)){this.status='角色名称不能重复';return;}
     const voice=this.voices.find((item: Voice): boolean=>item.id===this.selectedVoice), old=this.cast.roles[roleIndex];
     if (!voice || !old) { this.status='请选择可用音色';return; }
-    const role=new Role();role.name=name;role.gender=this.roleGender.trim();role.age=this.roleAge;role.voice=this.selectedVoice;role.speed=this.roleSpeed;role.voiceSelection='manual';
+    const role=new Role();role.name=name;role.gender=this.roleGender.trim();role.age=this.roleAge;role.traits=old.traits;role.voice=this.selectedVoice;role.speed=this.roleSpeed;role.voiceSelection='manual';
     this.savingRole=true;
     try {
       if ((role.voice!==old.voice || this.voiceChosen) && !await Speech.requestVoiceConsent(voice,(message: string): Promise<boolean>=>this.confirmRemoteSpeech(message),():boolean=>this.pageShown&&roleIndex===this.activeRole)) { return; }

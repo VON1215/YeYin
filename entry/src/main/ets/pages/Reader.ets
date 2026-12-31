@@ -4327,10 +4327,10 @@ export struct ReaderBody {
         // full-width strip. They still sit above the body/footer as an overlay.
         Column() {
           Row({ space: 10 }) {
-            Button('返回朗读页').id('readerReturnToSpeech').height(44).fontSize(12).backgroundColor(this.surface()).fontColor(this.fg()).borderRadius(18).border({ width: 1, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.returnToSpeech())
-            Button('从本页听').id('readerListenFromPage').height(44).fontSize(12).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).borderRadius(18).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.listenFromPage())
-          }.id('readerAudioActions').height(44).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-        }.width('100%').height(this.readerStableContentHeight()).justifyContent(FlexAlign.End).padding({ bottom: READER_FOOTER_BASE_HEIGHT + this.footerMargin })
+            Button('返回朗读页').id('readerReturnToSpeech').layoutWeight(1).height(38).fontSize(12).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).borderRadius(19).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.returnToSpeech())
+            Button('从本页听').id('readerListenFromPage').layoutWeight(1).height(38).fontSize(12).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).borderRadius(19).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.listenFromPage())
+          }.id('readerAudioActions').width('100%').constraintSize({ maxWidth: 226 }).height(38).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+        }.width('100%').height(this.readerStableContentHeight()).alignItems(HorizontalAlign.Center).justifyContent(FlexAlign.End).padding({ bottom: READER_FOOTER_BASE_HEIGHT + this.footerMargin })
           .hitTestBehavior(HitTestMode.Transparent).accessibilityGroup(false)
       }
       if (this.selectionActive && this.selectedText.length > 0 && !this.readerOverlayActive()) {

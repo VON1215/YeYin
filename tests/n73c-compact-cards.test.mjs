@@ -126,7 +126,7 @@ test('N73-C role cards keep m10048 semantics, readable metadata and the independ
     assert.match(line, /\.fontSize\(12\)/);
   }
   assert.match(name, /Text\(this\.voiceName\(role\.voice\)\)\.id\('roleVoiceName_' \+ index\)/);
-  assert.match(feature, /Text\(this\.roleVoiceFeature\(role\.voice\)\)\.id\('roleVoiceFeature_' \+ index\)/);
+  assert.match(feature, /Text\(this\.roleVoiceFeature\(role\.voice,role\)\)\.id\('roleVoiceFeature_' \+ index\)/);
   assert.match(speed, /Text\(role\.speed\.toFixed\(1\) \+ '×'\)\.id\('roleSpeedMeta_' \+ index\)/);
   assert.match(row, /\.borderRadius\(18\)/);
   const cardClick = row.indexOf('.onClick(() => this.startEdit(index, false))');

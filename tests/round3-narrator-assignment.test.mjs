@@ -1,3 +1,4 @@
+import {officialOpenAiRouteFixture} from './official-openai-voice-route-fixture.mjs';
 import {attachListeningIdleRegistration} from './speech-listening-registration-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import { Assignment } from '../entry/src/main/ets/service/SpeechSegments.ts';
 import * as analysis from '../entry/src/main/ets/model/Analysis.ts';
 import { Voice,isImportedVoice } from '../entry/src/main/ets/model/Voice.ts';
-import { automaticAssignmentVoices, chooseRoleVoice, chooseNarratorAssignment, chooseAssignmentVoice, chooseCharacterAssignmentVoice, characterAssignmentMatches, chooseOnlineNarratorAssignment, DownloadFailureCache } from '../entry/src/main/ets/service/BuiltinVoices.ts';
+import {listeningRoleRows} from '../entry/src/main/ets/service/ListeningRows.ts';
+import { automaticAssignmentVoices, chooseRoleVoice, chooseNarratorAssignment, chooseAssignmentVoice, chooseCharacterAssignmentVoice, characterAssignmentMatches, characterVoiceEligible, chooseOnlineNarratorAssignment, DownloadFailureCache, normalizeRoleGender, normalizeRoleAge, normalizeCharacterTraits } from '../entry/src/main/ets/service/BuiltinVoices.ts';
 const voice=(id,description='',gender='女',ages=['青年','中年'])=>Object.assign(new Voice(),{id,description,gender,ages,provider:id.startsWith('system:')?'system':'local'});
 const system=voice('system:13','官方内置 · 离线可用');
 const narrator=voice('local:narrator','沉稳自然，温柔叙事');narrator.speed=1.15;
@@ -16,7 +18,7 @@ function harness(saved,dialogue=false,configured=true){
  const values=new Map();if(saved)values.set('cast:original',JSON.stringify(saved));let analysisCalls=0,chapterReads=0,consentPrompts=0,authorized=true,responseOverride;const ttsGrants=new Set();let ttsGeneration=0;
  class Role{constructor(){this.name='';this.gender='';this.age='';this.voice='system:13';this.speed=1;this.voiceSelection='';}}
  let segments=[{id:0,text:'Original dialogue and narration test.',role:'旁白',paragraph:0,start:0,dialogue}];
- const context={...analysis,isImportedVoice,Assignment,Role,Voice,SpeechSegment:class{},DownloadFailureCache,automaticAssignmentVoices,chooseRoleVoice,chooseNarratorAssignment,chooseAssignmentVoice,chooseCharacterAssignmentVoice,characterAssignmentMatches,chooseOnlineNarratorAssignment,replaceText:text=>({text}),speechCacheMatches:(segments,saved)=>saved.length===segments.length,multiroleEnabled:recognized=>recognized,console:{info(){},warn(){}},
+ const context={...officialOpenAiRouteFixture,...analysis,isImportedVoice,Assignment,Role,Voice,SpeechSegment:class{},DownloadFailureCache,automaticAssignmentVoices,chooseRoleVoice,chooseNarratorAssignment,chooseAssignmentVoice,chooseCharacterAssignmentVoice,characterAssignmentMatches,characterVoiceEligible,chooseOnlineNarratorAssignment,normalizeRoleGender,normalizeRoleAge,normalizeCharacterTraits,replaceText:text=>({text}),speechCacheMatches:(segments,saved)=>saved.length===segments.length,multiroleEnabled:recognized=>recognized,console:{info(){},warn(){}},
   Library:{async setting(key,fallback){return values.get(key)??fallback;},async setSetting(key,value){values.set(key,value);}},
   BookTasks:{async chapter(){chapterReads++;return ['Original dialogue and narration test.'];}},speechSegments:()=>segments,
   dialogueAnalysisBatches:()=>dialogue?[segments]:[],HttpVoiceConsent:{generation:()=>0,currentGeneration:g=>g===0},RemoteSpeechConsent:{generation:()=>ttsGeneration,current:g=>g===ttsGeneration,explicitNetworkEnabled:async()=>true,async checkOrigins(purpose,urls){assert.equal(purpose,'tts');return urls.every(url=>ttsGrants.has(url));},transportSupported(){return true;},assertTransportSupported(){},async requireNetworkEnabled(){},async request(purpose,endpoint,confirm){assert.equal(purpose,'analysis');assert.equal(endpoint,'https://fixture.test/v1/chat/completions');consentPrompts++;return await confirm('fixture origin disclosure');},async require(purpose,endpoint){assert.equal(purpose,'analysis');assert.equal(endpoint,'https://fixture.test/v1/chat/completions');if(!authorized)throw Error('settings grant required');}},AnalysisClient:{activationGeneration:()=>0,activationCurrent:g=>g===0,async active(){if(!configured)throw new Error('model not configured');return {id:'fixture',baseUrl:'https://fixture.test/v1',model:'synthetic'};},endpoint(base,route){return base+'/'+route;},async complete(_system,_input,profile,_key,_json,_efficient,guard){await guard();assert.equal(profile.id,'fixture');analysisCalls++;return responseOverride??JSON.stringify({assignments:[{id:0,role:'Original role',gender:'男',age:'青年'}]});}},
@@ -27,7 +29,7 @@ function harness(saved,dialogue=false,configured=true){
  const source=fs.readFileSync(new URL('../entry/src/main/ets/service/Speech.ets',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'')+'\nglobalThis.service=Speech;';
  const checkListeningRegistration=attachListeningIdleRegistration(context);
  vm.runInNewContext(stripTypeScriptTypes(source),context);checkListeningRegistration();context.service.voices=async()=>[system,narrator,male];context.service.analysisConsentGranted=async()=>true;
- return{speech:context.service,values,analysisCalls:()=>analysisCalls,chapterReads:()=>chapterReads,consentPrompts:()=>consentPrompts,authorize(v){authorized=v;},setResponse(raw){responseOverride=raw;},setSegments(next){segments=next;},grant(url){ttsGrants.add(url);},revoke(url){ttsGrants.delete(url);ttsGeneration++;}};
+ return{speech:context.service,values,context,analysisCalls:()=>analysisCalls,chapterReads:()=>chapterReads,consentPrompts:()=>consentPrompts,authorize(v){authorized=v;},setResponse(raw){responseOverride=raw;},setSegments(next){segments=next;},grant(url){ttsGrants.add(url);},revoke(url){ttsGrants.delete(url);ttsGeneration++;}};
 }
 test('R3-12 narrator uses declared narration traits and shared gender/age matching',()=>{
  const auto={voice:'system:13',voiceSelection:'auto',gender:'',age:''};
@@ -49,7 +51,7 @@ test('R3-12 actual analyzeChapter assigns a fresh narrator even without dialogue
 test('R3-12 dialogue analysis assigns narrator before dialogue and keeps manual speed',async()=>{
  const h=harness({roles:[{name:'旁白',voice:'system:13',voiceSelection:'manual',speed:1.7,gender:'女',age:'青年'}]},true);
  const cast=await h.speech.analyze({id:'original',title:'Original test',chapter:0},()=>{});
- assert.equal(h.analysisCalls(),1);assert.equal(cast.roles[0].voice,'system:13');assert.equal(cast.roles[0].speed,1.7);assert.equal(cast.roles[1].voice,'');
+ assert.equal(h.analysisCalls(),1);assert.equal(cast.roles[0].voice,'system:13');assert.equal(cast.roles[0].speed,1.7);assert.equal(cast.roles[1].voice,'system:13');assert.equal(cast.roles[1].voiceMatchReason,'narrator-fallback');
 });
 test('R3-12 old persisted default narrator is preserved conservatively',async()=>{
  const h=harness({roles:[{name:'旁白',voice:'system:13',speed:1,gender:'',age:''}]});
@@ -121,7 +123,7 @@ test('new automatically analyzed dialogue skips unconsented remote and local can
  const remote=Object.assign(voice('custom:yunyang','播音旁白','男'),{provider:'openai'});
  const h=harness(undefined,true);h.speech.voices=async()=>[remote,system,male];
  const cast=await h.speech.analyze({id:'original',title:'Synthetic dialogue fixture',chapter:0},()=>{},undefined,true);
- assert.equal(cast.roles[0].voice,system.id);assert.equal(cast.roles[1].voice,'');assert.equal(cast.roles[1].voiceSelection,'auto');
+ assert.equal(cast.roles[0].voice,system.id);assert.equal(cast.roles[1].voice,system.id);assert.equal(cast.roles[1].voiceSelection,'auto');assert.equal(cast.roles[1].voiceMatchReason,'narrator-fallback');
 });
 
 test('actual first playback parts and retry select the same shown default offline provider; explicit remote remains exact',async()=>{
@@ -166,23 +168,23 @@ test('explicit analysis assigns five distinct authorized roles by demographics a
  const book={id:'original',title:'Synthetic dialogue',chapter:0};
  const result=await h.speech.analyze(book,()=>{});const byName=new Map(result.roles.map(r=>[r.name,r]));
  for(const [name,v] of [['旁白',narration],['护士',nurse],['爸爸',father],['儿童',child],['妈妈',mother]])assert.equal(byName.get(name).voice,v.id,name);
- assert.equal(byName.get('奶奶').voice,'');assert.equal(byName.get('爷爷').voice,'');assert.deepEqual(JSON.parse(JSON.stringify(byName.get('手选角色'))),manually);
+ assert.equal(byName.get('奶奶').voice,mother.id);assert.equal(byName.get('爷爷').voice,father.id);assert.deepEqual(JSON.parse(JSON.stringify(byName.get('手选角色'))),manually);
  const reread=await h.speech.cast(book.id);assert.equal(reread.roles.find(r=>r.name==='护士').voice,nurse.id);
  const voices=await h.speech.voices();const parts=await h.speech.parts(book,0,voices,[],0,0,0);
- assert.deepEqual(Array.from(parts,p=>p.voice.id),[narration.id,nurse.id,father.id,child.id,mother.id,narration.id,narration.id,male.id]);
+ assert.deepEqual(Array.from(parts,p=>p.voice.id),[narration.id,nurse.id,father.id,child.id,mother.id,mother.id,father.id,male.id]);
  h.revoke(nurse.endpoint+'/audio/speech');
  const fallback=await h.speech.parts(book,0,voices,[],0,0,0);
  assert.equal(fallback[1].voice.id,narration.id);assert.equal((await h.speech.cast(book.id)).roles.find(r=>r.name==='护士').voice,nurse.id,'revocation fallback never changes a saved binding');
- const corrected=await h.speech.analyze(book,()=>{});assert.equal(corrected.roles.find(r=>r.name==='护士').voice,'');
+ const corrected=await h.speech.analyze(book,()=>{});assert.equal(corrected.roles.find(r=>r.name==='护士').voice,mother.id);
 });
-test('strict character suitability spreads equally fitting voices and excludes explicit narration-only or wrong ages',()=>{
+test('character preference spreads equal matches and permits an eligible fallback instead of an empty role',()=>{
  const v=(id,description,gender='女',ages=['青年'])=>Object.assign(voice(id,description,gender,ages),{provider:'openai'});
  const a=v('a','自然'),b=v('b','温柔'),n=v('n','旁白专用'),wrong=v('wrong','清晰','女',['中年']);
  assert.equal(chooseCharacterAssignmentVoice('女','青年',[n,a,b,wrong],[]),'a');
  assert.equal(chooseCharacterAssignmentVoice('女','青年',[n,a,b,wrong],['a']),'b');
- assert.equal(chooseCharacterAssignmentVoice('男','青年',[a,b],[]),'');
- assert.equal(chooseCharacterAssignmentVoice('女','老年',[a,b],[]),'');
- assert.equal(chooseCharacterAssignmentVoice('女','青年',[n],[]),'');
+ assert.equal(chooseCharacterAssignmentVoice('男','青年',[a,b],[]),'a');
+ assert.equal(chooseCharacterAssignmentVoice('女','老年',[a,b],[]),'a');
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[n],[]),'n');
 });
 test('actual automatic plugin authorization requires fixed grants and exact current voice-bound dynamic region, never wildcard alone',async()=>{
  const src=fs.readFileSync(new URL('../entry/src/main/ets/service/Plugins.ets',import.meta.url),'utf8');
@@ -202,4 +204,163 @@ test('actual automatic plugin authorization requires fixed grants and exact curr
  grants.set('edge:e_xx-binding',['https://dev.microsofttranslator.com','https://west.tts.speech.microsoft.com']);assert.equal(await context.P.automaticVoiceAuthorized(edge,'edge:e_xx'),true);
  assert.equal(await context.P.automaticVoiceAuthorized(record('custom','1',['fixed.test'],'voice'),'voice'),true);
  assert.equal(await context.P.automaticVoiceAuthorized(record('custom','1',['fixed.test','*.example.test'],'voice'),'voice'),false);
+});
+
+/** Real Speech candidate selection, exact local consent persistence, native
+ * credential schema and actual role planner with synthetic provider metadata.
+ * No network requests: the native OS credential/hash stores are fixture-only. */
+function actualRoleIntent(h,voices,credentials=new Map()){
+ const storage=new Map(),ctx=h.context,gateCtx={deviceInfo:{sdkApiVersion:26},Library:{async readSettingsPreference(k,d){return storage.get(k)??d},async saveSettingsPreference(k,v){storage.set(k,v)}}};
+ const strip=p=>fs.readFileSync(new URL('../entry/src/main/ets/service/'+p,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
+ vm.runInNewContext(stripTypeScriptTypes(strip('RemoteSpeechConsent.ets')+'\nglobalThis.gate=RemoteSpeechConsent;'),gateCtx);
+ const gate=gateCtx.gate;
+ ctx.RemoteSpeechConsent=gate;ctx.VOICE_PREVIEW_SAMPLE='Original local synthesis sample';
+ vm.runInNewContext(stripTypeScriptTypes(strip('NativeVoiceConfig.ts')+'\n'+strip('ImportedPreviewScope.ts')+'\nglobalThis.native={hasNativeVoiceMarker,validateNativeVoiceCredential,importedSampleIdentity};'),ctx);
+ Object.assign(ctx,ctx.native,{VoiceLibrary:{importedFailureLease:()=>1},SecureStore:{async get(key){return credentials.get(key)||''}},CustomVoiceImport:{async nativeBinding(v,verify=false){if(verify&&!voices.some(x=>x.id===v.id))throw Error('missing');return v.id.slice(7).replaceAll('-','').padEnd(64,'a')},async openaiBinding(v){return v.id.slice(7).replaceAll('-','').padEnd(64,'b')}}});
+ ctx.AnalysisClient.requireActiveChapter=async(p,g,active)=>{assert.equal(p.id,'fixture');assert.equal(g,0);if(!active())throw Error('stale');await gate.requireNetworkEnabled()};
+ ctx.AnalysisClient.completeActiveChapter=async(system,input,p,g,active,guard)=>{await ctx.AnalysisClient.requireActiveChapter(p,g,active);return ctx.AnalysisClient.complete(system,input,p,undefined,true,true,guard)};
+ h.speech.voices=async()=>voices;h.speech.importedVoiceCatalogForManagement=async()=>voices.filter(isImportedVoice);
+ return {gate,storage};
+}
+function nativeRoleVoice(i,name,gender,ages,description,extra={}){
+ const v=Object.assign(new Voice(),{id:'custom:00000000-0000-4000-8000-'+String(i).padStart(12,'0'),name,provider:'openai',endpoint:'https://synthetic.example.com/v1/audio/speech',model:'original',voiceId:'fixture-'+i,nativeAdapter:'openai-speech-v1',nativeAuthentication:'none',gender,ages,description},extra);
+ return v;
+}
+test('actual explicit analysis with zero standing grants assigns distinct eligible roles, preserves manual, saves and rereads visible voice names',async()=>{
+ const narration=nativeRoleVoice(1,'Synthetic narrator','女',['青年'],'旁白专用'),nurse=nativeRoleVoice(2,'Synthetic warmth','女',['青年'],'温柔自然'),friend=nativeRoleVoice(3,'Synthetic sunshine','女',['青年'],'阳光自然'),father=nativeRoleVoice(4,'Synthetic calm','男',['中年'],'沉稳自然'),child=nativeRoleVoice(5,'Synthetic youth','男',['儿童'],'活泼'),disabled=nativeRoleVoice(6,'Disabled','女',['老年'],'自然',{enabled:false}),missingKey=nativeRoleVoice(7,'Missing key','男',['老年'],'成熟',{nativeAuthentication:'bearer-key'}),unknownAge=nativeRoleVoice(8,'Unknown age','男',[],'自然'),other=nativeRoleVoice(9,'Unused provider','女',['少年'],'活泼');
+ const manual={name:'手动角色',voice:male.id,voiceSelection:'manual',gender:'男',age:'中年',speed:1.4};
+ const h=harness({roles:[manual,{name:'父亲',voice:'',voiceSelection:'auto',gender:'未知',age:'',speed:1}]},true);
+ const voices=[system,male,narration,nurse,friend,father,child,disabled,missingKey,unknownAge,other];const setup=actualRoleIntent(h,voices);
+ const roles=[['旁白','',''],['护士','女','青年'],['朋友','女','青年'],['父亲','男','中年'],['孩子','男','儿童'],['奶奶','女','老年'],['爷爷','男','老年'],['手动角色','男','中年']];
+ h.setSegments(roles.map(([role],id)=>({id,text:'Original synthetic line '+id,paragraph:id,start:0,role:'旁白',dialogue:id!==0})));
+ h.setResponse(JSON.stringify({assignments:roles.slice(1).map(([role,gender,age],i)=>({id:i+1,role,gender,age}))}));
+ const book={id:'original',title:'Original fixture',chapter:0};assert.equal((await setup.gate.currentGrants()).length,0);
+ const result=await h.speech.analyzeWithConsent(book,()=>{},()=>{throw Error('no prompt')},()=>true);
+ const r=new Map(result.roles.map(role=>[role.name,role]));
+ for(const [name,v] of [['旁白',narration],['护士',nurse],['朋友',friend],['父亲',father],['孩子',child]]){assert.equal(r.get(name).voice,v.id,name);}
+ assert.equal(r.get('父亲').gender,'男');assert.equal(r.get('父亲').age,'中年');assert.equal(r.get('奶奶').voice,nurse.id);assert.equal(r.get('爷爷').voice,father.id);
+ assert.deepEqual(JSON.parse(JSON.stringify(r.get('手动角色'))),manual);assert.equal(h.analysisCalls(),1);
+ const reread=await h.speech.cast(book.id);const rows=listeningRoleRows(reread.roles,voices);for(const v of [narration,nurse,friend,father,child])assert.ok(rows.some(row=>row.value?.voice===v.id),v.name);
+ assert.equal((await setup.gate.currentGrants()).length,0,'assignment alone does not grant any bindings');
+ const parts=await h.speech.parts(book,0,voices,[],0,0,0,()=>true);assert.deepEqual(Array.from(parts,p=>p.voice.id),[narration.id,nurse.id,friend.id,father.id,child.id,nurse.id,father.id,male.id]);
+ assert.equal((await setup.gate.currentGrants()).length,5,'only current selected exact voice bindings are granted during live playback');
+});
+test('already analyzed saved empty automatic role repairs on actual active chapter without model rerun, background and handpicked roles unchanged',async()=>{
+ const nurse=nativeRoleVoice(10,'Synthetic nurse','女',['青年'],'温柔自然'),other=nativeRoleVoice(11,'Unused','男',['老年'],'自然');
+ const manual={name:'手动角色',voice:male.id,voiceSelection:'manual',gender:'男',age:'中年',speed:1.4};
+ const existing={roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',gender:'',age:'',speed:1},{name:'护士',voice:'',voiceSelection:'auto',gender:'女',age:'青年',speed:1,automaticAssignmentVersion:1},manual],aiAnalysis:true};
+ const h=harness(existing,true,false),voices=[system,male,nurse,other];const setup=actualRoleIntent(h,voices);
+ const segments=[{id:0,text:'Original dialogue',role:'旁白',paragraph:0,start:0,dialogue:true},{id:1,text:'Original manual dialogue',role:'旁白',paragraph:1,start:0,dialogue:true}];
+ h.setSegments(segments);h.values.set('turns:original:0',JSON.stringify(segments.map((s,i)=>({...s,role:i?'手动角色':'护士'}))));
+ const book={id:'original',title:'Original fixture',chapter:0};
+ await h.speech.parts(book,0,voices,[],0,0,0);assert.equal((await h.speech.cast(book.id)).roles[1].voice,'');assert.equal((await setup.gate.currentGrants()).length,0);
+ const parts=await h.speech.parts(book,0,voices,[],0,0,0,()=>true);assert.equal(parts[0].voice.id,nurse.id);assert.equal(parts[1].voice.id,male.id);assert.equal(h.analysisCalls(),0);assert.equal((await setup.gate.currentGrants()).length,1);
+ const saved=await h.speech.cast(book.id);assert.equal(saved.roles[1].voice,nurse.id);assert.deepEqual(JSON.parse(JSON.stringify(saved.roles[2])),manual);
+});
+
+test('role traits rank actual described voice characteristics after strict age/gender, without inferred name traits',()=>{
+ const v=(id,description,gender='女',ages=['青年'])=>Object.assign(voice(id,description,gender,ages),{provider:'openai'});
+ const calm=v('calm','沉稳冷静'),gentle=v('gentle','温柔亲切'),gentle2=v('gentle2','温和自然'),wrong=v('wrong','温柔','男'),child=v('child','温柔','女',['儿童']),unknown=v('温柔女声','', '女',[]);
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[calm,gentle,gentle2,wrong,child,unknown],[],['温柔']),'gentle');
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[calm,gentle,gentle2,wrong,child,unknown],['gentle'],['温柔']),'gentle2');
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[wrong,child,unknown],[],['温柔']),unknown.id);
+ assert.equal(normalizeRoleGender('女性'),'女');assert.equal(normalizeRoleAge('青少年'),'少年');assert.equal(normalizeRoleAge('成人'),'成人');assert.equal(chooseCharacterAssignmentVoice('女','成人',[child],[],['温柔']),'child');
+ assert.deepEqual(normalizeCharacterTraits(['温和','冷静','温柔','不明自创描述','https://invalid.test']),['温柔','冷静']);
+});
+test('actual analysis persists bounded evidenced traits, normalizes precise aliases, and ranks matched character without touching manual choice',async()=>{
+ const h=harness({roles:[{name:'手选',voice:'keep',voiceSelection:'manual',gender:'男',age:'中年',speed:1.2}]},true);
+ const calm=Object.assign(voice('custom:calm','沉稳冷静','女',['青年']),{provider:'openai',endpoint:'https://calm.test/v1'});
+ const gentle=Object.assign(voice('custom:gentle','温柔亲切','女',['青年']),{provider:'openai',endpoint:'https://gentle.test/v1'});
+ h.speech.voices=async()=>[system,calm,gentle];h.grant(calm.endpoint+'/audio/speech');h.grant(gentle.endpoint+'/audio/speech');
+ h.setSegments([{id:0,text:'Synthetic dialogue',paragraph:0,start:0,role:'旁白',dialogue:true},{id:1,text:'Synthetic manual dialogue',paragraph:1,start:0,role:'旁白',dialogue:true}]);
+ h.setResponse(JSON.stringify({assignments:[{id:0,role:'角色甲',gender:'女性',age:'young adult',traits:['温和','亲切','未知任意字符串']},{id:1,role:'手选',gender:'女性',age:'儿童',traits:['活泼']}]}));
+ const result=await h.speech.analyze({id:'original',title:'Original trait fixture',chapter:0},()=>{});const role=result.roles.find(r=>r.name==='角色甲');
+ assert.equal(role.gender,'女');assert.equal(role.age,'青年');assert.deepEqual(Array.from(role.traits),['温柔','亲切']);assert.equal(role.voice,gentle.id);
+ assert.equal(result.roles.find(r=>r.name==='手选').voice,'keep');
+ const reread=await h.speech.cast('original');assert.deepEqual(Array.from(reread.roles.find(r=>r.name==='角色甲').traits),['温柔','亲切']);
+});
+
+test('current chapter restores only exact saved enabled auto voice grants before actual narration plan; prefetch stays read-only',async()=>{
+ const chosen=nativeRoleVoice(20,'Chosen','\u5973',['\u9752\u5e74'],'\u6e29\u67d4');
+ const unused=nativeRoleVoice(21,'Other role','\u5973',['\u9752\u5e74'],'\u6e29\u67d4');
+ const off=nativeRoleVoice(22,'Disabled','\u5973',['\u9752\u5e74'],'\u6e29\u67d4',{enabled:false});
+ const missing=nativeRoleVoice(23,'Missing credential','\u5973',['\u9752\u5e74'],'\u6e29\u67d4',{nativeAuthentication:'bearer-key'});
+ const role=(name,voice)=>({name,voice,voiceSelection:'auto',gender:'\u5973',age:'\u9752\u5e74',speed:1,automaticAssignmentVersion:1});
+ const h=harness({roles:[{name:'\u65c1\u767d',voice:system.id,voiceSelection:'manual',speed:1},role('Chosen',chosen.id),role('Other',unused.id),role('Off',off.id),role('Missing',missing.id)]},true,false);
+ const voices=[system,chosen,unused,off,missing],setup=actualRoleIntent(h,voices);
+ const segments=['Chosen','Off','Missing'].map((name,id)=>({id,role:'\u65c1\u767d',text:'Original synthetic line '+id,paragraph:id,start:0,dialogue:true}));
+ h.setSegments(segments);h.values.set('turns:original:0',JSON.stringify(segments.map((t,i)=>({...t,role:['Chosen','Off','Missing'][i]}))));
+ const book={id:'original',title:'Original',chapter:0};
+ const prefetched=await h.speech.parts(book,0,voices,[],0,0,0);
+ assert.deepEqual(Array.from(prefetched,p=>p.voice.id),[system.id,system.id,system.id]);assert.equal((await setup.gate.currentGrants()).length,0);
+ const actual=await h.speech.parts(book,0,voices,[],0,0,0,()=>true);
+ assert.deepEqual(Array.from(actual,p=>p.voice.id),[chosen.id,system.id,system.id]);
+ assert.equal((await setup.gate.currentGrants()).length,1);assert.equal(h.analysisCalls(),0);
+ assert.equal((await h.speech.cast(book.id)).roles[1].voice,chosen.id);
+});
+test('reviewed Edge exact approved plan is not dropped solely for missing old dynamic region grant',async()=>{
+ const edge=Object.assign(voice('io.shengqiao.tts:edge:x','Natural','\u5973',['\u9752\u5e74']),{provider:'plugin',pluginId:'io.shengqiao.tts',voiceId:'edge:x'});
+ const other=Object.assign(voice('unreviewed:x','Natural','\u5973',['\u9752\u5e74']),{provider:'plugin',pluginId:'unreviewed',voiceId:'x'});
+ const h=harness({roles:[{name:'\u65c1\u767d',voice:system.id,voiceSelection:'manual',speed:1},...[[edge,'Chosen'],[other,'Other']].map(([v,name])=>({name,voice:v.id,voiceSelection:'auto',gender:'\u5973',age:'\u9752\u5e74',speed:1,automaticAssignmentVersion:1}))]},true,false);
+ const segments=['Chosen','Other'].map((name,id)=>({id,role:'\u65c1\u767d',text:'Original synthetic line '+id,paragraph:id,start:0,dialogue:true}));
+ h.setSegments(segments);h.values.set('turns:original:0',JSON.stringify(segments.map((t,i)=>({...t,role:['Chosen','Other'][i]}))));
+ h.speech.authorizedOnlineVoices=async()=>[];let approvals=[];
+ h.speech.approveAutoSelectedVoice=async(v,active)=>{assert.equal(active(),true);approvals.push(v.id);return v.id===edge.id;};
+ const book={id:'original',chapter:0};const parts=await h.speech.parts(book,0,[system,edge,other],[],0,0,0,()=>true);
+ assert.deepEqual(Array.from(parts,p=>p.voice.id),[edge.id,system.id]);assert.deepEqual(approvals,[edge.id,other.id]);
+ // The real prepareAudio boundary must receive the actual chosen route, not the displayed role alone.
+ h.speech.token=1;h.speech.synthesize=async(text,v,token,_preview,_gen,_sample,_work,_scope,narration)=>{assert.equal(v.id,edge.id);assert.equal(narration,true);return {bytes:new ArrayBuffer(4)};};
+ assert.ok(await h.speech.prepareAudio(parts[0],1));
+});
+test('completed analysis invalidates a running same-book queue only after durable chapter turns too',async()=>{
+ const h=harness(undefined,true);h.speech.activeBookId='original';
+ const events=[];h.speech.refreshVoiceConfig=id=>{events.push({id,turns:h.values.get('turns:original:0'),chapters:h.values.get('castChapters:original')});};
+ await h.speech.analyze({id:'original',title:'Original',chapter:0},()=>{});
+ assert.equal(events.at(-1).id,'original');
+ assert.ok(events.at(-1).turns,'final queue invalidation must see the newly saved chapter labels');
+ assert.deepEqual(JSON.parse(events.at(-1).chapters),[0]);
+ const n=events.length;
+ h.speech.activeBookId='other';
+ await h.speech.analyze({id:'original',title:'Original',chapter:0},()=>{});
+ assert.equal(events.length,n,'unrelated playback queue must remain untouched');
+});
+
+test('one online voice with unknown age and gender is reused for every auto character; assignment never grants a route, active parts use the saved fallback',async()=>{
+ const only=nativeRoleVoice(31,'Only voice','未知',[],'自然');
+ const manual={name:'手动角色',voice:male.id,voiceSelection:'manual',gender:'男',age:'中年',speed:1.4};
+ const old={name:'其他章节角色',voice:'',voiceSelection:'auto',gender:'女',age:'老年',speed:1,automaticAssignmentVersion:1};
+ const h=harness({roles:[manual,old]},true),voices=[system,male,only],setup=actualRoleIntent(h,voices);
+ h.setSegments([{id:0,text:'Original current dialogue',role:'旁白',paragraph:0,start:0,dialogue:true}]);
+ h.setResponse(JSON.stringify({assignments:[{id:0,role:'当前角色',gender:'男',age:'青年'}]}));
+ const book={id:'original',title:'Original fixture',chapter:0};
+ const cast=await h.speech.analyzeWithConsent(book,()=>{},()=>{throw Error('no dialog')},()=>true);
+ assert.equal(cast.roles.find(r=>r.name==='当前角色').voice,only.id);
+ assert.equal(cast.roles.find(r=>r.name==='其他章节角色').voice,only.id);
+ assert.deepEqual(JSON.parse(JSON.stringify(cast.roles.find(r=>r.name==='手动角色'))),manual);
+ assert.equal((await setup.gate.currentGrants()).length,0);
+ const parts=await h.speech.parts(book,0,voices,[],0,0,0,()=>true);
+ assert.equal(parts[0].voice.id,only.id);assert.equal((await setup.gate.currentGrants()).length,1);
+});
+test('exact matching dominates variety, same gender then close or unknown age beats opposite and duplicate is allowed',()=>{
+ const exact=nativeRoleVoice(32,'Exact','女',['青年'],'温柔'),neutral=nativeRoleVoice(33,'Neutral','未知',['青年'],'温柔'),other=nativeRoleVoice(34,'Other','男',['青年'],'温柔'),close=nativeRoleVoice(35,'Close','女',['中年'],'温柔'),unknown=nativeRoleVoice(36,'Age unknown','女',[],'温柔'),disabled=nativeRoleVoice(37,'Disabled','女',['青年'],'温柔',{enabled:false});
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[neutral,other,close,unknown,exact,disabled],[exact.id],['温柔']),exact.id);
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[neutral,other,unknown,close],[],['温柔']),close.id);
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[neutral,other,unknown],[],['温柔']),unknown.id);
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[other,neutral],[],['温柔']),neutral.id);
+ assert.equal(chooseCharacterAssignmentVoice('女','青年',[disabled,system,male],[],['温柔']),'');
+});
+test('foreground analysis fills outside-chapter automatic role without approving it; current spoken role alone obtains exact grant',async()=>{
+ const current=nativeRoleVoice(38,'Current','女',['青年'],'温柔'),outside=nativeRoleVoice(39,'Outside','男',['老年'],'沉稳');
+ const old={name:'其他章节角色',voice:'',voiceSelection:'auto',gender:'男',age:'老年',speed:1,automaticAssignmentVersion:1};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',gender:'',age:'',speed:1},old]},true);
+ const voices=[system,current,outside],setup=actualRoleIntent(h,voices);
+ h.setSegments([{id:0,text:'Original current dialogue',role:'旁白',paragraph:0,start:0,dialogue:true}]);
+ h.setResponse(JSON.stringify({assignments:[{id:0,role:'当前角色',gender:'女',age:'青年'}]}));
+ const book={id:'original',title:'Original fixture',chapter:0};
+ const cast=await h.speech.analyzeWithConsent(book,()=>{},()=>false,()=>true);
+ assert.equal(cast.roles.find(r=>r.name==='其他章节角色').voice,outside.id);
+ assert.equal((await setup.gate.currentGrants()).length,0);
+ const parts=await h.speech.parts(book,0,voices,[],0,0,0,()=>true);
+ assert.equal(parts[0].voice.id,current.id);const grants=await setup.gate.currentGrants();assert.equal(grants.length,1);
+ assert.equal(grants[0].binding,current.id.slice(7).replaceAll('-','').padEnd(64,'a'));
 });

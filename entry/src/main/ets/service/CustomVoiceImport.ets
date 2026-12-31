@@ -12,7 +12,7 @@ import { PendingVoiceCatalogStore } from './PendingVoiceCatalogStore';
 import { HttpVoiceConsentStore } from './HttpVoiceConsentStore';
 import { identifiedVoiceSource, voiceSourceMissing } from './VoiceManagement';
 import { isLegacyHttpVoice, legacyHttpEndpoint, httpTemplateComparison, buildLegacyHttpRequest } from './LegacyVoiceConfig';
-import { nativeVoiceIdentity, requiresOfficialVoiceCredential } from './NativeVoiceConfig';
+import { nativeVoiceIdentity, requiresOfficialVoiceCredential, isOfficialOpenAiSpeechVoice } from './NativeVoiceConfig';
 class HttpVoiceSnapshot { template:LegacyVoiceTemplate=new LegacyVoiceTemplate(); binding:string=''; }
 
 /** No executable script or network operation is involved in import. Full
@@ -43,7 +43,7 @@ export class CustomVoiceImport {
     // Native declared auth/route must not deduplicate against legacy openai
     // records or a different credential policy, including keyless vs BYOK.
     if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){
-      try{return JSON.stringify([voice.provider,requiresOfficialVoiceCredential(voice)?'':voice.name,nativeVoiceIdentity(voice)]);}catch(_){return '';}
+      try{return JSON.stringify([voice.provider,requiresOfficialVoiceCredential(voice)&&!isOfficialOpenAiSpeechVoice(voice)?'':voice.name,nativeVoiceIdentity(voice)]);}catch(_){return '';}
     }
     // Enabled/hidden and edited metadata are user preferences, not import identity.
     return JSON.stringify([voice.provider,voice.name,endpoint,voice.voiceId,voice.model]);

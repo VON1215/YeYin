@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import * as analysis from '../entry/src/main/ets/model/Analysis.ts';
 import {Assignment,runAnalysisBatches} from '../entry/src/main/ets/service/SpeechSegments.ts';
+import {normalizeRoleGender,normalizeRoleAge,normalizeCharacterTraits} from '../entry/src/main/ets/service/BuiltinVoices.ts';
 const read=s=>fs.readFileSync(new URL('../entry/src/main/ets/'+s+'.ets',import.meta.url),'utf8');
 const envelope=(content,finish_reason='stop')=>JSON.stringify({choices:[{message:{content},finish_reason}]});
 const payload=JSON.stringify({assignments:[{id:1,role:'Synthetic reader'}]});
@@ -76,7 +77,7 @@ test('retry scheduler performs only one attempt for auth/rate-limit/content rest
 
 test('actual chapter parser accepts complete fenced JSON, deduplicates identical roles, ignores narration extras and never substitutes invalid dialogue labels for narrator',()=>{
  const source=read('service/Speech'),a=source.indexOf('  private static parseChapterAssignments('),b=source.indexOf('  private static async analyzeChapter(',a);
- const context={...analysis,Assignment};vm.runInNewContext(stripTypeScriptTypes('class Actual{'+source.slice(a,b)+'};globalThis.service=Actual;'),context);
+ const context={...analysis,Assignment,normalizeRoleGender,normalizeRoleAge,normalizeCharacterTraits};vm.runInNewContext(stripTypeScriptTypes('class Actual{'+source.slice(a,b)+'};globalThis.service=Actual;'),context);
  const parse=raw=>context.service.parseChapterAssignments(raw,new Set([1,2]));
  const wrap=assignments=>JSON.stringify({assignments});
  const valid=parse('  \x60\x60\x60json\n'+wrap([{id:1,role:'角色甲',gender:'女'},{id:1,role:'角色甲'},{id:2,role:'角色乙',age:'青年'},{id:3,role:'旁白'}])+'\n\x60\x60\x60  ');

@@ -14,6 +14,8 @@ export interface ListeningRoleInput {
   speed: number;
   gender: string;
   age: string;
+  traits?: string[];
+  voiceMatchReason?: string;
 }
 
 export class ListeningListRow<T> {
@@ -39,6 +41,7 @@ export function listeningVoiceFeature(voice: ListeningVoiceInput): string {
 export function listeningRoleRenderKey(role: ListeningRoleInput, index: number, voice?: ListeningVoiceInput): string {
   return 'role:' + index + ':' + encodeURIComponent(role.name) + ':' + encodeURIComponent(role.voice) +
     ':' + role.speed + ':' + encodeURIComponent(role.gender) + ':' + encodeURIComponent(role.age) +
+    ':' + encodeURIComponent(JSON.stringify([role.traits||[],role.voiceMatchReason||''])) +
     ':catalog:' + encodeURIComponent(voice ? JSON.stringify([voice.name, voice.description || '', voice.group || '', voice.provider]) : 'missing');
 }
 

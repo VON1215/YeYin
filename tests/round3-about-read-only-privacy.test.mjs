@@ -49,3 +49,15 @@ test('privacy copy omits the address list and its loading while retaining actual
  assert.equal(localizeText(heading,'en'),heading);
  assert.equal(localizeText(heading,'zh-Hant'),heading);
 });
+
+test('privacy account disclosure distinguishes standalone previews from user-configured AI analysis in all three languages',()=>{
+ const about=read('About');
+ const key='基本阅读和普通听书（含多角色朗读、系统、离线及用户已授权音色）无需华为账号登录。独立试听仍需华为账号登录；使用自行配置的AI分析服务无需华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件。退出登录或授权失效停止需账号的功能。';
+ assert.ok(about.includes(key));
+ assert.doesNotMatch(about,/独立试听与AI人物分析仍需华为账号登录/);
+ const tw=localizeText(key,'zh-Hant'),en=localizeText(key,'en');
+ assert.match(tw,/獨立試聽仍需華為帳號登入；使用自行設定的AI分析服務無需華為帳號登入/);
+ assert.match(en,/Standalone voice previews still require a HUAWEI ID; user-configured AI analysis services do not/);
+ assert.match(en,/The system verifies account status/);
+ assert.match(en,/does not separately collect phone numbers or identity documents/);
+});

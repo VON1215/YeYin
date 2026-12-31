@@ -186,3 +186,13 @@ test('default capability permits reviewed fixed sample and explicit selection of
  assert.equal(await h.g.allowed('tts','https://original-region.tts.speech.microsoft.com'),false);
  const stale=harness();stale.body(ssml);await stale.preview();assert.equal(await stale.P.requestVoiceConsent(stale.record,VOICE,async()=>true,false,true,()=>false).catch(()=>false),false);assert.equal((await stale.g.currentGrants()).length,0);
 });
+test('automatic selectable route is a local read only before assignment; reviewed Edge needs no historical consent, unknown wildcard stays rejected',async()=>{
+ const h=harness();assert.equal(await h.P.automaticVoiceSelectable(h.record,VOICE),true);
+ assert.equal(await h.P.automaticVoiceSelectable(h.record,'missing-voice'),false);
+ assert.equal(h.requests.length,0);assert.equal((await h.g.currentGrants()).length,0);
+ h.sampleScript('unreviewed executable');assert.equal(await h.P.automaticVoiceSelectable(h.record,VOICE),false);
+ h.record.manifest.id='synthetic.other';assert.equal(await h.P.automaticVoiceSelectable(h.record,VOICE),false);
+ h.record.manifest.domains=['fixed.example.com'];assert.equal(await h.P.automaticVoiceSelectable(h.record,VOICE),true);
+ assert.equal(h.requests.length,0);assert.equal((await h.g.currentGrants()).length,0);
+ await h.g.setNetworkEnabled(false);assert.equal(await h.P.automaticVoiceSelectable(h.record,VOICE),false);
+});

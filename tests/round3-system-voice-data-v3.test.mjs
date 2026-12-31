@@ -1,3 +1,4 @@
+import {officialOpenAiRouteFixture} from './official-openai-voice-route-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -46,7 +47,7 @@ function harness(initial){
  class PortablePreferencePrevious{constructor(key,had,value){Object.assign(this,{key,had,value})}}
  const Library={pref,settingsPreferenceQueue:Promise.resolve(),db(){return {}},async readSettingsPreference(k,d){await this.settingsPreferenceQueue;return String(await pref.get(k,d))},async setting(k,d){return this.readSettingsPreference(k,d)},async setSetting(k,v){await pref.put(k,v);await pref.flush()}};
  Library.saveSystemVoicePreferencesV3=vm.runInNewContext(stripTypeScriptTypes('('+code+')'),{Library,PortablePreferencePrevious});
- const ctx={...api,ReadingDataDomainLocalResult:class {changes=0;conflicts=0;},Voice,VoiceProfile,Library,managedVoices,moveVoice,ReadingDataRevisionJournal:{async reserveRevision(){return rev(++counter)},async observeRevision(_,r){observed.push(r);counter=Math.max(counter,r.counter)}}};
+ const ctx={...officialOpenAiRouteFixture,...api,ReadingDataDomainLocalResult:class {changes=0;conflicts=0;},Voice,VoiceProfile,Library,managedVoices,moveVoice,ReadingDataRevisionJournal:{async reserveRevision(){return rev(++counter)},async observeRevision(_,r){observed.push(r);counter=Math.max(counter,r.counter)}}};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(strip('service/VoiceLibrary.ets'))+'\nglobalThis.V=VoiceLibrary;',ctx);
  return {values,V:ctx.V,Library,observed,ctx,get counter(){return counter},get flushes(){return flushes},failNext(){fail++}};
 }

@@ -1,3 +1,4 @@
+import {officialOpenAiRouteFixture} from './official-openai-voice-route-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {permanentVoiceResponseFailure} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
@@ -23,7 +24,7 @@ function harness(){
  const source=fs.readFileSync(new URL('../entry/src/main/ets/service/VoiceLibrary.ets',import.meta.url),'utf8').replace(/^import[^;]+;/gm,'').replace(/^export /gm,'');
  const state=()=>({profiles:JSON.parse(JSON.stringify(profiles)),profilesText:JSON.stringify(profiles),orderText:JSON.stringify(order),order,journalText:'unchanged',journal:{}});
  const Library={async readSettingsPreference(k){assert.equal(k,'voices');return JSON.stringify(catalog)},async saveSystemVoicePreferencesV3(next,orders,journal,old,_oldOrder,_oldJournal,guard){assert.equal(orders,JSON.stringify(order));assert.equal(journal,'unchanged');assert.equal(old,JSON.stringify(profiles));if(!guard())throw Error('cancelled');profiles=JSON.parse(next);writes++;}};
- const ctx={Library,VoiceProfile,isImportedVoice,voiceImportSources,systemVoiceIdV3:()=>false};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(source)+'\nglobalThis.V=VoiceLibrary;',ctx);
+ const ctx={...officialOpenAiRouteFixture,Library,VoiceProfile,isImportedVoice,voiceImportSources,systemVoiceIdV3:()=>false};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(source)+'\nglobalThis.V=VoiceLibrary;',ctx);
  const V=ctx.V;V.stateV3=async()=>state();V.localChangeV3=async(s,p)=>{profiles=JSON.parse(JSON.stringify(p));writes++;};
  return{V,a,b,manual,unknown,profiles:()=>profiles,writes:()=>writes,display:()=>automaticFailureTail(managedVoices(catalog,profiles,order)),order};
 }

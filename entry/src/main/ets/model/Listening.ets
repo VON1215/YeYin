@@ -3,6 +3,8 @@ export class Role {
   name: string = '';
   gender: string = '';
   age: string = '';
+  traits?: string[];
+  voiceMatchReason?: string;
   voice: string = 'system:13';
   // auto: host-assigned narrator; manual: explicit user pick; legacy: preserve old saved data.
   voiceSelection: string = '';

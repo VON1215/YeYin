@@ -457,7 +457,7 @@ export struct VoiceManagerContent {
     if(value&&requiresOfficialVoiceCredential(voice)){
       const generation=this.voiceLoadGeneration;
       if(!await this.azureKeyPresent(voice)||!this.pageShown||generation!==this.voiceLoadGeneration){
-        if(this.pageShown){this.azureKeyReadyIds=this.azureKeyReadyIds.filter((id:string):boolean=>id!==voice.id);this.toast(voice.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'请先填写本人百度临时 Access Token':(voice.nativeAdapter===NATIVE_BAIDU_ADAPTER?'请先在音色设置中填写自有百度 API Key':'请先在音色设置中填写 Azure Resource Key'));this.source.invalidate(voice.id,(v:Voice):string=>v.id);}return;
+        if(this.pageShown){this.azureKeyReadyIds=this.azureKeyReadyIds.filter((id:string):boolean=>id!==voice.id);this.toast(voice.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'请先填写本人百度临时 Access Token':(voice.nativeAdapter===NATIVE_BAIDU_ADAPTER?'请先在音色设置中填写自有百度 API Key':voice.nativeAdapter===NATIVE_AZURE_ADAPTER?'请先在音色设置中填写 Azure Resource Key':'请先在音色设置中填写 OpenAI API Key'));this.source.invalidate(voice.id,(v:Voice):string=>v.id);}return;
       }
     }
     if(pending){
@@ -706,13 +706,16 @@ export struct VoiceManagerContent {
         if(voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined){
           if(nativeVoiceIdentity(voice)!==nativeVoiceIdentity(this.edited)){throw new Error('原生音色服务地址、模型和音色ID不可在此修改，请导入新配置');}
           validateNativeVoiceCredential(voice,this.editKey,false);
-          if(requiresOfficialVoiceCredential(voice)&&!this.editKey.trim()){voice.enabled=false;}
+        }
+        if(requiresOfficialVoiceCredential(voice)){
+          validateNativeVoiceCredential(voice,this.editKey,false);
+          if(!this.editKey.trim()){voice.enabled=false;}
         }
         if(voice.autoDisabled&&(voice.endpoint!==this.edited.endpoint||voice.model!==this.edited.model||voice.voiceId!==this.edited.voiceId||this.editKey.trim()!==await SecureStore.get('voice:'+voice.id)))voice.autoDisabled=undefined;
         await SecureStore.set('voice:' + voice.id, this.editKey.trim()); await VoiceLibrary.upsertCustom(voice);
       }
       await VoiceLibrary.save(voice, nameEdited);
-      if(voice.nativeAdapter!==undefined&&requiresOfficialVoiceCredential(voice)){
+      if(requiresOfficialVoiceCredential(voice)){
         const ids=this.azureKeyReadyIds.filter((id:string):boolean=>id!==voice.id);
         if(this.editKey.trim())ids.push(voice.id);
         this.azureKeyReadyIds=ids;

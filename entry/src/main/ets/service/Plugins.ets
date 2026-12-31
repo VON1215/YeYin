@@ -276,6 +276,28 @@ export class Plugins {
       return generation===(Plugins.routeGenerations.get(record.manifest.id)||0)&&RemoteSpeechConsent.current(consent);
     } catch (_) { return false; }
   }
+  /** Local route eligibility for a user-invoked assignment. Never runs a
+   * plugin, probes its server, or writes any authorization. */
+  static async automaticVoiceSelectable(record:PluginRecord,voiceId:string):Promise<boolean>{
+    try{
+      if(!record.manifest.permissions.includes('tts')||!record.manifest.permissions.includes('network')||!RemoteSpeechConsent.transportSupported()||
+        !(record.manifest.contributes.tts?.voices||[]).some((voice:PluginVoice):boolean=>voice.id===voiceId)){return false;}
+      const generation=Plugins.routeGenerations.get(record.manifest.id)||0;
+      const consent=RemoteSpeechConsent.generation();
+      if(!await RemoteSpeechConsent.explicitNetworkEnabled()){return false;}
+      const domains=record.manifest.domains||[];
+      const fixed=pluginVoiceFixedOrigins(record.manifest.id,record.manifest.version,voiceId,domains);
+      if(!fixed.length||!await Plugins.routeBinding(record,voiceId)){return false;}
+      if(record.manifest.id==='io.shengqiao.tts'&&record.manifest.version!=='1.1.94'){return false;}
+      const wildcard=domains.some((domain:string):boolean=>domain.startsWith('*.'));
+      if(wildcard&&!await Plugins.automaticVoiceAuthorized(record,voiceId)){
+        // The reviewed Edge plugin is the sole dynamic route whose exact
+        // regional target may be safely bound on the actual selected request.
+        if(!pluginKnownEdgeRoute(record.manifest.id,record.manifest.version,voiceId)||!await Plugins.reviewedEdgeScript(record)){return false;}
+      }
+      return generation===(Plugins.routeGenerations.get(record.manifest.id)||0)&&RemoteSpeechConsent.current(consent);
+    }catch(_){return false;}
+  }
   private static async hasOrdinaryEdgePreviewGrant(record:PluginRecord,route:PluginSynthesisRoute):Promise<boolean> {
     if(!route.binding){return false;}
     const generation=RemoteSpeechConsent.generation();

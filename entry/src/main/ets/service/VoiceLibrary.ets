@@ -114,10 +114,11 @@ export class VoiceLibrary {
   static save(voice: Voice, nameEdited: boolean = false): Promise<void> {
     const p = new VoiceProfile(); p.id = voice.id; p.name = voice.name; p.gender = voice.gender; p.ages = (voice.ages || []).slice(); p.description = voice.description; p.speed = voice.speed; p.enabled = voice.enabled; p.hidden = voice.hidden; p.autoDisabled = !voice.enabled && voice.autoDisabled === true ? true : undefined;
     return VoiceLibrary.enqueue(async (): Promise<void> => {
-      if(p.enabled&&voice.nativeAdapter!==undefined&&requiresOfficialVoiceCredential(voice)){
+      if(p.enabled&&requiresOfficialVoiceCredential(voice)){
         const catalog=JSON.parse(await Library.readSettingsPreference('voices','[]')) as Voice[];
         const raw=catalog.find((candidate:Voice):boolean=>candidate.id===p.id);
-        if(!raw||nativeVoiceIdentity(raw)!==nativeVoiceIdentity(voice))throw new Error('原生音色配置已变更，请重新选择');
+        if(!raw||raw.provider!==voice.provider||raw.endpoint!==voice.endpoint||raw.model!==voice.model||raw.voiceId!==voice.voiceId||
+          ((voice.nativeAdapter!==undefined||voice.nativeAuthentication!==undefined)&&nativeVoiceIdentity(raw)!==nativeVoiceIdentity(voice)))throw new Error('音色配置已变更，请重新选择');
         validateNativeVoiceCredential(raw,await SecureStore.get('voice:'+p.id),true);
       }
       if (systemVoiceIdV3(p.id) && voice.provider !== 'system') { throw new Error('Reserved system voice identity'); }
@@ -384,7 +385,7 @@ export class VoiceLibrary {
     const snapshot = JSON.parse(JSON.stringify(voice)) as Voice;
     return VoiceLibrary.enqueue(async (): Promise<void> => {
       const voices = JSON.parse(await Library.setting('voices', '[]')) as Voice[];
-      if(snapshot.nativeAdapter!==undefined&&requiresOfficialVoiceCredential(snapshot)&&snapshot.enabled){
+      if(requiresOfficialVoiceCredential(snapshot)&&snapshot.enabled){
         validateNativeVoiceCredential(snapshot,await SecureStore.get('voice:'+snapshot.id),true);
       }
       const index=voices.findIndex((item:Voice):boolean=>item.id===snapshot.id);

@@ -1,3 +1,4 @@
+import {officialOpenAiRouteFixture} from './official-openai-voice-route-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -70,6 +71,7 @@ test('existing voice edits publish the saved card without rediscovering the cata
   const method = text.slice(text.indexOf('  private async save()'), text.indexOf('  private allVisibleVoicesSelected()'));
   const calls = [];
   const service = {
+    ...officialOpenAiRouteFixture,
     VoiceLibrary: { invalidateImportedFailureLeases(){},save: async (value) => calls.push(['save', value.description]) },
     Speech: { refreshVoiceConfig: () => calls.push(['invalidate']) }
   };

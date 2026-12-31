@@ -1,5 +1,5 @@
 export class SpeechSegment { id: number = 0; paragraph: number = 0; start: number = 0; text: string = ''; role: string = '旁白'; dialogue: boolean = false; }
-export class Assignment { id: number = 0; role: string = ''; gender?: string; age?: string; }
+export class Assignment { id: number = 0; role: string = ''; gender?: string; age?: string; traits?: string[]; }
 export function speechSegments(paragraphs: string[]): SpeechSegment[] {
   const result: SpeechSegment[] = []; const quotes: string[] = [];
   paragraphs.forEach((text: string, paragraph: number) => {

@@ -4,7 +4,7 @@ const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url
 const VOICE_PREVIEW_SAMPLE=read('service/PluginNetworkRoute.ts').match(/VOICE_PREVIEW_SAMPLE:string='([^']+)'/)[1];
 const pure=p=>read(p).replace(/^import[^;]+;/gm,'').replace(/^export /gm,'');
 const code=['model/Voice.ts','service/VoiceManagement.ts','service/NativeVoiceConfig.ts','service/OfficialVoiceAdapters.ts','service/LegacyVoiceConfig.ts','service/ImportedPreviewScope.ts'].map(pure).join('\n');
-const nativeApi=vm.runInNewContext(stripTypeScriptTypes(code+'\n({parseVoiceImport,isImportedVoice,hasNativeVoiceMarker,nativeVoiceIdentity,validateNativeVoiceCredential,requiresOfficialVoiceCredential,buildNativeVoiceRequest,ImportedPreviewScope,importedSampleIdentity})'),{VOICE_PREVIEW_SAMPLE,Uint8Array,ArrayBuffer});
+const nativeApi=vm.runInNewContext(stripTypeScriptTypes(code+'\n({parseVoiceImport,isImportedVoice,hasNativeVoiceMarker,nativeVoiceIdentity,validateNativeVoiceCredential,requiresOfficialVoiceCredential,isOfficialOpenAiSpeechVoice,buildNativeVoiceRequest,ImportedPreviewScope,importedSampleIdentity})'),{VOICE_PREVIEW_SAMPLE,Uint8Array,ArrayBuffer});
 const {parseVoiceImport}=nativeApi;
 const gateSource=pure('service/RemoteSpeechConsent.ets'),manager=read('pages/VoiceManager.ets'),speech=read('service/Speech.ets');
 const methods=(names)=>names.map(name=>{const a=manager.indexOf('  private '+name);assert.ok(a>=0,name);const b=manager.indexOf('\n  private ',a+3);return manager.slice(a,b)}).join('\n');
@@ -121,4 +121,18 @@ test('signed-out ordinary selected HTTPS narration sends body only with exact gr
  h.Speech.activeBookId='fixture';await h.gate.revokeAll();await assert.rejects(h.Speech.synthesize(...args),/授权/);assert.equal(h.requests.length,1);
  const n=nativeFixture('bearer-key');n.enabled=true;const no=setup({initial:n,login:false});no.Speech.activeBookId='fixture';no.Speech.activeBook={id:'fixture'};
  await assert.rejects(no.Speech.requestVoiceConsent(n,()=>true,()=>true));assert.equal(no.requests.length,0);
+});
+test('old official OpenAI missing key blocks sample and actual body transport before HTTP even with standing grant; keyless compatible proxy works',async()=>{
+ const row={...parseVoiceImport(JSON.stringify([{name:'Synthetic official',provider:'openai',endpoint:'https://api.openai.com/v1',model:'tts-1',voiceId:'alloy'}]))[0].voice,id:voice.id,enabled:true};
+ const absent=setup({initial:row});await absent.r.preview(row);assert.equal(absent.requests.length,0);
+ await assert.rejects(absent.Speech.requestVoiceConsent(row,()=>true,()=>true));assert.equal((await absent.gate.currentGrants()).length,0);
+ const endpoint=row.endpoint+'/audio/speech';
+ assert.equal(await absent.gate.approveTtsScope(endpoint,'c'.repeat(64),absent.gate.generation(),async()=>true),true);
+ await assert.rejects(absent.Speech.synthesize('Synthetic body',row,1),/Key/);assert.equal(absent.requests.length,0);
+ const valid=setup({initial:row,key:'synthetic-test-key'});await valid.r.preview(row);assert.equal(valid.requests.length,1);
+ assert.equal(valid.requests[0].options.header.Authorization,'Bearer synthetic-test-key');
+ await valid.Speech.requestVoiceConsent(row,()=>true,()=>true);await valid.Speech.synthesize('Synthetic body',row,1);
+ assert.equal(valid.requests.length,2);assert.equal(JSON.parse(valid.requests[1].options.extraData).input,'Synthetic body');
+ const proxy={...row,endpoint:'https://api.openai.com.example.com/v1'};const custom=setup({initial:proxy});await custom.r.preview(proxy);
+ assert.equal(custom.requests.length,1);assert.equal(custom.requests[0].options.header.Authorization,undefined);
 });
