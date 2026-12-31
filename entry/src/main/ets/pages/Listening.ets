@@ -181,6 +181,10 @@ export struct ListeningBody {
     this.previewConsentPending=true;
     try {
       if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => { this.getUIContext().getPromptAction().showToast({ message }); })) { return; }
+      if (!active()) { return; }
+      // Match the explicit plugin audition in VoiceManager; no additional consent UI.
+      if (voice.provider === 'plugin' && !await Speech.requestVoiceConsent(voice, async (): Promise<boolean> => false, active)) { return; }
+      if (!active()) { return; }
       this.previewId = owner; this.previewPlaying = true;
       if((voice.provider==='openai'||voice.provider==='legacy-tts')&&voice.id.startsWith('custom:')&&voice.endpoint.toLowerCase().startsWith('https://')){
         const lease=Speech.newPreviewLease();this.importedPreviewLease=lease;this.previewConsentPending=false;

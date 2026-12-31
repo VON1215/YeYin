@@ -1,4 +1,4 @@
-// A single native List consumes this flat sequence: heading, then its voices.
+// A single native List consumes the same ordered voice sequence as management.
 // No secondary LazyForEach competes for the same scroll container.
 export interface ListeningVoiceInput {
   id: string;
@@ -55,15 +55,13 @@ export function listeningRoleRows<T extends ListeningRoleInput>(roles: T[], voic
 
 export function listeningVoiceRows<T extends ListeningVoiceInput>(voices: T[], query: string): ListeningListRow<T>[] {
   const search = query.trim().toLowerCase();
-  const custom: ListeningListRow<T>[] = []; const other: ListeningListRow<T>[] = [];
+  // The catalog already applies the persisted management order. Filtering is
+  // stable, and no provider grouping may reorder mixed voice sources.
+  const result: ListeningListRow<T>[] = [];
   for (const voice of voices) {
     if (search && !(voice.name + ' ' + (voice.description || '') + ' ' + (voice.group || '')).toLowerCase().includes(search)) { continue; }
-    const row = new ListeningListRow<T>('voice', 'voice:' + encodeURIComponent(voice.id), voice);
-    if (isListeningCustomVoice(voice)) { custom.push(row); } else { other.push(row); }
+    result.push(new ListeningListRow<T>('voice', 'voice:' + encodeURIComponent(voice.id), voice));
   }
-  const result: ListeningListRow<T>[] = [];
-  if (custom.length) { result.push(new ListeningListRow<T>('custom', 'heading:custom')); result.push(...custom); }
-  if (other.length) { result.push(new ListeningListRow<T>('other', 'heading:other')); result.push(...other); }
   if (!result.length) { result.push(new ListeningListRow<T>('empty', 'empty')); }
   return result;
 }

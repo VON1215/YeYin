@@ -371,6 +371,10 @@ export struct ListeningPanel {
     const active=():boolean=>!this.disposed&&this.previewSeq===seq;
     try {
       if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => { this.getUIContext().getPromptAction().showToast({ message }); })) { return; }
+      if (!active()) { return; }
+      // Match the explicit plugin audition in VoiceManager; no additional consent UI.
+      if (voice.provider === 'plugin' && !await Speech.requestVoiceConsent(voice, async (): Promise<boolean> => false, active)) { return; }
+      if (!active()) { return; }
       this.previewConsentPending=false;
       const lease = Speech.newPreviewLease();
       this.previewLease = lease;
@@ -624,14 +628,7 @@ export struct ListeningPanel {
       List({ space: 8 }) {
         LazyForEach(this.voiceSourceRows, (row: ListeningListRow<Voice>) => {
           ListItem() {
-            if (row.kind === 'custom') {
-              Row({ space: 6 }) {
-                Text('自定义音色').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.tv().text).layoutWeight(1)
-                Text('附特点描述').fontSize(12).fontColor(this.tv().muted)
-              }.width('100%').padding({ left: 2, right: 2, top: 2, bottom: 2 })
-            } else if (row.kind === 'other') {
-              Text('内置、本地与插件音色').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%').padding({ left: 2, right: 2, top: 4, bottom: 2 })
-            } else if (row.kind === 'voice' && row.value) {
+            if (row.kind === 'voice' && row.value) {
               this.voiceRow(row.value)
             } else if (row.kind === 'empty') {
               Text('没有匹配的音色，可到音色管理中添加自定义音色。').id('listeningVoiceEmpty').fontSize(13).fontColor(this.tv().muted).width('100%').padding({ top: 24, bottom: 24 }).textAlign(TextAlign.Center)
