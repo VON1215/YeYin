@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { localizeText } from '../entry/src/main/ets/service/AppLanguage.ts';
 
 const about = fs.readFileSync(new URL('../entry/src/main/ets/pages/About.ets', import.meta.url), 'utf8');
-const fallback = 'https://agreement-drcn.hispace.dbankcloud.cn/index.html?lang=zh&agreementId=2114601557117952448';
+const fallback = 'https://agreement-drcn.hispace.dbankcloud.cn/index.html?lang=zh&agreementId=2117447572367925696';
 const updated = 'https://agreement-drcn.hispace.dbankcloud.cn/index.html?agreementId=987654321&lang=zh';
 function fn(start, end, replacement, context) {
   const a = about.indexOf(start), b = about.indexOf(end, a);

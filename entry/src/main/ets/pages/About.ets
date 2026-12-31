@@ -110,7 +110,7 @@ export struct AboutContent {
   // AGC hosting FAQ: query the current privacy statement on demand. Keep the
   // known hosted statement as a fallback for unlisted / unsupported installations.
   private hostedPrivacyUrl(): string {
-    const fallback: string = 'https://agreement-drcn.hispace.dbankcloud.cn/index.html?lang=zh&agreementId=2114601557117952448';
+    const fallback: string = 'https://agreement-drcn.hispace.dbankcloud.cn/index.html?lang=zh&agreementId=2117447572367925696';
     try {
       if (canIUse('SystemCapability.AppGalleryService.PrivacyManager')) {
         const info = privacyManager.getAppPrivacyMgmtInfo();
