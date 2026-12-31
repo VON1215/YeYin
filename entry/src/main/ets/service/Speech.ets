@@ -389,11 +389,11 @@ export class Speech {
       }
     }); return cast;
   }
-  static async saveCast(id: string, cast: Cast): Promise<void> {
+  static async saveCast(id: string, cast: Cast, notifyPlayback: boolean = true): Promise<void> {
     await Library.setSetting('cast:' + id, JSON.stringify(cast));
     const ids = JSON.parse(await Library.setting('castBooks', '[]')) as string[];
     if (!ids.includes(id)) { await Library.setSetting('castBooks', JSON.stringify(ids.concat(id))); }
-    if (id === Speech.activeBookId) { Speech.refreshVoiceConfig(id); }
+    if (notifyPlayback && id === Speech.activeBookId) { Speech.refreshVoiceConfig(id); }
   }
   static async clearCast(id: string): Promise<void> {
     const chapters = JSON.parse(await Library.setting('castChapters:' + id, '[]')) as number[];
@@ -628,13 +628,13 @@ export class Speech {
     try { return await Speech.analyze(source, status, confirm, false, active); }
     catch (error) { if ((error as Error).message === 'ANALYSIS_CONSENT_DECLINED') { return undefined; } throw error as Error; }
   }
-  static async analyze(source: Book, status: (text: string) => void, confirm?: (message: string) => Promise<boolean>, automatic: boolean = false, active?: () => boolean): Promise<Cast> {
+  static async analyze(source: Book, status: (text: string) => void, confirm?: (message: string) => Promise<boolean>, automatic: boolean = false, active?: () => boolean, lookahead: boolean = false): Promise<Cast> {
     const generationAccount = active ? -1 : await Speech.generationLease();
     const unwatchGeneration = active ? (): void => {} : GeneratedServiceGate.watch();
     try {
       Speech.assertAnalysisOperation(generationAccount,active);
     const key = String(generationAccount) + ':' + source.id + ':' + source.chapter + (automatic ? ':narration:' + Speech.token : ':foreground:' + (++Speech.analysisInvocation)); let job = Speech.analysisJobs.get(key);
-    if (!job) { job = Speech.analyzeChapter(source, status, confirm, automatic, active); Speech.analysisJobs.set(key, job); }
+    if (!job) { job = Speech.analyzeChapter(source, status, confirm, automatic, active, lookahead); Speech.analysisJobs.set(key, job); }
     try { return await job; } finally { if (Speech.analysisJobs.get(key) === job) { Speech.analysisJobs.delete(key); } }
     } finally { unwatchGeneration(); }
   }
@@ -690,7 +690,7 @@ export class Speech {
   /** An older completed AI chapter may already have roles but no voice ids.
    * Repair only empty automatic roles in this exact active chapter; no model
    * call, no replacement of manual/legacy or previously assigned choices. */
-  private static async repairCachedCharacters(book:Book,cast:Cast,turns:SpeechSegment[],voices:Voice[],active:()=>boolean):Promise<Cast> {
+  private static async repairCachedCharacters(book:Book,cast:Cast,turns:SpeechSegment[],voices:Voice[],active:()=>boolean,notifyPlayback:boolean=true):Promise<Cast> {
     const names=new Set<string>(turns.map((turn:SpeechSegment):string=>turn.role));
     if(!active()||!cast.roles.some((r:Role):boolean=>r.name!=='旁白'&&names.has(r.name)&&r.voiceSelection==='auto'&&(!r.voice||r.voiceMatchReason==='narrator-fallback'))){return cast;}
     const online=await Speech.automaticVoiceCandidates(voices,active); if(!active()){return cast;}
@@ -712,10 +712,10 @@ export class Speech {
       const role=current.roles.find((r:Role):boolean=>r.name===proposal.name&&r.voiceSelection==='auto'&&(!r.voice||r.voiceMatchReason==='narrator-fallback')&&r.gender===proposal.gender&&r.age===proposal.age);
       if(role){role.voice=proposal.voice;role.speed=proposal.speed;role.automaticAssignmentVersion=2;role.voiceMatchReason=proposal.voiceMatchReason;changed=true;}
     }
-    if(changed&&active()){await Speech.saveCast(book.id,current);}
+    if(changed&&active()){await Speech.saveCast(book.id,current,notifyPlayback);}
     return current;
   }
-  private static async analyzeChapter(source: Book, status: (text: string) => void, confirm?: (message: string) => Promise<boolean>, automatic: boolean = false, active?: () => boolean): Promise<Cast> {
+  private static async analyzeChapter(source: Book, status: (text: string) => void, confirm?: (message: string) => Promise<boolean>, automatic: boolean = false, active?: () => boolean, lookahead: boolean = false): Promise<Cast> {
     const generationAccount = active ? -1 : await Speech.generationLease();
     const book = JSON.parse(JSON.stringify(source)) as Book;
     const segments = speechSegments(await BookTasks.chapter(book, book.chapter)); let cast = await Speech.cast(book.id);
@@ -798,13 +798,14 @@ export class Speech {
     if (batches.length > 0) { cast.aiAnalysis = true; }
     if (active && !active()) { throw new Error('分析配置已变更，请重新发起分析'); }
     Speech.assertAnalysisOperation(generationAccount,active);
-    await Speech.saveCast(book.id, cast); Speech.assertAnalysisOperation(generationAccount,active); await Library.setSetting('turns:' + book.id + ':' + chapter, JSON.stringify(turns));
+    await Speech.saveCast(book.id, cast, !lookahead); Speech.assertAnalysisOperation(generationAccount,active); await Library.setSetting('turns:' + book.id + ':' + chapter, JSON.stringify(turns));
     const chapters = JSON.parse(await Library.setting('castChapters:' + book.id, '[]')) as number[];
     Speech.assertAnalysisOperation(generationAccount,active);
     if (!chapters.includes(chapter)) { await Library.setSetting('castChapters:' + book.id, JSON.stringify(chapters.concat(chapter))); }
     // saveCast can notify a running reader before the chapter's turns commit.
-    // Notify again after the complete analysis is durable.
-    if(book.id===Speech.activeBookId){Speech.refreshVoiceConfig(book.id);}
+    // Notify again after the complete current analysis is durable. A speculative
+    // chapter already owns its plan; do not restart the audible current chapter.
+    if(!lookahead&&book.id===Speech.activeBookId){Speech.refreshVoiceConfig(book.id);}
     status(batches.length > 0 ? 'AI生成角色分析完成，可逐个分配音色' : '本章为旁白，无需在线识别');
     return cast;
   }
@@ -1729,7 +1730,7 @@ export class Speech {
       if (token !== Speech.token) { return; } throw new Error((e as Error).message);
     }
   }
-  private static async parts(book: Book, chapter: number, voices: Voice[], replacements: ReplacementRule[], startChapter: number, startParagraph: number, startCharacter: number, active?: () => boolean): Promise<NarrationPart[]> {
+  private static async parts(book: Book, chapter: number, voices: Voice[], replacements: ReplacementRule[], startChapter: number, startParagraph: number, startCharacter: number, active?: () => boolean, lookahead: boolean = false): Promise<NarrationPart[]> {
     let cast = await Speech.cast(book.id); const segments = speechSegments(await BookTasks.chapter(book, chapter)); let turns: SpeechSegment[] = []; let recognized = false;
     const loadSaved = async (): Promise<void> => {
       try {
@@ -1739,21 +1740,23 @@ export class Speech {
     };
     await loadSaved();
     if (recognized && active && active() && await Library.setting('castEnabled','true') !== 'false') {
-      cast=await Speech.repairCachedCharacters(book,cast,turns,voices,active);
+      cast=await Speech.repairCachedCharacters(book,cast,turns,voices,active,!lookahead);
     }
     if (!recognized && active && active() && await Library.setting('castEnabled', 'true') !== 'false' && await Speech.analysisConsentGranted()) {
       // N126: saved assignments are reused above; only a missing or stale chapter is analyzed on demand.
       const target = JSON.parse(JSON.stringify(book)) as Book; target.chapter = chapter;
       console.info('JYANALYSIS auto chapter=' + chapter);
       try {
-        await Speech.analyze(target, (): void => {}, undefined, true, active);
+        await Speech.analyze(target, (): void => {}, undefined, true, active, lookahead);
         cast = await Speech.cast(book.id);
         await loadSaved();
         console.info('JYANALYSIS auto-ready chapter=' + chapter + ' recognized=' + recognized);
       } catch (error) {
         console.info('JYANALYSIS auto-fallback chapter=' + chapter);
+        if (lookahead) { throw error as Error; }
       }
     }
+    if (lookahead && (!active || !active())) { throw new Error('Next chapter plan cancelled'); }
     if (!recognized) { turns = segments; }
     const multirole = multiroleEnabled(recognized, await Library.setting('castEnabled', 'true')); const parts: NarrationPart[] = [];
     const online=await Speech.authorizedOnlineVoices(voices.filter((voice:Voice):boolean=>cast.roles.some((role:Role):boolean=>role.voice===voice.id)));
@@ -1801,6 +1804,7 @@ export class Speech {
       part.spoken = turn.text.substring(part.character - turn.start); part.display = replaceText(part.spoken, replacements).text;
       if (/[\p{L}\p{N}]/u.test(part.display)) { parts.push(part); }
     }
+    if (lookahead && (!active || !active())) { throw new Error('Next chapter plan cancelled'); }
     console.info('JYPLAN chapter=' + chapter + ' recognized=' + recognized + ' global=' + multirole + ' savedRoles=' + new Set(turns.map((turn: SpeechSegment) => turn.role)).size + ' plannedRoles=' + new Set(parts.map((part: NarrationPart) => part.role.name)).size + ' parts=' + parts.length);
     return parts;
   }
@@ -1840,7 +1844,17 @@ export class Speech {
     const analysisActive = (): boolean => token === Speech.token && Speech.activeBookId === book.id && Speech.playing;
     const partsFor = (chapter: number, current: boolean = false): Promise<NarrationPart[]> => {
       let ready = chapters.get(chapter);
+      const wasPrepared = !!ready;
       if (!ready) { ready = Speech.parts(book, chapter, voices, replacements, startChapter, startParagraph, startCharacter, current ? analysisActive : undefined); chapters.set(chapter, ready); }
+      if (current && wasPrepared) {
+        const pending = ready;
+        return pending.catch((error: Error): Promise<NarrationPart[]> => {
+          if (!analysisActive()) { return Promise.resolve([]); }
+          if (chapters.get(chapter) === pending) { chapters.delete(chapter); }
+          // A speculative failure must not poison the ordinary current chapter.
+          return Speech.parts(book, chapter, voices, replacements, startChapter, startParagraph, startCharacter, analysisActive);
+        });
+      }
       return ready;
     };
     const warm = (chapter: number, parts: NarrationPart[], index: number): void => {
@@ -1865,6 +1879,9 @@ export class Speech {
         if (token !== Speech.token) { return; }
         // N126: parts() reuses saved chapter assignments and auto-analyzes a missing chapter before planning.
         const warmNext = await Library.setting('castEnabled','true') === 'false';
+        let attemptedNext = false;
+        let nextPlan: Promise<NarrationPart[]> | undefined;
+        let nextLive: (() => boolean) | undefined;
         if (warmNext && token === Speech.token && chapter + 1 < book.chapters.length) { partsFor(chapter + 1).catch(() => {}); }
         for (let index = 0; index < parts.length; index++) {
           if (token !== Speech.token) { return; }
@@ -1877,6 +1894,7 @@ export class Speech {
             if (voicesChanged) { const revision = Speech.voiceGeneration; voices = await Speech.voices(); if (token !== Speech.token) { return; } voiceGeneration = revision; }
             Speech.audioGeneration++; LocalSynthesis.cancel('narration');
             buffer.cancel(); buffer = new AudioBuffer<AudioResult>(2); Speech.buffer = buffer; chapters.clear();
+            attemptedNext = false; nextPlan = undefined; nextLive = undefined;
             parts = await Speech.parts(book, chapter, voices, replacements, chapter, next.turn.paragraph, next.character,analysisActive); index = 0;
             console.info('JYSCONFIG refresh session=' + token + ' voiceRevision=' + voiceGeneration + ' replacementRevision=' + replacementGeneration + ' chapter=' + chapter + ' paragraph=' + next.turn.paragraph + ' character=' + next.character);
             if (token !== Speech.token) { return; } if (!parts.length) { break; }
@@ -1905,6 +1923,30 @@ export class Speech {
             if (token !== Speech.token) { return; }
             console.info('JYSPEECH play session=' + token + ' chapter=' + chapter + ' segment=' + part.turn.id + ' voice=' + (part.voice.provider === 'system' ? part.voice.id : part.voice.provider) + ' rate=' + (part.role.speed || 1));
             book.lastRead = Date.now(); Library.progress(book).catch(() => {});
+            // Start only after the current segment is ready: never delay its first audio.
+            if (!warmNext && !attemptedNext && chapter + 1 < book.chapters.length) {
+              attemptedNext = true;
+              const nextChapter = chapter + 1;
+              const analysisRevision = AnalysisClient.activationGeneration();
+              const voiceRevision = Speech.voiceGeneration;
+              const replacementRevision = Speech.replacementGeneration;
+              const live = (): boolean => analysisActive() && analysisRevision === AnalysisClient.activationGeneration() &&
+                voiceRevision === Speech.voiceGeneration && replacementRevision === Speech.replacementGeneration;
+              // One live next-chapter job shares the same exact plan with the future consumer.
+              nextLive = live;
+              nextPlan = Speech.parts(book, nextChapter, voices, replacements, startChapter, startParagraph, startCharacter, live, true);
+              chapters.set(nextChapter, nextPlan);
+              const pending = nextPlan;
+              pending.catch((): void => { if (chapters.get(nextChapter) === pending) { chapters.delete(nextChapter); } });
+            }
+            if (!warmNext && nextPlan && parts.length - index <= 3) {
+              const nextChapter = chapter + 1; const pending = nextPlan;
+              const audioRevision = Speech.audioGeneration;
+              const live = nextLive;
+              pending.then((next: NarrationPart[]): void => {
+                if (live && live() && chapters.get(nextChapter) === pending && audioRevision === Speech.audioGeneration) { warm(nextChapter, next, 0); }
+              }).catch(() => {});
+            }
             if (audioResult) { await Speech.fileAudio(audioResult, part.role.speed || 1, token, true); }
             else { await Speech.system(part.display, part.voice, part.role.speed || 1, token, true); }
           } catch (error) {
