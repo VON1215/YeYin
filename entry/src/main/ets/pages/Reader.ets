@@ -253,6 +253,7 @@ export struct ReaderBody {
   private countPersistedRevision: number = -1;
   private countPersistedKey: string = '';
   private countRunningLayout: number = -1;
+  private countWorkIndex: number = -1;
   private replacementVersion: string = '0';
   private counts: number[] = [];
   private countsRevision: number = 0;
@@ -1359,8 +1360,16 @@ export struct ReaderBody {
   }
   private async yieldChapter(index: number, layout: number, background: boolean): Promise<void> {
     // Both foreground and lookahead yield between bounded pagination slices.
-    await new Promise<void>((done) => setTimeout(done, 0));
-    while ((!this.pageVisible || this.exitingReaderRoute || (background || this.book.format === 'txt' || this.progressSeekDragging) && (this.progressSeekDragging || index !== this.requestedChapter && this.backgroundPaused(index))) && layout === this.layoutGeneration) {
+    // A full-book count can share a lookahead task. Keep giving the UI time
+    // during scrolling, but do not indefinitely park that chapter behind a menu.
+    const counting = this.countRunningLayout === layout && this.countWorkIndex === index;
+    const delay = counting && index !== this.requestedChapter
+      ? (this.drawer || this.showMore || this.showListening ? 12 : Date.now() - this.lastInteraction < 700 ? 4 : 0) : 0;
+    await new Promise<void>((done) => setTimeout(done, delay));
+    while ((!this.pageVisible || this.exitingReaderRoute || (background || this.book.format === 'txt' || this.progressSeekDragging) &&
+      (this.progressSeekDragging || index !== this.requestedChapter &&
+        this.backgroundPaused(index, this.countRunningLayout === layout && this.countWorkIndex === index))) &&
+      layout === this.layoutGeneration) {
       const key = layout + ':' + index;
       await new Promise<void>((resolve): void => {
         let timer = -1;
@@ -1822,14 +1831,14 @@ export struct ReaderBody {
   }
   private async countAll(layout: number): Promise<void> {
     if (this.exitingReaderRoute || this.readerDisposed || layout !== this.layoutGeneration || this.countRunningLayout === layout) { return; }
-    this.countRunningLayout = layout; this.countFailed = false;
+    this.countRunningLayout = layout; this.countWorkIndex = -1; this.countFailed = false;
     const ready = new Map<number,EpubRichChapter>();
     try {
     for (let index = 0; index < this.book.chapters.length && !this.exitingReaderRoute && !this.readerDisposed && layout === this.layoutGeneration; index++) {
       if (this.counts[index]) { ready.delete(index); continue; }
       await new Promise<void>((done) => setTimeout(done, 0));
-      while (this.backgroundPaused() && layout === this.layoutGeneration) { await new Promise<void>((done) => setTimeout(done, 80)); }
-      if (layout !== this.layoutGeneration) { return; }
+      while (this.backgroundPaused(-1, true) && !this.exitingReaderRoute && !this.readerDisposed && layout === this.layoutGeneration) { await new Promise<void>((done) => setTimeout(done, 80)); }
+      if (layout !== this.layoutGeneration || this.exitingReaderRoute || this.readerDisposed) { return; }
       if (this.counts[index]) { ready.delete(index); this.updateCounter(); continue; }
       if ((this.book.format === 'mobi' || this.book.format === 'azw3') && !ready.has(index) && !this.inflight.has(layout+':'+index)) {
         let end=index;let bytes=0;
@@ -1841,14 +1850,14 @@ export struct ReaderBody {
         if(end-index>1){
           try {
             const batch=await BookTasks.mobiRichBatch(this.book,index,end);
-            if(layout!==this.layoutGeneration){return;}
+            if(layout!==this.layoutGeneration||this.exitingReaderRoute||this.readerDisposed){return;}
             if(batch.length===end-index){for(let i=0;i<batch.length;i++){ready.set(index+i,batch[i]);}}
           } catch (_) { /* ordinary one-chapter read remains the fallback */ }
         }
       }
       // Respect interaction arriving while a background worker was running.
-      while (this.backgroundPaused() && layout === this.layoutGeneration) { await new Promise<void>((done)=>setTimeout(done,80)); }
-      if(layout!==this.layoutGeneration){return;}
+      while (this.backgroundPaused(-1, true) && !this.exitingReaderRoute && !this.readerDisposed && layout === this.layoutGeneration) { await new Promise<void>((done)=>setTimeout(done,80)); }
+      if(layout!==this.layoutGeneration||this.exitingReaderRoute||this.readerDisposed){return;}
       if(this.counts[index]){ready.delete(index);this.updateCounter();continue;}
       const loaded=ready.get(index);ready.delete(index);
       let entry: ChapterPages;
@@ -1859,7 +1868,9 @@ export struct ReaderBody {
         // A batch may wait while the reader is hidden. Recheck source identity
         // before using the retained chapter; never trust an obsolete payload.
         if(loaded&&await BookTasks.info(this.book.uri)!==this.book.fingerprint){throw new Error('MOBI chapter source changed');}
-        if(layout!==this.layoutGeneration){return;}
+        if(layout!==this.layoutGeneration||this.exitingReaderRoute||this.readerDisposed){return;}
+        this.countWorkIndex = index;
+        if (this.inflight?.has(layout + ':' + index)) { this.wakeChapter(index, layout); }
         entry = await this.chapterPages(index, layout, true, loaded);
       } catch (_) { if (!this.exitingReaderRoute && !this.readerDisposed && layout === this.layoutGeneration) { this.countFailed = true; } return; }
       if (!this.exitingReaderRoute && !this.readerDisposed && layout === this.layoutGeneration) {
@@ -1874,7 +1885,7 @@ export struct ReaderBody {
       this.updateCounter(); this.persistCounts(true);
       if (this.counts.every((count: number) => count > 0)) { this.save(); } else { this.countFailed = true; }
     }
-    } finally { if (this.countRunningLayout === layout) { this.countRunningLayout = -1; } }
+    } finally { if (this.countRunningLayout === layout) { this.countRunningLayout = -1; this.countWorkIndex = -1; } }
   }
   private persistCounts(force: boolean = false): void {
     if (!this.countKey || !force && Date.now() - this.countSavedAt < 750) { return; }
@@ -2831,11 +2842,15 @@ export struct ReaderBody {
     const offset: number = chapter < this.tocPagePrefix.length ? this.tocPagePrefix[chapter] : this.wholeTotal;
     return String(offset + 1);
   }
-  private backgroundPaused(index: number = -1): boolean {
+  private backgroundPaused(index: number = -1, counting: boolean = false): boolean {
     const adjacent = index >= 0 && Math.abs(index - this.book.chapter) <= 1;
-    // Neighbor chapters are latency-sensitive; repeated page taps must not keep
-    // postponing their prefetch by 700 ms. Distant full-book counting stays idle-only.
-    return !this.pageVisible || this.exitingReaderRoute || this.progressSeekDragging || this.loading || this.drawer || this.showStyle || this.showMore || this.showListening || this.showSearch || this.showNote || this.showReplace || this.replacementSheetFlow || this.hasSelection || (!adjacent && Date.now() - this.lastInteraction < 700);
+    // Real foreground work, reflow and hidden pages retain priority.
+    // A visible directory is not a reason to suspend exact page counting:
+    // count slices have their own cooperative delay in yieldChapter.
+    const busy = !this.pageVisible || this.exitingReaderRoute || this.readerDisposed || this.progressSeekDragging ||
+      this.loading || this.showStyle || this.showSearch || this.showNote || this.showReplace || this.replacementSheetFlow || this.hasSelection;
+    return busy || (!counting && (this.drawer || this.showMore || this.showListening ||
+      (!adjacent && Date.now() - this.lastInteraction < 700)));
   }
   private readerPrimaryPanel(): ReaderPrimaryPanel {
     if (this.drawer) { return 'directory'; }
