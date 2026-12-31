@@ -20,7 +20,7 @@ function make(){
  const adapter={async executeSql(sql,args=[]){db.prepare(sql).run(...args)},async execute(sql,args=[]){db.prepare(sql).run(...args)},async querySql(sql,args=[]){return resultset(db.prepare(sql).all(...args))}};
  const src=fs.readFileSync(modelPath,'utf8').replace(/^import\s+[\s\S]*?;\s*/gm,'').replace(/^export\s+/gm,'');
  const pend=fs.readFileSync(pendingPath,'utf8').replace(/^import\s+[\s\S]*?;\s*/gm,'').replace(/^export\s+/gm,'');
- const ctx={parseReadingBackup,parseProgressSync,READING_BACKUP_FORMAT:"yueting-reading-backup"};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(src+'\n'+pend)+'\nglobalThis.api={PendingReadingDataV2,canonicalReadingDataArchive};',ctx);
+ const ctx={parseReadingBackup,parseProgressSync,READING_BACKUP_FORMAT:"yueting-reading-backup"};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(src+'\n'+pend)+'\nglobalThis.api={PendingReadingDataV2,canonicalReadingDataArchive,ReadingDataLocalMergeConflicts};',ctx);
  return {db,adapter,api:ctx.api,clean:()=>db.close()};
 }
 test('pending v2 rows retain metadata, annotations, rules, logical groups and unmatched parser versions; no virtual books',async()=>{
@@ -85,5 +85,14 @@ test('prefix lookups retain identical LIKE semantics and use bounded index searc
  }
  h.db.exec('DROP INDEX '+idx);
  assert.deepEqual(h.db.prepare(query).all(...keys,10000),expected);assert.deepEqual(h.db.prepare(budget).all(...keys),count);
+ }finally{h.clean()}
+});
+
+test('explicit local pending preview preserves conflicting note and stages normal addition only on apply',async()=>{
+ const h=make();try{const s=h.api.PendingReadingDataV2;await s.initialize(h.adapter);await s.stage(h.adapter,archive({books:[b(A,4,{notes:[n()]})]}));
+ const incoming=archive({books:[b(A,4,{notes:[n(A+':n',{text:'Divergent'}),n(A+':new',{text:'New'})]})]});
+ const c=new h.api.ReadingDataLocalMergeConflicts();await s.stage(h.adapter,incoming,c,false);assert.equal(c.conflicts,1);assert.equal((await s.snapshot(h.adapter)).books[0].notes.length,1);
+ const d=new h.api.ReadingDataLocalMergeConflicts();await s.stage(h.adapter,incoming,d,true);assert.equal(d.conflicts,1);const notes=(await s.snapshot(h.adapter)).books[0].notes;assert.equal(notes.length,2);assert.equal(notes.find(x=>x.id===A+':n').text,'original note');
+ await assert.rejects(s.stage(h.adapter,incoming),/conflict/);
  }finally{h.clean()}
 });

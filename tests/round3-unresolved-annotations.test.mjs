@@ -83,3 +83,19 @@ test('2048 retained records are read in bounded worker batches, duplicate merge 
   assert.ok(h.batches.length>=16);assert.ok(h.batches.every(n=>n<=128));
  }finally{clearInterval(timer);h.db.close()}
 });
+
+test('explicit local sidecar import updates latest proven source, enriches missing evidence, reports equal-time conflicts, and keeps other rows',async()=>{
+ const h=harness();try{
+  const ids=Array.from({length:245},(_,i)=>(i+1).toString(16).padStart(64,'0'));
+  const existing=ids.map((id,i)=>record(id,{sourceRecordId:i+1,type:'COMMENT',originalBody:'original '+i,book:i===2?null:record().book}));
+  await h.s.restore(parse(existing));const before=h.writes();
+  const input=existing.map(x=>({...x}));input[0]={...input[0],modifiedDate:457,originalBody:'newer note'};input[1]={...input[1],reason:'source-file-unavailable'};input[2]={...input[2],book:record().book};input[3]={...input[3],originalBody:'ambiguous same time'};input[4]={...input[4],sourceRecordId:999,modifiedDate:999};
+  const added=record('f'.repeat(64),{sourceRecordId:1000});input.push(added);
+  const source=parse(input),pre=await h.s.previewLocal(source);assert.deepEqual([pre.added,pre.updated,pre.conflicts],[1,2,2]);assert.equal(h.writes(),before);
+  const done=await h.s.restoreLocal(source);assert.deepEqual([done.added,done.updated,done.conflicts],[1,2,2]);assert.equal(h.writes(),before+3);
+  const snapshot=await h.s.snapshot();assert.equal(snapshot.records.length,246);assert.equal(snapshot.records.find(r=>r.legacyIdentity===ids[0]).originalBody,'newer note');assert.equal(snapshot.records.find(r=>r.legacyIdentity===ids[1]).reason,'unmatched-source-book');assert.equal(snapshot.records.find(r=>r.legacyIdentity===ids[2]).book.name,'Original fiction');assert.equal(snapshot.records.find(r=>r.legacyIdentity===ids[3]).originalBody,'original 3');assert.equal(snapshot.records.find(r=>r.legacyIdentity===ids[4]).sourceRecordId,5);
+  const repeated=await h.s.restoreLocal(source);assert.deepEqual([repeated.added,repeated.updated,repeated.conflicts],[0,0,2]);assert.equal(h.writes(),before+3);
+  const older=await h.s.restoreLocal(parse(existing));assert.deepEqual([older.added,older.updated,older.conflicts],[0,0,0]);assert.equal(h.writes(),before+3);
+  await assert.rejects(h.s.preview(source),/conflict/);assert.equal(h.db.prepare('SELECT COUNT(*) c FROM books').get().c,1);
+ }finally{h.db.close()}
+});

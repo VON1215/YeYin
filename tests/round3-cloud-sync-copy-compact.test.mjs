@@ -29,5 +29,5 @@ test('WebDAV upload still shows destination, full scope, privacy and conditional
  assert.match(upload,/answer\.index!==1[\s\S]*commitCompositeV3Upload/);
  const download=dav.slice(b,dav.indexOf('  build()',b));
  assert.match(download,/仅预览，确认前不修改本机/);
- assert.match(download,/message:compositeV3PreviewText\(preview\.portable,this\.uiLanguage\)/);
+ assert.match(download,/message:compositeV3PreviewText\(preview\.portable,this\.uiLanguage,preview\.unresolvedChanges>0\)/);
 });

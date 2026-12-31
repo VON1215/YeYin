@@ -114,6 +114,25 @@ export function mergeListeningDataV3(local: ListeningDataV3Archive, remote: List
   if (order === 0 && JSON.stringify(x) !== JSON.stringify(y)) { throw conflict(); }
   return single(order >= 0 ? x : y);
 }
+/** Explicit local backup only: the latest slot is atomic. Preserve it on
+ * ambiguous divergent time/revision, never combine durations or anchors. */
+export class ListeningDataLocalMerge {
+  archive: ListeningDataV3Archive = new ListeningDataV3Archive();
+  conflicts: number = 0;
+}
+export function mergeLocalListeningDataV3(local: ListeningDataV3Archive, incoming: ListeningDataV3Archive): ListeningDataLocalMerge {
+  const a=parseListeningDataV3(JSON.stringify(local)),b=parseListeningDataV3(JSON.stringify(incoming));
+  const out=new ListeningDataLocalMerge();out.archive=a;
+  const x=a.latest,y=b.latest;
+  if(x&&y){
+    const reused=!!x.revision.writer&&x.revision.writer===y.revision.writer&&x.revision.counter===y.revision.counter&&x.revision.time!==y.revision.time;
+    const ambiguous=effectiveTime(x)===effectiveTime(y)&&
+      (x.revision.writer!==y.revision.writer||x.revision.counter===y.revision.counter);
+    const same=x.bookId===y.bookId&&x.ms===y.ms&&x.lastAt===y.lastAt&&x.deleted===y.deleted&&x.series===y.series&&x.parserVersion===y.parserVersion&&JSON.stringify(x.anchor)===JSON.stringify(y.anchor);
+    if(reused||(ambiguous&&!same)){out.conflicts=1;return out;}
+  }
+  out.archive=mergeListeningDataV3(a,b);return out;
+}
 /** One actual persisted audible interval. No source content or network input.
  * Continuing the same book preserves the previous local slot's accumulated
  * duration; a different book begins a new consecutive listening series. */

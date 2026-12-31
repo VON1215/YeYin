@@ -3,8 +3,9 @@ import { util } from '@kit.ArkTS';
 import { Library } from './Library';
 import { BookGroup, BOOK_GROUPS_SETTING, parseBookGroups, serializeBookGroups } from './BookGroups';
 import { folderDisplayTitle } from './ShelfFolders';
-import { ReadingDataArchive, ReadingDataRevision } from '../model/ReadingDataArchive';
+import { ReadingDataArchive, ReadingDataRevision, ReadingDataLocalMergeConflicts } from '../model/ReadingDataArchive';
 import { ReadingDataDomainAdapter, ReadingDataDomain } from './ReadingDataArchiveService';
+import { ReadingDataDomainLocalResult } from '../model/ReadingDataValidationTypes';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { OrganizationJournal, OrganizationSource, parseOrganizationJournal, seedOrganization, mutateOrganization,
   mergeOrganization, projectOrganization, mutatePhysicalOrganization, markPhysicalImport, removeOrganizationBooks } from './ReadingDataOrganizationModel';
@@ -83,6 +84,20 @@ export class ReadingDataOrganizationV2 implements ReadingDataDomainAdapter {
       mergeOrganization(i.journal,archive);await ReadingDataOrganizationV2.observe(i.journal.archive);const groups=projectOrganization(i.journal,i.visible);
       await ReadingDataOrganizationV2.commit(i,groups,guard);return ReadingDataOrganizationV2.changes(before,i.journal.archive);
     });ReadingDataOrganizationV2.queue=task.then(()=>{},()=>{});return await task;
+  }
+  async previewLocal(archive: ReadingDataArchive,guard: ()=>boolean): Promise<ReadingDataDomainLocalResult> {
+    await ReadingDataOrganizationV2.queue; const i=await ReadingDataOrganizationV2.input(); if(!guard()){throw new Error('Organization operation canceled');}
+    const before=i.journal.archive; const conflicts=new ReadingDataLocalMergeConflicts(); mergeOrganization(i.journal,archive,conflicts);
+    const out=new ReadingDataDomainLocalResult(); out.changes=ReadingDataOrganizationV2.changes(before,i.journal.archive); out.conflicts=conflicts.conflicts; return out;
+  }
+  async restoreLocal(archive: ReadingDataArchive,guard: ()=>boolean): Promise<ReadingDataDomainLocalResult> {
+    const task=ReadingDataOrganizationV2.queue.then(async():Promise<ReadingDataDomainLocalResult>=>{
+      const i=await ReadingDataOrganizationV2.input(); if(!guard()){throw new Error('Organization operation canceled');}
+      const before=i.journal.archive; const conflicts=new ReadingDataLocalMergeConflicts(); mergeOrganization(i.journal,archive,conflicts);
+      await ReadingDataOrganizationV2.observe(i.journal.archive); const groups=projectOrganization(i.journal,i.visible);
+      await ReadingDataOrganizationV2.commit(i,groups,guard);
+      const out=new ReadingDataDomainLocalResult(); out.changes=ReadingDataOrganizationV2.changes(before,i.journal.archive); out.conflicts=conflicts.conflicts; return out;
+    }); ReadingDataOrganizationV2.queue=task.then(()=>{},()=>{}); return await task;
   }
   static async saveGroups(previous: BookGroup[],next: BookGroup[],dissolved: string[]=[]): Promise<void> {
     const task=ReadingDataOrganizationV2.queue.then(async():Promise<void>=>{

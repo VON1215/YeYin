@@ -288,9 +288,9 @@ export struct ListeningPanel {
     const id=this.book.id;const chapter=this.book.chapter;const generation=this.previewSeq;
     const active=():boolean=>!this.disposed&&this.book.id===id&&this.book.chapter===chapter&&this.previewSeq===generation;
     try {
-      if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => { this.status = message; })) { return; }
+      if (!active()) { return; }
       const cast=await Speech.analyzeWithConsent(this.book,(text: string): void => { if (active()) { this.status=text; } },
-        (message: string): Promise<boolean> => active() ? this.confirmRemoteSpeech(message) : Promise.resolve(false));
+        (message: string): Promise<boolean> => active() ? this.confirmRemoteSpeech(message) : Promise.resolve(false),active);
       if (!cast || !active()) { return; }
       this.cast=cast;this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices));
       if (!this.status) { this.status='本章角色分析完成，可逐个分配音色'; }

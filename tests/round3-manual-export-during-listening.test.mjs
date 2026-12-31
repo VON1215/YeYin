@@ -18,13 +18,13 @@ function harness({confirm=1,choose=true,fail=false,leave=false}={}){
  LocalReadingDataFileV4:{async writeFile(uri,actual,hist){assert.equal(uri,'fixture://selected');assert.equal(actual,archive);assert.equal(hist,unresolved);
  assert.ok(playing);steps.push('write')}}};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Page{'+method+'};globalThis.Page=Page;'),ctx);
- page=new ctx.Page;Object.assign(page,{busy:false,pageShown:true,generation:0,unresolvedCount:0,status:'',statusError:false,operationStage:'',
+ page=new ctx.Page;Object.assign(page,{busy:false,pageShown:true,generation:0,status:'',statusError:false,operationStage:'',
   v3:(_s,_t,e)=>e,context:()=>({}),getUIContext:()=>({getPromptAction:()=>({async showDialog(){steps.push('confirm');return{index:confirm}}})})});
  return{page,steps,isPlaying:()=>playing};
 }
 test('actual DataStorage button handler snapshots and writes the chosen file while speech keeps playing',async()=>{
  const h=harness();await h.page.exportCompositeV3();
- assert.deepEqual(h.steps,['confirm','snapshot','picker','write']);assert.equal(h.page.status,'Export complete.');assert.equal(h.page.unresolvedCount,1);
+ assert.deepEqual(h.steps,['confirm','snapshot','picker','write']);assert.equal(h.page.status,'Export complete.');assert.equal('unresolvedCount' in h.page,false);
  assert.equal(h.page.busy,false);assert.equal(h.page.statusError,false);assert.equal(h.isPlaying(),true);
 });
 test('canceled confirm or picker writes nothing; stale page generation does not open picker',async()=>{

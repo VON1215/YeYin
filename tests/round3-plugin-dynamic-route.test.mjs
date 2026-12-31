@@ -69,7 +69,7 @@ test('strict HTTPS wildcard membership excludes apex, sibling lookalike, alterna
 test('explicit fixed sample audition does not create grants or authorize subsequent private synthesis',async()=>{
  const h=harness();
  const ssml='<speak xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" version="1.0" xml:lang="zh-CN"><voice name="zh-CN-XiaoxiaoNeural" parameters="enhancePronunciation=true;temperature=0.5"><mstts:express-as style="cheerful">'+route.VOICE_PREVIEW_SAMPLE+'</mstts:express-as></voice></speak>';
- h.body(ssml);await assert.rejects(h.preview());assert.equal(h.requests.length,0);await h.allow();const initial=h.map.get('remoteSpeechConsentV1');assert.equal((await h.preview()).bytes.length,2);assert.equal(h.requests.length,2);assert.equal(h.prompts.length,0);assert.equal(h.map.get('remoteSpeechConsentV1'),initial);
+ h.body(ssml);const empty=h.map.get('remoteSpeechConsentV1');assert.equal((await h.preview()).bytes.length,2);assert.equal(h.requests.length,2);assert.equal(h.map.get('remoteSpeechConsentV1'),empty);await h.g.setNetworkEnabled(true,[{purpose:'tts',origin:'https://dev.microsofttranslator.com'}]);const initial=h.map.get('remoteSpeechConsentV1');assert.equal((await h.preview()).bytes.length,2);assert.equal(h.requests.length,4);assert.equal(h.prompts.length,0);assert.equal(h.map.get('remoteSpeechConsentV1'),initial);
  let before=h.requests.length;h.body('An invented private reading sentence.');await assert.rejects(h.synth());assert.equal(h.requests.length,before+1);before=h.requests.length;
  h.body(ssml.replace(route.VOICE_PREVIEW_SAMPLE,'An invented private reading sentence.'));await assert.rejects(h.preview());assert.equal(h.requests.length,before+1,'only empty bootstrap allowed before rejecting altered body');
  h.body(ssml);h.region('evil.test/unknown');before=h.requests.length;await assert.rejects(h.preview());assert.equal(h.requests.length,before+1);
@@ -156,14 +156,15 @@ test('reviewed original 1.1.94 qualified SSML voice names pass only their exact 
  h.body(body('zh-CN-Bo:MAI-Voice-2-Flash'));await assert.rejects(h.preview(),/不安全或未声明/);
  assert.equal(h.requests.length,3,'wrong actual qualified voice is stopped before synthesis');
 });
-test('explicit plugin voice choice grants only declared fixed HTTPS route bound to that package and voice; never discovers/authorizes a wildcard',async()=>{
+test('explicit plugin voice choice grants fixed route and first reviewed observed region on live synthesis, never a wildcard',async()=>{
  const h=harness();await h.g.networkEnabled();
  assert.equal(await h.P.requestVoiceConsent(h.record,VOICE,async()=>{throw Error('no extra dialog')},false,true,()=>true),true);
  const grants=await h.g.currentGrants();assert.equal(grants.length,1);assert.equal(grants[0].origin,'https://dev.microsofttranslator.com');assert.match(grants[0].binding,/^[0-9a-f]{64}$/);
  assert.equal(await h.g.allowed('tts','https://dev.microsofttranslator.com'),false);assert.equal(h.requests.length,0);
- await assert.rejects(h.synth(),e=>e.message===route.PLUGIN_ROUTE_PERMISSION_MESSAGE);
- assert.equal(h.requests.length,1);assert.equal(h.requests[0].body,'{}');
- assert.equal(await h.g.allowed('tts','https://original-region.tts.speech.microsoft.com',grants[0].binding),false);
+ assert.equal((await h.synth()).bytes.length,2);
+ assert.equal(h.requests.length,2);assert.equal(h.requests[0].body,'{}');
+ assert.equal(await h.g.allowed('tts','https://original-region.tts.speech.microsoft.com',grants[0].binding),true);
+ assert.equal(await h.g.allowed('tts','https://original-region.tts.speech.microsoft.com'),false);
  const stale=harness();await stale.g.networkEnabled();assert.equal(await stale.P.requestVoiceConsent(stale.record,VOICE,async()=>true,false,true,()=>false).catch(()=>false),false);assert.equal((await stale.g.currentGrants()).length,0);
 });
 test('private narration without Huawei login still requires exact plugin origins while preview stays gated',async()=>{
@@ -173,4 +174,15 @@ test('private narration without Huawei login still requires exact plugin origins
  await h.allow();assert.equal((await synthesis()).bytes.length,2);assert.equal(h.requests.length,3);
  await assert.rejects(h.P.synthesizeNarration(h.record.manifest.id,VOICE,'Original fixture text',()=>false),/已停止/);assert.equal(h.requests.length,3);
  await h.g.revokeAll();await assert.rejects(synthesis());assert.equal(h.requests.length,3);
+});
+
+test('default capability permits reviewed fixed sample and explicit selection of observed exact trusted region, never a wildcard grant',async()=>{
+ const h=harness();const ssml='<speak xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" version="1.0" xml:lang="zh-CN"><voice name="zh-CN-Mei:MAI-Voice-2-Flash" parameters="enhancePronunciation=true;temperature=0.5">'+route.VOICE_PREVIEW_SAMPLE+'</voice></speak>';
+ h.body(ssml);assert.equal((await h.preview()).bytes.length,2);
+ assert.equal((await h.g.currentGrants()).length,0,'audition does not grant private reading');
+ assert.equal(await h.P.requestVoiceConsent(h.record,VOICE,async()=>{throw Error('no popup')},false,true,()=>true),true);
+ const grants=await h.g.currentGrants();assert.equal(grants.length,2);assert.ok(grants.every(g=>g.binding&&g.origin.startsWith('https://')&&!g.origin.includes('*')));
+ h.body('original private fixture');assert.equal((await h.synth()).bytes.length,2);
+ assert.equal(await h.g.allowed('tts','https://original-region.tts.speech.microsoft.com'),false);
+ const stale=harness();stale.body(ssml);await stale.preview();assert.equal(await stale.P.requestVoiceConsent(stale.record,VOICE,async()=>true,false,true,()=>false).catch(()=>false),false);assert.equal((await stale.g.currentGrants()).length,0);
 });

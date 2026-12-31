@@ -1,3 +1,4 @@
+import { ReadingDataDomainLocalResult } from '../model/ReadingDataValidationTypes';
 import { bookFormatFromName, fixedPageFormat, isComicFormat, isMobiFormat, equivalentBookFormat, COMIC_PARSER_VERSION, FIXED_PDF_PARSER_VERSION } from '../model/BookFormats';
 import { bookTitleFromName, filenameFromUriFallback, cleanWorkTitle, legacyTitleChoice, BOOK_TITLE_FILENAME, BOOK_TITLE_MANUAL, BOOK_TITLE_PRESERVED, comicMetadataCorrection, ComicMetadataCorrection, comicFilenameMetadata, selectWorkTitle, movedFilenameTitle } from '../model/BookFilenameTitle';
 import { common } from '@kit.AbilityKit';
@@ -18,12 +19,13 @@ import { BookSourceAccess } from './BookSourceAccess';
 import { PendingReadingBackup } from './PendingReadingBackup';
 import { PendingReadingDataV2 } from './PendingReadingDataV2';
 import { AccountReadingLocalStore } from './AccountReadingLocalStore';
-import { AccountReadingLocalSnapshot, AccountReadingSettlement } from '../model/AccountReadingSync';
+import { AccountReadingBookTime, AccountReadingLocalSnapshot, AccountReadingSettlement } from '../model/AccountReadingSync';
 import { ProgressSyncRecord, progressSyncIdValid, validateProgressSyncRecord } from '../model/ProgressSync';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
+import { ORPHAN_HISTORY_CANDIDATE_SQL, ORPHAN_HISTORY_PROTECTION_SQL, ORPHAN_HISTORY_MAX_IDS } from '../model/OrphanReadingHistory';
 import { ReadingDataPreference, READING_DATA_PREFERENCE_KEYS, parseReadingDataArchive } from '../model/ReadingDataArchive';
 import { READING_DATA_PREFERENCES_JOURNAL, localPortablePreference, portablePreferenceDefault, storedPortablePreference,
-  preferenceBaseline, preferenceRow, preferenceUpdates, parsePreferenceJournal, replacePreferenceRow } from '../model/ReadingDataPreferences';
+  preferenceBaseline, preferenceRow, preferenceUpdates, localPreferenceUpdates, parsePreferenceJournal, replacePreferenceRow } from '../model/ReadingDataPreferences';
 import { ReadingDataArchive, ReadingDataBook, ReadingDataMetadata, ReadingDataAnnotation, ReadingDataProgress, ReadingDataRevision, readingDataBookIdValid, readingDataBoundedText, readingDataMetadataProjection } from '../model/ReadingDataArchive';
 import { txtAuthorNeedsScan, TXT_AUTHOR_VERSION, epubAuthorNeedsScan, EPUB_AUTHOR_VERSION } from './TxtMetadata';
 import { folderDisplayTitle, folderTitleKey } from './ShelfFolders';
@@ -65,6 +67,8 @@ export class Library {
   private static store: relationalStore.RdbStore | undefined;
   private static pref: preferences.Preferences | undefined;
   private static progressQueue: Promise<void> = Promise.resolve();
+  private static orphanHistoryRunning: boolean = false;
+  private static bookAccessInFlight: number = 0;
   private static accountReading?: AccountReadingSession;
   private static accountReadingGeneration: number = 0;
   private static accountReadingOwnerEpoch: number = 0;
@@ -141,17 +145,53 @@ export class Library {
     }
     const displayOptions=await Promise.all([Library.pref.get('animation','none'),Library.pref.get('traditional',false),Library.pref.get('fontFamily','')]);
     Library.style.animation=String(displayOptions[0]);Library.style.traditional=displayOptions[1]===true;Library.style.fontFamily=String(displayOptions[2]);
-    const bottomAlignRevision = Number(await Library.pref.get('readerBottomAlignRevision', 0));
-    const hasBottomAlign = await Library.pref.has('bottomAlign');
-    const bottomAlign = resolveReaderBottomAlignPreference(bottomAlignRevision, hasBottomAlign,
-      hasBottomAlign ? (await Library.pref.get('bottomAlign', true)) === true : false);
-    Library.style.bottomAlign = bottomAlign.enabled;
-    if (bottomAlign.needsSave) {
-      await Library.pref.put('bottomAlign', bottomAlign.enabled);
-      await Library.pref.put('readerBottomAlignRevision', Math.max(READER_BOTTOM_ALIGN_REVISION, bottomAlign.revision));
-      await Library.pref.flush();
-    }
+    await Library.migrateReaderBottomAlignPreference(Library.pref,db);
     Library.store = db;
+  }
+  /** Reader bottom alignment is always enabled (N97). Preserve the exact
+   * historical journal of every other preference. An older accepted false
+   * register must become a new true revision, not a raw-only rewrite. */
+  private static async migrateReaderBottomAlignPreference(pref: preferences.Preferences,db: relationalStore.RdbStore): Promise<void> {
+    const bottomAlignRevision = Number(await pref.get('readerBottomAlignRevision', 0));
+    const hasBottomAlign = await pref.has('bottomAlign');
+    const bottomAlign = resolveReaderBottomAlignPreference(bottomAlignRevision, hasBottomAlign,
+      hasBottomAlign ? (await pref.get('bottomAlign', true)) === true : false);
+    Library.style.bottomAlign = bottomAlign.enabled;
+    const rawJournal = String(await pref.get(READING_DATA_PREFERENCES_JOURNAL,''));
+    let journal: ReadingDataArchive;
+    try { journal = parsePreferenceJournal(rawJournal); }
+    catch (_) {
+      // A malformed unrelated journal is not ours to replace. Keep ordinary
+      // reading available and leave explicit backup/sync validation strict.
+      return;
+    }
+    const prior = journal.preferences.find((row: ReadingDataPreference): boolean => row.key === 'bottomAlign');
+    const retireFalse = prior !== undefined && prior.value === false;
+    if (!bottomAlign.needsSave && !retireFalse) { return; }
+    if (prior && retireFalse) {
+      // The initialized RDB is passed in: Library.db() is not published yet.
+      // Observe the old revision to guarantee monotonic counter/time, including
+      // historical remote revisions, before reserving this explicit migration.
+      await ReadingDataRevisionJournal.observeRevision(db,prior.revision);
+      const revision = await ReadingDataRevisionJournal.reserveRevision(db,prior.revision.time+1);
+      replacePreferenceRow(journal,'bottomAlign',preferenceRow('bottomAlign',true,revision));
+    }
+    const keys: string[] = ['bottomAlign','readerBottomAlignRevision'];
+    if (retireFalse) { keys.push(READING_DATA_PREFERENCES_JOURNAL); }
+    const previous: PortablePreferencePrevious[] = [];
+    for (const key of keys) { previous.push(new PortablePreferencePrevious(key,await pref.has(key),await pref.get(key,''))); }
+    try {
+      await pref.put('bottomAlign',true);
+      await pref.put('readerBottomAlignRevision',Math.max(READER_BOTTOM_ALIGN_REVISION,bottomAlign.revision));
+      if (retireFalse) { await pref.put(READING_DATA_PREFERENCES_JOURNAL,JSON.stringify(journal)); }
+      await pref.flush();
+    } catch (_) {
+      try {
+        for (const item of previous) { if (item.had) { await pref.put(item.key,item.value); } else { await pref.delete(item.key); } }
+        await pref.flush();
+      } catch (_) { throw new Error('Bottom alignment migration rollback not confirmed'); }
+      throw new Error('Bottom alignment migration preferences not saved');
+    }
   }
   private static async loadBasicReadingStyle(pref:preferences.Preferences):Promise<void>{
     // Independent, known keys from the same cached Preferences instance.
@@ -272,6 +312,9 @@ export class Library {
     control.check();return await BookTasks.reimportCheck(checks,control);
   }
   static async import(uri: string, automatic: boolean = false, rootUri: string = '',control?:ShelfImportControl,hint?:ShelfImportHashHint,onIdentityReady?:()=>void): Promise<Book> {
+    if (Library.orphanHistoryRunning) { throw new Error('Orphan history cleanup is active'); }
+    Library.bookAccessInFlight++;
+    try {
     control?.check();control?.phase('source');
     const name = Library.fileName(uri);
     const format=bookFormatFromName(name);
@@ -344,6 +387,7 @@ export class Library {
     await Library.writeRebuilt(book, old, true,!automatic);
     if(control){control.outcome=old?'updated':'imported';}
     return book;
+    } finally { Library.bookAccessInFlight--; }
   }
   private static importIndexCurrent(book: Book): boolean {
     if(isMobiFormat(book.format)){
@@ -674,6 +718,9 @@ export class Library {
     return task || Library.prepare(id);
   }
   static async prepare(id: string): Promise<Book> {
+    if (Library.orphanHistoryRunning) { throw new Error('Orphan history cleanup is active'); }
+    Library.bookAccessInFlight++;
+    try {
     const lease=readingSessionGate.begin(id);
     const started = Date.now();
     await Library.resumeAccountReadingScope();
@@ -718,6 +765,7 @@ export class Library {
     readingSessionGate.attach(book,lease);
     console.info('R3OPEN prepareMs=' + (Date.now() - started));
     return book;
+    } finally { Library.bookAccessInFlight--; }
   }
   static async books(rootUri: string = '', includeFolderDetails: boolean = true): Promise<Book[]> {
     await Library.progressQueue.catch(() => {});
@@ -1117,12 +1165,12 @@ export class Library {
     return AccountReadingLocalStore.snapshot(Library.db(), scope, writer, active);
   }
   static async applyAccountReading(scope: string, progress: ProgressSyncRecord[], totalMs: number,
-    syncedLocalMs: number, localTimes: AccountReadingSettlement[], syncedAt: number, guard: () => boolean): Promise<void> {
+    syncedLocalMs: number, localTimes: AccountReadingSettlement[], syncedAt: number, guard: () => boolean, bookTimes: AccountReadingBookTime[]): Promise<void> {
     const state = Library.activeAccountReading();
     if (!state || state.scope !== scope) { throw new Error('阅读同步账号已变化'); }
     const active = (): boolean => state === Library.activeAccountReading() && guard();
     const task = Library.progressQueue.catch(() => {}).then(async (): Promise<void> => {
-      const total = await AccountReadingLocalStore.apply(Library.db(), scope, progress, totalMs, syncedLocalMs, localTimes, syncedAt, active);
+      const total = await AccountReadingLocalStore.apply(Library.db(), scope, progress, totalMs, syncedLocalMs, localTimes, syncedAt, active, bookTimes);
       if (active()) { state.totalMs = total; state.lastSyncAt = syncedAt; }
     });
     Library.progressQueue = task;
@@ -1305,19 +1353,25 @@ export class Library {
   }
   /** Read-only record cards need identity and progress, not the parser arrays. */
   static async readingRecords(active:()=>boolean=():boolean=>true): Promise<ReadingRecord[]> {
+    await Library.resumeAccountReadingScope();
     await Library.progressQueue.catch(() => {});
-    if(!active()){return [];}
-    if(await Library.shelfProjectionAvailable()&&active()){
+    const account=Library.activeAccountReading();
+    const scopedActive=():boolean=>active() && account===Library.activeAccountReading();
+    if(!scopedActive()){return [];}
+    const duration=account?AccountReadingLocalStore.recordDurationSql():'COALESCE(b.read_ms,0)';
+    const joins=account?AccountReadingLocalStore.recordDurationJoinSql():'';
+    const args:relationalStore.ValueType[]=account?[account.scope,account.scope,account.scope]:[];
+    if(await Library.shelfProjectionAvailable()&&scopedActive()){
       try {
-        const suffix=' FROM books b WHERE b.visible=1 AND (b.last_read>0 OR COALESCE(b.read_ms,0)>0) ORDER BY b.last_read DESC,b.rowid DESC';
-        const counts=',COALESCE(b.read_ms,0) AS record_read_ms,COALESCE(b.progress_bp,0) AS record_progress_bp,(SELECT COUNT(*) FROM marks m WHERE m.book_id=b.id) AS record_marks,(SELECT COUNT(*) FROM notes n WHERE n.book_id=b.id) AS record_notes';
-        const rows=await Library.db().querySql('SELECT '+Library.shelfProjectionColumns()+counts+suffix);
+        const suffix=' FROM books b'+joins+' WHERE b.visible=1 AND (b.last_read>0 OR ('+duration+')>0) ORDER BY b.last_read DESC,b.rowid DESC';
+        const counts=','+duration+' AS record_read_ms,COALESCE(b.progress_bp,0) AS record_progress_bp,(SELECT COUNT(*) FROM marks m WHERE m.book_id=b.id) AS record_marks,(SELECT COUNT(*) FROM notes n WHERE n.book_id=b.id) AS record_notes';
+        const rows=await Library.db().querySql('SELECT '+Library.shelfProjectionColumns()+counts+suffix,args);
         const result:ReadingRecord[]=[];
         try {
           if(typeof rows.getRows==='function'){
             let position=0;
-            while(active()){
-              const batch=await rows.getRows(64,position);if(!active()){return [];}
+            while(scopedActive()){
+              const batch=await rows.getRows(64,position);if(!scopedActive()){return [];}
               for(const row of batch){
                 const item=new ReadingRecord();item.book=Library.shelfProjectionBucket(row);
                 item.readMs=Library.shelfProjectionNumber(row['record_read_ms']);item.progressBp=Library.shelfProjectionNumber(row['record_progress_bp']);
@@ -1327,18 +1381,18 @@ export class Library {
             }
             return [];
           }
-          while(active()&&rows.goToNextRow()){
+          while(scopedActive()&&rows.goToNextRow()){
             const item=new ReadingRecord();item.book=Library.shelfProjectionRow(rows);item.readMs=rows.getLong(8);item.progressBp=rows.getLong(9);item.marks=rows.getLong(10);item.notes=rows.getLong(11);result.push(item);
           }
-          return active()?result:[];
+          return scopedActive()?result:[];
         }finally{rows.close();}
-      }catch(_){if(!active()){return [];}}
+      }catch(_){if(!scopedActive()){return [];}}
     }
-    return active()?Library.legacyReadingRecords(active):[];
+    return scopedActive()?Library.legacyReadingRecords(scopedActive,duration,joins,args):[];
   }
-  private static async legacyReadingRecords(active:()=>boolean): Promise<ReadingRecord[]> {
+  private static async legacyReadingRecords(active:()=>boolean,duration:string,joins:string,args:relationalStore.ValueType[]): Promise<ReadingRecord[]> {
     await Library.progressQueue.catch(() => {});
-    const rows = await Library.db().querySql('SELECT b.metadata,b.chapter,b.paragraph,b.last_read,b.character,COALESCE(b.read_ms,0),COALESCE(b.progress_bp,0),(SELECT COUNT(*) FROM marks m WHERE m.book_id=b.id),(SELECT COUNT(*) FROM notes n WHERE n.book_id=b.id) FROM books b WHERE b.visible=1 AND (b.last_read>0 OR COALESCE(b.read_ms,0)>0) ORDER BY b.last_read DESC,b.rowid DESC');
+    const rows = await Library.db().querySql('SELECT b.metadata,b.chapter,b.paragraph,b.last_read,b.character,'+duration+',COALESCE(b.progress_bp,0),(SELECT COUNT(*) FROM marks m WHERE m.book_id=b.id),(SELECT COUNT(*) FROM notes n WHERE n.book_id=b.id) FROM books b'+joins+' WHERE b.visible=1 AND (b.last_read>0 OR ('+duration+')>0) ORDER BY b.last_read DESC,b.rowid DESC',args);
     const result: ReadingRecord[] = [];
     try {
       while (active()&&rows.goToNextRow()) {
@@ -1349,7 +1403,7 @@ export class Library {
         result.push(record);
       }
     } finally { rows.close(); }
-    return result;
+    return active()?result:[];
   }
 
   /** Empty history needs just one candidate, retaining root-first and then
@@ -1412,7 +1466,7 @@ export class Library {
     }
     if(draft.books.length){await ReadingDataRevisionJournal.recordInStoreTransaction(db,draft);}
   }
-  private static async clearPortableReadingData(db: relationalStore.RdbStore,book: Book): Promise<void> {
+  private static async clearPortableReadingData(db: relationalStore.RdbStore,book: Book,recordMetadata: boolean = true,minimumResetTime: number = 0): Promise<void> {
     if (!readingDataBookIdValid(book.id)) { return; }
     const journal = await ReadingDataRevisionJournal.snapshotBookStore(db,book.id);
     const pending = await PendingReadingDataV2.snapshotBookStore(db,book.id);
@@ -1430,13 +1484,13 @@ export class Library {
       const b=cleared(source.parserVersion);
       for (const m of source.marks) { add(b,m.id,false); } for (const n of source.notes) { add(b,n.id,true); }
     }
-    const current=cleared(book.parserVersion); current.metadata=readingDataMetadataProjection(book.title,book.author,book.format,book.importedOrder,false);
+    const current=cleared(book.parserVersion); if (recordMetadata) { current.metadata=readingDataMetadataProjection(book.title,book.author,book.format,book.importedOrder,false); }
     const marks=await db.querySql('SELECT id FROM marks WHERE book_id=?',[book.id]);
     try { while (marks.goToNextRow()) { add(current,marks.getString(0),false); } } finally { marks.close(); }
     const notes=await db.querySql('SELECT id FROM notes WHERE book_id=?',[book.id]);
     try { while (notes.goToNextRow()) { add(current,notes.getString(0),true); } } finally { notes.close(); }
     const draft=new ReadingDataArchive(); byVersion.forEach((b: ReadingDataBook):void=>{draft.books.push(b);});
-    await ReadingDataRevisionJournal.recordInStoreTransaction(db,draft);
+    await ReadingDataRevisionJournal.recordInStoreTransaction(db,draft,minimumResetTime);
     const account = Library.activeAccountReading();
     if (account) {
       for (const cleared of draft.books) {
@@ -1888,7 +1942,7 @@ export class Library {
     }finally{if(relevant){ShelfRevision.markPresentation();}}
   }
 
-  static async restorePortablePreferencesV2(candidate: ReadingDataArchive, guard: () => boolean): Promise<number> {
+  static async restorePortablePreferencesV2(candidate: ReadingDataArchive, guard: () => boolean, allowLegacyDefault: boolean = false, localReport?: ReadingDataDomainLocalResult): Promise<number> {
     const clean = parseReadingDataArchive(JSON.stringify(candidate));
     if (clean.books.length || clean.groups.length || clean.memberships.length || clean.rules.length || clean.globalRulesEnabled.length ||
         clean.preferences.some((row: ReadingDataPreference): boolean => row.key === 'appAppearance')) { throw new Error('Invalid preference scope'); }
@@ -1898,7 +1952,19 @@ export class Library {
       if (!guard()) { throw new Error('Preference operation canceled'); }
       const journal = parsePreferenceJournal(String(await pref.get(READING_DATA_PREFERENCES_JOURNAL,'')));
       const local = await Library.portablePreferencesFrom(pref,journal);
-      const updates = preferenceUpdates(local,clean);
+      const plan = localReport ? localPreferenceUpdates(local,clean) : undefined;
+      if (localReport && plan) { localReport.conflicts+=plan.conflicts; }
+      const updates = plan ? plan.updates : preferenceUpdates(local,clean,allowLegacyDefault);
+      // The explicit local policy has already proved a pristine default;
+      // stamp only the resolved equal-zero conflict, within the serial queue.
+      for (let i = 0; i < updates.length; i++) {
+        const row = updates[i];
+        const prior = local.preferences.find((item: ReadingDataPreference): boolean => item.key === row.key);
+        if (allowLegacyDefault && prior && prior.revision.counter === 0 && row.revision.counter === 0 && prior.value !== row.value) {
+          if (!guard()) { throw new Error('Preference operation canceled'); }
+          updates[i] = preferenceRow(row.key,row.value,await ReadingDataRevisionJournal.reserveRevision(Library.db()));
+        }
+      }
       if (!updates.length) { return; }
       const writes = updates.map((row: ReadingDataPreference): PortablePreferenceWrite =>
         new PortablePreferenceWrite(row.key,storedPortablePreference(row.key,row.value)));
@@ -2073,4 +2139,57 @@ export class Library {
     const rows = await Library.db().querySql('SELECT uri FROM roots'); const result: string[] = [];
     try { while (rows.goToNextRow()) { result.push(rows.getString(0)); } } finally { rows.close(); } return result;
   }
+  /** Guard only the content-entry paths which could make a selected orphan
+   * visible while its history is being reset. No file deletion or sync switch. */
+  static async withOrphanHistoryMaintenance<T>(operation: () => Promise<T>): Promise<T> {
+    if (Library.orphanHistoryRunning || Library.bookAccessInFlight > 0 || Library.readerOpenId) { throw new Error('Book operation active'); }
+    Library.orphanHistoryRunning = true;
+    try { return await operation(); } finally { Library.orphanHistoryRunning = false; }
+  }
+  static async orphanHistoryEligible(id: string): Promise<boolean> {
+    if (!Library.orphanHistoryRunning || !readingDataBookIdValid(id) || Library.readerOpenId===id) { return false; }
+    const rows=await Library.db().querySql(ORPHAN_HISTORY_PROTECTION_SQL,[id,id,id,id,id]);
+    try { return !rows.goToFirstRow(); } finally { rows.close(); }
+  }
+  /** The known reading/annotation tombstones are written before removing
+   * live rows; the lifetime-duration column and all non-reading domains stay. */
+  static async clearOrphanReadingHistory(active: () => boolean): Promise<number> {
+    if (!Library.orphanHistoryRunning) { throw new Error('Cleanup admission missing'); }
+    const task=Library.progressQueue.catch(()=>{}).then(async(): Promise<string[]> => {
+      const check=():void=>{if(!active()){throw new Error('Cleanup canceled');}};
+      const db=Library.db();check();db.beginTransaction();
+      const removed:string[]=[];
+      try {
+        const candidates=await db.querySql(ORPHAN_HISTORY_CANDIDATE_SQL,[ORPHAN_HISTORY_MAX_IDS+1]);const ids:string[]=[];
+        try { while(candidates.goToNextRow()){check();const id=candidates.getString(0);if(!readingDataBookIdValid(id)){continue;}ids.push(id);if(ids.length>ORPHAN_HISTORY_MAX_IDS){throw new Error('Too many history identities');}} }
+        finally{candidates.close();}
+        for(const id of ids){
+          check();if(!(await Library.orphanHistoryEligible(id))){continue;}
+          const row=await db.querySql("SELECT metadata,chapter,paragraph,character,last_read,progress_bp FROM books WHERE id=? AND visible=0",[id]);
+          let book:Book|undefined;let position=false;let minimumTime=0;
+          try{if(row.goToFirstRow()){book=JSON.parse(row.getString(0)) as Book;if(book.id!==id||!Number.isSafeInteger(book.parserVersion)||book.parserVersion<0){throw new Error('Invalid hidden identity');}minimumTime=row.getLong(4);position=minimumTime>0||row.getLong(1)>0||row.getLong(2)>0||row.getDouble(3)>0||row.getLong(5)>0;}}
+          finally{row.close();}
+          const journal=await ReadingDataRevisionJournal.snapshotBookStore(db,id);const pending=await PendingReadingDataV2.snapshotBookStore(db,id);
+          const all=journal.books.concat(pending.books);let live=position;
+          for(const item of all){if(item.progress){minimumTime=Math.max(minimumTime,item.progress.lastRead);live=live||item.progress.lastRead>0||item.progress.chapter>0||item.progress.paragraph>0||item.progress.character>0||item.progress.progressBp>0;}if(item.marks.some(m=>!m.deleted)||item.notes.some(n=>!n.deleted)){live=true;}}
+          const local=await db.querySql('SELECT 1 FROM marks WHERE book_id=? UNION ALL SELECT 1 FROM notes WHERE book_id=? LIMIT 1',[id,id]);
+          try{live=live||local.goToFirstRow();}finally{local.close();}
+          if(!live){continue;}
+          const known=!!book;if(!book){if(!all.length){continue;}book=new Book();book.id=id;book.parserVersion=all[0].parserVersion;}
+          check();if(!(await Library.orphanHistoryEligible(id))){continue;}
+          await Library.clearPortableReadingData(db,book,known,minimumTime);
+          if(known){book.chapter=0;book.paragraph=0;book.character=0;book.lastRead=0;
+            await db.executeSql('UPDATE books SET metadata=?,chapter=0,paragraph=0,character=0,last_read=0,progress_bp=0 WHERE id=? AND visible=0',[JSON.stringify(book),id]);}
+          await db.executeSql('DELETE FROM marks WHERE book_id=?',[id]);await db.executeSql('DELETE FROM notes WHERE book_id=?',[id]);
+          await db.executeSql('DELETE FROM pending_reading_backup WHERE book_id=?',[id]);removed.push(id);
+          check();
+        }
+        check();db.commit();
+      }catch(e){db.rollBack();throw e as Error;}
+      for(const id of removed){readingSessionGate.revoke(id);if(Library.current?.id===id){Library.current=undefined;}RecentReadFeed.invalidate(id);}
+      return removed;
+    });
+    Library.progressQueue=task.then(()=>{},()=>{});return (await task).length;
+  }
+
 }

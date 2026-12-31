@@ -166,6 +166,7 @@ export struct IndexBody {
   @State shelfWidth: number = 360;
   @State shelfHeight: number = 0;
   @State totalReadingMs: number = -1;
+  @StorageProp('huaweiShelfSyncPhase') huaweiShelfSyncPhase: string = '';
   private measuredReadingMs:number=-1;
   @State shelfUiLanguage: string = 'zh-Hans';
   @State query: string = '';
@@ -3638,6 +3639,15 @@ export struct IndexBody {
     }
   }.onAreaChange((_,area)=>this.noteSortCellLayout(book,folderPage,area))
   }
+  private huaweiShelfSyncLabel(): string {
+    if (!this.foreground || !this.appActive || !this.hostVisible) { return ''; }
+    const en=this.shelfUiLanguage==='en'; const traditional=this.shelfUiLanguage==='zh-Hant';
+    if (this.huaweiShelfSyncPhase==='syncing') { return en?'Syncing':traditional?'正在同步':'正在同步'; }
+    if (this.huaweiShelfSyncPhase==='loaded') { return en?'Cloud loaded':traditional?'雲端載入已完成':'云端载入已完成'; }
+    if (this.huaweiShelfSyncPhase==='complete') { return en?'Sync complete':traditional?'同步已完成':'同步已完成'; }
+    return '';
+  }
+
   @Builder shelfPage(folderPage: boolean) {
     Stack({ alignContent: Alignment.TopStart }) {
     Column() {
@@ -3652,7 +3662,10 @@ export struct IndexBody {
               Span(shelfReadingHoursParts(this.totalReadingMs, this.shelfUiLanguage).prefix).fontSize(14).fontWeight(FontWeight.Normal)
               Span(shelfReadingHoursParts(this.totalReadingMs, this.shelfUiLanguage).amount).fontSize(20).fontWeight(FontWeight.Medium)
               Span(shelfReadingHoursParts(this.totalReadingMs, this.shelfUiLanguage).suffix).fontSize(14).fontWeight(FontWeight.Normal)
-            }.id('shelfTotalReadingTime').accessibilityText(shelfReadingHours(this.totalReadingMs, this.shelfUiLanguage))
+              if (this.huaweiShelfSyncLabel()) {
+                Span(' · ' + this.huaweiShelfSyncLabel()).fontSize(11).fontWeight(FontWeight.Normal).fontColor(this.tv().muted)
+              }
+            }.id('shelfTotalReadingTime').accessibilityText(shelfReadingHours(this.totalReadingMs, this.shelfUiLanguage) + (this.huaweiShelfSyncLabel() ? '，' + this.huaweiShelfSyncLabel() : ''))
               .fontColor(this.tv().text).height(SHELF_CONTROL_SIZE).align(Alignment.Start).maxLines(2).layoutWeight(1)
 
           }

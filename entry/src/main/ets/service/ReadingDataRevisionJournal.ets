@@ -58,15 +58,15 @@ export class ReadingDataRevisionJournal {
   static async allocateRevision(transaction: relationalStore.Transaction): Promise<ReadingDataRevision> {
     return await ReadingDataRevisionJournal.allocate(new JournalIo(transaction));
   }
-  private static async allocate(transaction: JournalIo): Promise<ReadingDataRevision> {
+  private static async allocate(transaction: JournalIo,minimumTime: number = 0): Promise<ReadingDataRevision> {
     const c = await ReadingDataRevisionJournal.clock(transaction); const r = new ReadingDataRevision();
-    r.writer = c.writer; r.counter = c.counter+1; r.time = Math.max(Date.now(),c.time+1);
+    r.writer = c.writer; r.counter = c.counter+1; r.time = Math.max(Date.now(),c.time+1,minimumTime);
     validateReadingDataRevision(r);
     await transaction.execute('UPDATE reading_data_revision_clock SET counter=?,last_time=? WHERE singleton=1',[r.counter,r.time]); return r;
   }
-  static async reserveRevision(db: relationalStore.RdbStore): Promise<ReadingDataRevision> {
+  static async reserveRevision(db: relationalStore.RdbStore,minimumTime: number = 0): Promise<ReadingDataRevision> {
     const tx = await db.createTransaction({ transactionType: relationalStore.TransactionType.IMMEDIATE });
-    try { const r = await ReadingDataRevisionJournal.allocateRevision(tx); await tx.commit(); return r; }
+    try { const r = await ReadingDataRevisionJournal.allocate(new JournalIo(tx),minimumTime); await tx.commit(); return r; }
     catch (_) { try { await tx.rollback(); } catch (_) {} throw new Error('Reading data revision allocation failed'); }
   }
   /** View a genuinely accepted remote mutation. Later local edits use the
@@ -235,11 +235,11 @@ export class ReadingDataRevisionJournal {
   static async recordInTransaction(transaction: relationalStore.Transaction,draft: ReadingDataArchive): Promise<ReadingDataArchive> {
     return await ReadingDataRevisionJournal.recordIo(new JournalIo(transaction),draft);
   }
-  static async recordInStoreTransaction(db: relationalStore.RdbStore,draft: ReadingDataArchive): Promise<ReadingDataArchive> {
-    return await ReadingDataRevisionJournal.recordIo(new JournalIo(undefined,db),draft);
+  static async recordInStoreTransaction(db: relationalStore.RdbStore,draft: ReadingDataArchive,minimumTime: number = 0): Promise<ReadingDataArchive> {
+    return await ReadingDataRevisionJournal.recordIo(new JournalIo(undefined,db),draft,minimumTime);
   }
-  private static async recordIo(transaction: JournalIo,draft: ReadingDataArchive): Promise<ReadingDataArchive> {
-    const r = await ReadingDataRevisionJournal.allocate(transaction);
+  private static async recordIo(transaction: JournalIo,draft: ReadingDataArchive,minimumTime: number = 0): Promise<ReadingDataArchive> {
+    const r = await ReadingDataRevisionJournal.allocate(transaction,minimumTime);
     const next = ReadingDataRevisionJournal.stamp(draft,r);
     await ReadingDataRevisionJournal.persist(transaction,next); return next;
   }

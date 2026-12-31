@@ -10,7 +10,7 @@ const pluginsSource=fs.readFileSync(new URL('../entry/src/main/ets/service/Plugi
 const flush=async()=>{for(let i=0;i<80;i++)await Promise.resolve();};
 const record=()=>({manifest:{id:'original.test',domains:['login.example.test','api.example.test'],permissions:['webview.verify','secrets','network','tts'],actions:[{handler:'login'}],contributes:{tts:{handler:'synthesize'}},settings:[]},directory:'/original-fixture'});
 function harness(spec={url:'https://login.example.test/start',callbackUrlPrefix:'https://login.example.test/callback',detail:true},codeOnly=false,debug=true){
- const storage=new Map(), secrets=new Map(), settings=new Map(), sessions=[],requests=[],diagnostics=[],nativeStages=[],timers=new Map();let nextTimer=0;const r=record();let published;
+ const storage=new Map(), secrets=new Map(), settings=new Map(), sessions=[],requests=[],diagnostics=[],nativeStages=[],timers=new Map();let nextTimer=0;const r=record();let published;let priorGrant=true;
  const appStorage={setOrCreate(key,value){storage.set(key,value);if(key==='pluginLoginRequest'&&value)published?.(JSON.parse(value));}};
  class JSScriptSessionOptions{}
  class JSScriptSession{
@@ -27,7 +27,7 @@ function harness(spec={url:'https://login.example.test/start',callbackUrlPrefix:
   async evaluateBinary(){return{success:true,bytes:new Uint8Array([1,2,3,4])};}
   cancel(){} release(){this.released=true;}
  }
- const context={GeneratedServiceGate:{async require(){return 1},current(){return true},assert(){}},...pluginRouteFixture,DEBUG:debug,console:{warn(value){diagnostics.push(String(value));}},hilog:{warn(domain,tag,format,line){nativeStages.push({domain,tag,format,line});}},JSScriptSession,JSScriptSessionOptions,RemoteSpeechConsent:{transportSupported(){return true},generation(){return 0},current(){return true},async requireNetworkEnabled(){},subscribeNetworkDisabled(){return()=>{}},actualOrigin(url){return new URL(url).origin;},pluginOrigins(domains){return domains.filter(domain=>!domain.includes('*')).map(domain=>'https://'+domain);},async require(purpose,origin){assert.equal(purpose,'tts');if(!['https://api.example.test','https://login.example.test','https://oauth-login.cloud.huawei.com'].includes(origin))throw Error('no fixture permission');}},pluginHttpsHost,validateLoginContract,loginCallbackMatches,loginContractResult,pluginActionExpression,pluginSynthesisExpression,blockedLoginDiagnostic,reviewedHuaweiLoginPage,
+ const context={GeneratedServiceGate:{async require(){return 1},current(){return true},assert(){}},...pluginRouteFixture,DEBUG:debug,console:{warn(value){diagnostics.push(String(value));}},hilog:{warn(domain,tag,format,line){nativeStages.push({domain,tag,format,line});}},JSScriptSession,JSScriptSessionOptions,RemoteSpeechConsent:{transportSupported(){return true},generation(){return 0},current(){return true},async requireNetworkEnabled(){},subscribeNetworkDisabled(){return()=>{}},actualOrigin(url){return new URL(url).origin;},pluginOrigins(domains){return domains.filter(domain=>!domain.includes('*')).map(domain=>'https://'+domain);},async require(purpose,origin){assert.equal(purpose,'tts');if(!priorGrant||!['https://api.example.test','https://login.example.test','https://oauth-login.cloud.huawei.com'].includes(origin))throw Error('no fixture permission');}},pluginHttpsHost,validateLoginContract,loginCallbackMatches,loginContractResult,pluginActionExpression,pluginSynthesisExpression,blockedLoginDiagnostic,reviewedHuaweiLoginPage,
   Library:{context:{resourceManager:{async getRawFileContent(){return new Uint8Array();}}},async setting(key,fallback){return key==='plugins'?JSON.stringify([r]):(settings.get(key)??fallback);},async setSetting(key,value){settings.set(key,value);}},
   SecureStore:{async set(key,value){secrets.set(key,value);},async get(key){return secrets.get(key)??'';}},PluginFiles:{async script(){return ''; }},
   AppStorage:appStorage,util:{generateRandomUUID(){return 'original-id-'+(++nextTimer);},TextDecoder:{create(){return {decodeToString(bytes){return new TextDecoder().decode(bytes);}};}},TextEncoder:class{encodeInto(value){return new TextEncoder().encode(value);}},Base64Helper:class{encodeToStringSync(bytes){return Buffer.from(bytes).toString('base64');}}},
@@ -35,7 +35,7 @@ function harness(spec={url:'https://login.example.test/start',callbackUrlPrefix:
   setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);}
  };
  const code=pluginsSource.replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'')+'\nglobalThis.service=Plugins;';vm.runInNewContext(stripTypeScriptTypes(code),context);
- return {service:context.service,r,storage,secrets,sessions,requests,diagnostics,nativeStages,timers,onPublish(fn){published=fn;}};
+ return {service:context.service,r,priorGrant:v=>priorGrant=v,storage,secrets,sessions,requests,diagnostics,nativeStages,timers,onPublish(fn){published=fn;}};
 }
 test('R3 callback matching validates origin and path, rejects hostile and unsafe addresses',()=>{
  const prefix='https://login.example.test/callback';
@@ -247,4 +247,14 @@ test('actual post-trust Huawei oauth-login1 redirect is WebView-only for pinned 
  await assert.rejects(h.service.host(h.r,'http',JSON.stringify({url:target}),true));assert.equal(h.requests.length,0);assert.equal(h.secrets.size,0);
  h.service.cancelLogin(l.requestId);await assert.rejects(action);
  const other=harness();const pending=other.service.action(other.r,'login');await flush();const current=JSON.parse(other.storage.get('pluginLoginRequest'));assert.equal(other.service.loginNavigation(target,current.requestId,true),true);other.service.cancelLogin(current.requestId);await pending;
+});
+test('explicit declared config/login works with default capability and zero previous grants, but no background or unrelated host authorization',async()=>{
+ const h=harness();h.priorGrant(false);h.onPublish(login=>h.service.finishLogin('https://login.example.test/callback?code=ORIGINAL',login.requestId));
+ assert.equal(JSON.parse(await h.service.action(h.r,'login')),'original login saved');
+ assert.equal(h.requests.length,0);
+ await assert.rejects(h.service.host(h.r,'http',JSON.stringify({url:'https://api.example.test/status',headers:{}}),true));
+ const invalid=harness({url:'https://notdeclared.example.test/start'});invalid.priorGrant(false);
+ await assert.rejects(invalid.service.action(invalid.r,'login'));assert.equal(invalid.requests.length,0);assert.equal(invalid.secrets.size,0);
+ const wildcard=harness();wildcard.priorGrant(false);wildcard.r.manifest.domains=['*.example.test'];
+ await assert.rejects(wildcard.service.action(wildcard.r,'login'));assert.equal(wildcard.requests.length,0);
 });

@@ -23,8 +23,8 @@ test('Duokan guide follows three on-device conversion steps and the unified impo
 test('one unified import action, guide underneath, no separate DB or reading-only entry',()=>{
  assert.match(page,/@State migrationGuideExpanded: boolean = false/);
  assert.doesNotMatch(page,/duokanProgressOnly|chooseDuokanScope|\.id\('duokanImport'\)|仅迁移阅读记录|仅阅读记录/);
- const a=page.indexOf(".id('readingCompositeV3Import')"),b=page.indexOf(".id('duokanMigrationGuideToggle')"),c=page.indexOf(".id('duokanMigrationGuideText')"),d=page.indexOf('if (this.unresolvedCount>0)',a);
- assert.ok(a<b&&b<c&&c<d);
+ const a=page.indexOf(".id('readingCompositeV3Import')"),b=page.indexOf(".id('duokanMigrationGuideToggle')"),c=page.indexOf(".id('duokanMigrationGuideText')");
+ assert.ok(a<b&&b<c);assert.doesNotMatch(page,/localUnresolvedAnnotationCount|refreshUnresolvedCount|unresolvedCount/);
  const guide=page.slice(b,c);
  assert.match(guide,/minHeight: 44/);
  assert.match(guide,/this\.migrationGuideExpanded = !this\.migrationGuideExpanded/);
@@ -44,7 +44,7 @@ test('import detects bytes before routing to strict parser, then shares preview 
  assert.match(m,/UnresolvedAnnotationStore\.preview[\s\S]*?ReadingDataCompositeOperationsV3\.preview[\s\S]*?if\(answer.index!==1\|\|!active\(\)\)\{return;\}[\s\S]*?restoreLocal\(decoded.archive,selection,active,true,decoded.unresolved\)/);
  assert.doesNotMatch(m,/writeFile\(|WebDavSync|https?:\/\/|\.endsWith\(|baseline\.progressOnly\s*=/);
 });
-function importHarness({kind='sqlite',uri='fixture.json',cancelPicker=false,approve=false,invalidSchema=false,hideAfterPicker=false,resumeAfter=2,disposeDuringWait=false}={}){
+function importHarness({kind='sqlite',uri='fixture.json',cancelPicker=false,approve=false,invalidSchema=false,hideAfterPicker=false,resumeAfter=2,disposeDuringWait=false,unresolvedConflict=0,failUnresolved=false}={}){
  const events=[];let waitCount=0;
  const decoded={archive:{},unresolved:{records:[{}]},legacyVersion:0};
  const context={
@@ -57,14 +57,14 @@ function importHarness({kind='sqlite',uri='fixture.json',cancelPicker=false,appr
    convertDuokanDatabase:async(_context,selectedUri,_books,active,onProgress,baseline)=>{assert.ok(active());assert.deepEqual(baseline.reading,{books:['existing']});assert.deepEqual(baseline.unresolved,{records:['prior']});events.push(['convert',selectedUri,baseline.progressOnly]);if(invalidSchema)throw Error('not Duokan');onProgress({positionRecords:4,importedPositions:2,skippedPositions:1,preservedNewerPositions:1,importedDurations:0,preservedExistingAnnotations:8});return 'local-fixture';},
    decodeLocalReadingDataV4:()=>{events.push(['decode']);return decoded;},
    LocalReadingDataFileV4:{detectFileKind:async(selectedUri)=>{events.push(['sniff',selectedUri]);return kind;},readFile:async()=>{events.push(['read-json']);if(invalidSchema)throw Error('invalid JSON');return decoded;}},
-   ReadingDataCompositeOperationsV3:{restoreBlockReason:async()=>'ready',preview:async()=>{events.push(['preview']);return{};},restoreLocal:async(_archive,_selection,_active,_validate,unresolved)=>{assert.equal(unresolved,decoded.unresolved);events.push(['preview-unresolved'],['restore-portable'],['restore-unresolved']);return{complete:true,unresolvedChanges:1};}},
-   UnresolvedAnnotationStore:{snapshot:async()=>{events.push(['snapshot-unresolved']);return {records:['prior']};},preview:async()=>{events.push(['preview-unresolved']);return 1;},restore:async()=>{events.push(['restore-unresolved']);return 1;}},
+   ReadingDataCompositeOperationsV3:{restoreBlockReason:async()=>'ready',preview:async()=>{events.push(['preview']);return{};},restoreLocal:async(_archive,_selection,_active,_validate,unresolved)=>{assert.equal(unresolved,decoded.unresolved);events.push(['preview-unresolved'],['restore-portable'],['restore-unresolved']);return{complete:true,unresolvedChanges:1,unresolvedConflicts:unresolvedConflict};}},
+   UnresolvedAnnotationStore:{snapshot:async()=>{events.push(['snapshot-unresolved']);return {records:['prior']};},previewLocal:async()=>{events.push(['preview-unresolved']);if(failUnresolved)throw Error('synthetic sensitive detail');return {added:1,updated:0,conflicts:unresolvedConflict};}},
    compositeV3Present:()=>'',compositeV3PreviewText:()=>'',compositeV3ResultText:()=>'',$r:x=>x
  };
  const a=page.indexOf('  private async importCompositeV3('),b=page.indexOf('  build()',a);
  vm.createContext(context);vm.runInContext(stripTypeScriptTypes('class H{'+page.slice(a,b)+'};globalThis.H=H;'),context);
  const h=Object.assign(new context.H(),{busy:false,pageShown:true,generation:0,uiLanguage:'zh-Hans',v3:(a)=>a,context:()=>({}),chooseV3:async()=>({}),refreshUnresolvedCount:async()=>{},
-  duokanProgressText(summary){events.push(['summary',summary.importedPositions,summary.skippedPositions,summary.preservedNewerPositions]);return 'summary';},getUIContext:()=>({getPromptAction:()=>({showDialog:async()=>{events.push(['confirm']);return{index:approve?1:0};}})})});
+  duokanProgressText(summary){events.push(['summary',summary.importedPositions,summary.skippedPositions,summary.preservedNewerPositions]);return 'summary';},getUIContext:()=>({getPromptAction:()=>({showDialog:async(options)=>{h.lastDialog=options;events.push(['confirm']);return{index:approve?1:0};}})})});
  return {h,events,waits:()=>waitCount};
 }
 test('actual unified route ignores suffix, rejects invalid files before merge, and cancels without writes',async()=>{
@@ -93,4 +93,11 @@ test('valid picker result waits for the same page to resume before read and prev
  assert.equal(resumed.waits(),2);assert.ok(resumed.events.some(e=>e[0]==='preview'));assert.equal(resumed.events.some(e=>e[0]==='restore-portable'),false);assert.equal(resumed.h.busy,false);
  const disposed=importHarness({kind:'json',hideAfterPicker:true,disposeDuringWait:true,approve:true});await disposed.h.importCompositeV3();assert.equal(disposed.waits(),1);assert.equal(disposed.events.some(e=>e[0]==='sniff'),false);
  const timedOut=importHarness({kind:'json',hideAfterPicker:true,resumeAfter:99,approve:true});await timedOut.h.importCompositeV3();assert.equal(timedOut.waits(),50);assert.equal(timedOut.events.some(e=>e[0]==='sniff'),false);assert.equal(timedOut.h.busy,false);
+});
+
+test('local sidecar conflict reports count but permits other domains, and preflight error identifies stage without leaking raw exception',async()=>{
+ const yes=importHarness({kind:'json',approve:true,unresolvedConflict:2});await yes.h.importCompositeV3();
+ assert.match(yes.h.lastDialog.message,/标注冲突.*原备份：2/);assert.match(yes.h.status,/标注冲突.*原备份：2/);assert.ok(yes.events.some(e=>e[0]==='restore-portable'));assert.doesNotMatch(yes.h.lastDialog.message,/未定位标注变更/);assert.doesNotMatch(yes.h.status,/已保留未定位标注/);
+ const failed=importHarness({kind:'json',failUnresolved:true});await failed.h.importCompositeV3();
+ assert.match(failed.h.status,/未定位历史标注预检未完成/);assert.doesNotMatch(failed.h.status,/synthetic sensitive detail/);assert.ok(!failed.events.some(e=>e[0]==='confirm'||e[0]==='restore-portable'));
 });

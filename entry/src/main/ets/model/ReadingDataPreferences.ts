@@ -66,14 +66,45 @@ export function preferenceBaseline(key: string, current: PortablePreferenceValue
   if (old && old.value !== current) { throw new Error('Portable preference revision no longer matches local value'); }
   return old || preferenceRow(key,current);
 }
-export function preferenceUpdates(local: ReadingDataArchive, incoming: ReadingDataArchive): ReadingDataPreference[] {
+/** Local, explicitly selected backup preference restoration may resolve only a
+ * genuine unversioned, pristine default. No automatic provider uses this. */
+export function legacyDefaultPreferenceConflict(previous: ReadingDataPreference, row: ReadingDataPreference): boolean {
+  return previous.key === row.key && previous.revision.counter === 0 && row.revision.counter === 0 &&
+    previous.value === portablePreferenceDefault(previous.key) && previous.value !== row.value;
+}
+export function preferenceUpdates(local: ReadingDataArchive, incoming: ReadingDataArchive, allowLegacyDefault: boolean = false): ReadingDataPreference[] {
   const updates: ReadingDataPreference[] = [];
   for (const row of incoming.preferences) {
+    // N97 retired the switch: old off values are portable for archive compatibility, not applicable to the current reader.
+    if (row.key === 'bottomAlign' && row.value === false) { continue; }
     const previous = local.preferences.find((item: ReadingDataPreference): boolean => item.key === row.key);
     if (!previous) { updates.push(row); continue; }
     const order = compareReadingDataRevision(previous.revision,row.revision);
-    if (order === 0 && previous.value !== row.value) { throw new Error('Portable preference conflict requires explicit resolution'); }
+    if (order === 0 && previous.value !== row.value) {
+      if (allowLegacyDefault && legacyDefaultPreferenceConflict(previous,row)) { updates.push(row); continue; }
+      throw new Error('Portable preference conflict requires explicit resolution');
+    }
     if (order < 0) { updates.push(row); }
   }
   return updates;
+}
+
+export class LocalPreferenceUpdates {
+  updates: ReadingDataPreference[] = []; conflicts: number = 0;
+}
+/** Local explicit restore only: compare each register independently. A reused
+ * revision or genuinely equal cross-writer time cannot identify a newer edit. */
+export function localPreferenceUpdates(local: ReadingDataArchive,incoming: ReadingDataArchive): LocalPreferenceUpdates {
+  const out=new LocalPreferenceUpdates();
+  for(const row of incoming.preferences){
+    if(row.key==='bottomAlign'&&row.value===false){continue;}
+    const prior=local.preferences.find((item:ReadingDataPreference):boolean=>item.key===row.key);
+    if(!prior){out.updates.push(row);continue;}
+    if(prior.revision.writer&&prior.revision.writer===row.revision.writer&&prior.revision.counter===row.revision.counter&&prior.revision.time!==row.revision.time){out.conflicts++;continue;}
+    if(legacyDefaultPreferenceConflict(prior,row)){out.updates.push(row);continue;}
+    if(prior.revision.time===row.revision.time&&prior.value!==row.value&&
+      (prior.revision.writer!==row.revision.writer||prior.revision.counter===row.revision.counter)){out.conflicts++;continue;}
+    if(compareReadingDataRevision(prior.revision,row.revision)<0){out.updates.push(row);}
+  }
+  return out;
 }

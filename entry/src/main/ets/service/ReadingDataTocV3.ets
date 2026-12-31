@@ -6,11 +6,15 @@ import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { Book, PARSER_VERSION, EPUB_PARSER_VERSION } from '../model/Books';
 import { EpubTocEntry, EPUB_TOC_VERSION, decodeCollapsedToc } from '../model/EpubToc';
 import { TXT_TOC_VERSION } from './TxtStructure';
-import { readingDataBookIdValid, readingDataUtf8Bytes } from '../model/ReadingDataArchive';
+import { readingDataBookIdValid, readingDataUtf8Bytes, compareReadingDataRevision } from '../model/ReadingDataArchive';
 import { TocDataV3Archive, TocDataV3Record, TOC_DATA_V3_MAX_BYTES, TOC_DATA_V3_MAX_RECORDS,
   tocDataV3Record, tocDataV3Key, tocDataV3Collapsed, tocDataMatchesGroups,
   parseTocDataV3, mergeTocDataV3 } from '../model/ReadingDataTocV3';
 
+import { ReadingDataDomainLocalResult } from '../model/ReadingDataValidationTypes';
+class TocLocalMergePlan {
+  rows: TocDataV3Record[] = []; result: ReadingDataDomainLocalResult = new ReadingDataDomainLocalResult();
+}
 class TocStoreBudget { count: number = 0; bytes: number = 0; }
 /** Separate V3-only typed domain. Exact epoch/scope rows survive missing books;
  * no synthetic source or pagination record is ever created. */
@@ -111,6 +115,44 @@ export class ReadingDataTocV3 {
       for (const row of changes) { ReadingDataTocV3.guard(active); await ReadingDataRevisionJournal.observe(tx,row.revision); await ReadingDataTocV3.write(tx,row); }
       await ReadingDataTocV3.budget(tx); ReadingDataTocV3.guard(active); await tx.commit(); return changes.length;
     } catch (e) { try { await tx.rollback(); } catch (_) {} throw new Error((e as Error).message); }
+  }
+  /** Explicit local restore only: isolate each unprovable exact-scope change.
+   * Structural validation, revision ordering, journal and transaction stay strict. */
+  private static async planLocal(tx: relationalStore.Transaction,incoming: TocDataV3Archive,active:()=>boolean):Promise<TocLocalMergePlan> {
+    const before=await ReadingDataTocV3.all(tx); const clean=parseTocDataV3(JSON.stringify(incoming));
+    const old=new Map<string,TocDataV3Record>();
+    for(const row of before.records){old.set(tocDataV3Key(row),row);}
+    const plan=new TocLocalMergePlan(); const accepted=new TocDataV3Archive();
+    for(const row of clean.records){
+      ReadingDataTocV3.guard(active);const prior=old.get(tocDataV3Key(row));
+      if(prior){
+        if(row.revision.writer&&row.revision.writer===prior.revision.writer&&row.revision.counter===prior.revision.counter&&row.revision.time!==prior.revision.time){
+          plan.result.conflicts++;continue;
+        }
+        const order=compareReadingDataRevision(row.revision,prior.revision);
+        if(order===0){if(JSON.stringify(row)!==JSON.stringify(prior)){plan.result.conflicts++;}continue;}
+        if(order<0){continue;}
+      }
+      const groups=await ReadingDataTocV3.groups(tx,row);
+      if(groups!==undefined&&!tocDataMatchesGroups(row,groups)){plan.result.conflicts++;continue;}
+      accepted.records.push(row);
+    }
+    // Enforce the same total archive budget and unique exact identities.
+    mergeTocDataV3(before,accepted);
+    plan.rows=accepted.records;plan.result.changes=plan.rows.length;return plan;
+  }
+  static async previewLocal(archive:TocDataV3Archive,active:()=>boolean):Promise<ReadingDataDomainLocalResult>{
+    await ReadingDataTocV3.saveTail.catch(()=>{});ReadingDataTocV3.guard(active);const tx=await ReadingDataTocV3.begin(false);
+    try{const plan=await ReadingDataTocV3.planLocal(tx,archive,active);ReadingDataTocV3.guard(active);await tx.commit();return plan.result;}
+    catch(e){try{await tx.rollback();}catch(_){}throw new Error((e as Error).message);}
+  }
+  static async restoreLocal(archive:TocDataV3Archive,active:()=>boolean):Promise<ReadingDataDomainLocalResult>{
+    await ReadingDataTocV3.saveTail.catch(()=>{});ReadingDataTocV3.guard(active);const tx=await ReadingDataTocV3.begin(true);
+    try{
+      const plan=await ReadingDataTocV3.planLocal(tx,archive,active);
+      for(const row of plan.rows){ReadingDataTocV3.guard(active);await ReadingDataRevisionJournal.observe(tx,row.revision);await ReadingDataTocV3.write(tx,row);}
+      await ReadingDataTocV3.budget(tx);ReadingDataTocV3.guard(active);await tx.commit();return plan.result;
+    }catch(e){try{await tx.rollback();}catch(_){}throw new Error((e as Error).message);}
   }
   /** Preserve old unversioned preferences only as the local UI fallback. They
    * did not store their original parser epoch, so export never certifies one. */

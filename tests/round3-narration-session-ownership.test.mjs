@@ -12,6 +12,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
 async function waitFor(fn){for(let i=0;i<100;i++){if(fn())return;await tick();}assert.fail('not reached');}
 function harness(extras={}){
  const events=[],ctx={readingSessionGate:new ReadingSessionGate(),DownloadFailureCache,console:{info(){},warn(){}},setTimeout,clearTimeout,
+   AnalysisClient:{activationGeneration:()=>0},
    AudioBackground:{async start(){},async stop(){},async setPlaying(){},async prepareResume(){return true}},
    LocalSynthesis:{cancel(){events.push('cancel')}},Plugins:{release(){}},Library:{async bindAccountReadingSession(){},copyAccountReadingOwner(){},async progress(){},async setting(){return 'false'},context:{cacheDir:'fixture'}},
    audio:{getAudioManager(){return{getSessionManager(){return{async activateAudioSession(){events.push('focus')},async deactivateAudioSession(){events.push('release')}}}}},AudioConcurrencyMode:{CONCURRENCY_DEFAULT:0},
@@ -92,7 +93,7 @@ test('prefetch never publishes a future anchor and a stopped segment cannot writ
  const pending=deferred();let waiting=false,writes=0;
  class Buffer{cancel(){}prefetch(){}take(){waiting=true;return pending.promise}}
  const h=harness({AudioBuffer:Buffer,ReplacementStore:{async snapshot(){return {rules:[]}}},
-   Library:{progress(){writes++;return Promise.resolve()}}});
+   Library:{async setting(){return 'false'},progress(){writes++;return Promise.resolve()}}});
  const S=h.S;S.token=1;S.parts=async()=>[{turn:{paragraph:7},character:4,voice:{provider:'local'},role:{name:'fixture'}}];
  const source={...book};const old=S.run(source,1,0);await waitFor(()=>waiting);
  assert.equal(S.activeBook.paragraph,0);assert.equal(S.activeBook.character,0);assert.equal(writes,0);

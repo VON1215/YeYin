@@ -11,6 +11,7 @@ import { util } from '@kit.ArkTS';
 import { Library } from '../service/Library';
 import { AppAppearance } from '../service/AppAppearance';
 import { HuaweiAccount, HuaweiAccountStatus } from '../service/HuaweiAccount';
+import { OrphanReadingHistoryCleanup } from '../service/OrphanReadingHistoryCleanup';
 import { HuaweiCloudProgressStatus } from '../service/HuaweiCloudProgress';
 import { HuaweiAccountReadingSync } from '../service/HuaweiAccountReadingSync';
 import { Plugins } from '../service/Plugins';
@@ -90,7 +91,12 @@ export struct SettingsContent {
   private huaweiAvatarUri: string = '';
   private huaweiAvatarGeneration: number = -1;
   @State huaweiAccountBusy: boolean = false;
+  @State orphanHistoryClearing: boolean = false;
   private huaweiAccountRestoring: boolean = false;
+  private profileLoginRouteIntent: number = 0;
+  private profileLoginPendingGeneration: number = -1;
+  private profileLoginPendingIntent: number = -1;
+  private profileLoginRunning: boolean = false;
   private huaweiRestoreGeneration: number = 0;
   @StorageProp('readingAppActive') @Watch('onAccountAppActive') accountAppActive: boolean = true;
   @StorageProp('huaweiAccountDisplayRevision') @Watch('onHuaweiAccountDisplay') huaweiDisplayRevision: number = 0;
@@ -152,6 +158,8 @@ export struct SettingsContent {
   private controller: webview.WebviewController | undefined = undefined;
   private pluginActionActive: boolean = false;
   private disposed: boolean = false;
+  private communityLinkOpening: boolean = false;
+  private communityLinkGeneration: number = 0;
   private scroller: Scroller = new Scroller();
   aboutToAppear(): void {
     this.updateNavigationInset();
@@ -181,6 +189,7 @@ export struct SettingsContent {
     else if (this.pageActive) { this.hideSettingsPage(); }
   }
   private hideSettingsPage(): void {
+    this.communityLinkGeneration++;
     // Native horizontal OUT can still render this page after onPageHide.
     // Keep its authenticated avatar; EntryAbility background/logout owns release.
     this.pageActive = false; this.settingsReadStarted = false;
@@ -218,7 +227,7 @@ export struct SettingsContent {
   private settingsUsable(): boolean { return this.ready && !this.preferencesPending && !this.loading && !this.loadError && !this.disposed; }
   private settingsSaving(): boolean {
     return this.shelfSaving || this.languageSaving || this.pageMotionSaving || this.volumePagesSaving ||
-      this.hideReadingStatusBarSaving || this.screenTimeoutSaving || this.mixSaving || this.appearanceSaving || this.huaweiAccountBusy || this.huaweiSyncBusy || this.privacyRevokeSaving;
+      this.hideReadingStatusBarSaving || this.screenTimeoutSaving || this.mixSaving || this.appearanceSaving || this.huaweiAccountBusy || this.profileLoginRunning || this.huaweiSyncBusy || this.privacyRevokeSaving || this.orphanHistoryClearing;
   }
   private seedSettingsDisplay(): void {
     // The first frame may show a previously verified value, but it must never
@@ -320,12 +329,15 @@ export struct SettingsContent {
     return this.t(mode === 'light' ? '始终使用浅色应用界面' : mode === 'dark' ? '始终使用深色应用界面' : '根据系统设置自动切换');
   }
   private openAccountPage(): void {
+    if (this.profileLoginPendingGeneration >= 0) { this.cancelProfileLoginContinuation(); }
     this.onOpen('Settings', settingsIslandParams('account'));
   }
   private openWebDavSettings(): void {
+    if (this.profileLoginPendingGeneration >= 0) { this.cancelProfileLoginContinuation(); }
     this.onOpen('WebDavSettings', settingsIslandParams());
   }
   private openDataStorage(): void {
+    if (this.profileLoginPendingGeneration >= 0) { this.cancelProfileLoginContinuation(); }
     this.onOpen('DataStorage', settingsIslandParams());
   }
   private onAccountAppActive(): void {
@@ -337,6 +349,7 @@ export struct SettingsContent {
       this.huaweiAvatar = undefined; this.huaweiAvatarUri = ''; this.huaweiAvatarGeneration = -1; this.huaweiAvatarFailedUri = '';
       return;
     }
+    if (this.profileLoginPendingGeneration >= 0) { this.continueProfileLogin().catch(() => {}); }
     if (!this.pageActive || this.navigationShown === false || (this.huaweiAccountBusy && !this.huaweiAccountRestoring)) { return; }
     this.huaweiAccountStatus = HuaweiAccount.status();
     this.refreshHuaweiAvatar();
@@ -362,6 +375,39 @@ export struct SettingsContent {
     }
     return this.t(this.huaweiAccountStatus.message || '未登录华为账号');
   }
+  private cancelProfileLoginContinuation(): void {
+    this.profileLoginRouteIntent++;
+    this.profileLoginPendingGeneration = -1; this.profileLoginPendingIntent = -1;
+  }
+  private profileLoginRouteActive(): boolean {
+    return !this.disposed && this.pageActive && this.accountAppActive && this.navigationShown;
+  }
+  private async continueProfileLogin(): Promise<void> {
+    const generation = this.profileLoginPendingGeneration; const intent = this.profileLoginPendingIntent;
+    if (generation < 0 || this.profileLoginRunning || !this.profileLoginRouteActive()) { return; }
+    if (generation !== HuaweiAccount.sessionGeneration() || intent !== HuaweiAccount.loginIntentGeneration() ||
+        HuaweiAccount.status().phase !== 'authorized') { this.cancelProfileLoginContinuation(); return; }
+    const route = this.profileLoginRouteIntent;
+    this.profileLoginRunning = true;
+    try {
+      await HuaweiAccount.profileAfterLogin(this.getUIContext().getHostContext() as common.UIAbilityContext, generation,
+        (): boolean => this.profileLoginRouteActive() && this.profileLoginRouteIntent === route &&
+          this.profileLoginPendingGeneration === generation && intent === HuaweiAccount.loginIntentGeneration());
+      if (this.profileLoginRouteIntent !== route || generation !== HuaweiAccount.sessionGeneration() || intent !== HuaweiAccount.loginIntentGeneration()) { return; }
+      if (!HuaweiAccount.profileAfterLoginPending(generation)) { this.profileLoginPendingGeneration = -1; this.profileLoginPendingIntent = -1; }
+      HuaweiAccount.warmAvatar(this.getUIContext().getHostContext() as common.UIAbilityContext).catch(() => {});
+      if (this.profileLoginRouteActive()) { this.huaweiAccountStatus = HuaweiAccount.status(); this.refreshHuaweiAvatar(); }
+    } catch (_) {
+      if (this.profileLoginRouteIntent === route) { this.cancelProfileLoginContinuation(); }
+    } finally {
+      this.profileLoginRunning = false;
+      // If foreground returned while the silent probe was finishing, resume
+      // the still-owned intent now, never from an unrelated route.
+      if (this.profileLoginPendingGeneration >= 0 && this.profileLoginRouteActive()) {
+        this.continueProfileLogin().catch(() => {});
+      }
+    }
+  }
   private async openHuaweiAccount(): Promise<void> {
     if (this.disposed || this.huaweiAccountBusy || this.settingsSaving() || this.huaweiAccountCanLogout()) { return; }
     const current = HuaweiAccount.status();
@@ -370,19 +416,16 @@ export struct SettingsContent {
       return;
     }
     this.huaweiAccountBusy = true;
+    this.cancelProfileLoginContinuation(); const route = this.profileLoginRouteIntent;
     try {
       const status = await HuaweiAccount.login(this.getUIContext().getHostContext() as common.UIAbilityContext);
       if (this.disposed) { return; }
       this.huaweiAccountStatus = status;
-      if (status.phase === 'authorized' && this.pageActive) {
-        try {
-          const generation = HuaweiAccount.sessionGeneration();
-          this.huaweiAvatarFailedUri = '';
-          await HuaweiAccount.profileAfterLogin(this.getUIContext().getHostContext() as common.UIAbilityContext, generation,
-            (): boolean => !this.disposed && this.pageActive);
-          HuaweiAccount.warmAvatar(this.getUIContext().getHostContext() as common.UIAbilityContext).catch(() => {});
-          if (!this.disposed) { this.huaweiAccountStatus = HuaweiAccount.status(); this.refreshHuaweiAvatar(); }
-        } catch (_) { if (!this.disposed) { this.huaweiAccountStatus = HuaweiAccount.status(); } }
+      if (status.phase === 'authorized' && this.profileLoginRouteIntent === route) {
+        this.profileLoginPendingGeneration = HuaweiAccount.sessionGeneration();
+        this.profileLoginPendingIntent = HuaweiAccount.loginIntentGeneration();
+        this.huaweiAvatarFailedUri = '';
+        await this.continueProfileLogin();
       }
       if (!this.disposed && this.huaweiAccountStatus.message) { this.toast(this.t(this.huaweiAccountStatus.message)); }
     } catch (_) {
@@ -392,8 +435,25 @@ export struct SettingsContent {
       }
     } finally { this.huaweiAccountBusy = false; if (!this.disposed) { await this.refreshHuaweiSync(); } }
   }
+  private async clearOrphanHistory(): Promise<void> {
+    if (this.disposed || !this.pageActive || !this.accountAppActive || this.settingsSaving()) { return; }
+    this.orphanHistoryClearing = true;
+    const active=():boolean=>!this.disposed&&this.pageActive&&this.accountAppActive;
+    try {
+      const answer=await this.getUIContext().getPromptAction().showDialog({
+        title:this.t('清除缓存？'),
+        message:this.t('清除未在书架中的书籍阅读位置、书签、笔记及听书记录。累计阅读时长与无法定位的标注保留。此操作不可撤销。'),
+        buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('确认清除'),color:$r('app.color.app_dialog_positive')}]
+      });
+      if(answer.index!==1||!active()){return;}
+      const result=await OrphanReadingHistoryCleanup.clear(active);
+      if(active()){this.toast(this.t(result.listeningFailed?'阅读记录已检查，听书记录清理未完成，请重试。':result.readingBooks>0||result.listeningCleared?'清理完成':'没有可清理的记录'));}
+    }catch(_){if(active()){this.toast(this.t('暂时无法清理，请停止朗读后重试。'));}}
+    finally{this.orphanHistoryClearing=false;}
+  }
   private async logoutHuaweiAccount(): Promise<void> {
     if (this.disposed || this.huaweiAccountBusy || this.settingsSaving() || !this.huaweiAccountCanLogout()) { return; }
+    if (this.profileLoginPendingGeneration >= 0) { this.cancelProfileLoginContinuation(); }
     const current = HuaweiAccount.status();
     if (current.phase !== 'authorized' && current.phase !== 'clearFailed') {
       this.huaweiAccountStatus = current;
@@ -424,27 +484,6 @@ export struct SettingsContent {
         this.toast(this.t('退出登录未完成，请重试'));
       }
     } finally { this.huaweiAccountBusy = false; if (!this.disposed) { await this.refreshHuaweiSync(); } }
-  }
-  private async requestHuaweiProfileConsent(): Promise<void> {
-    if (this.disposed || !this.pageActive || HuaweiAccount.status().phase !== 'authorized') { return; }
-    const generation = HuaweiAccount.sessionGeneration();
-    const answer = await this.getUIContext().getPromptAction().showDialog({
-      title: this.t('是否显示华为账号头像与昵称？'),
-      message: this.t('经系统单独授权后，头像与昵称仅用于个人设置显示，不保存为备份，不影响登录或同步。'),
-      buttons: [{ text: this.t('暂不显示'), color: $r('app.color.app_dialog_cancel') }, { text: this.t('授权显示'), color: $r('app.color.app_dialog_positive') }]
-    });
-    if (answer.index !== 1 || this.disposed || !this.pageActive || generation !== HuaweiAccount.sessionGeneration()) { return; }
-    this.huaweiAvatarFailedUri = '';
-    const status = await HuaweiAccount.profile(this.getUIContext().getHostContext() as common.UIAbilityContext, true);
-    HuaweiAccount.warmAvatar(this.getUIContext().getHostContext() as common.UIAbilityContext, true).catch(() => {});
-    if (!this.disposed) { this.huaweiAccountStatus = status; this.refreshHuaweiAvatar(); }
-  }
-  private async openHuaweiProfile(): Promise<void> {
-    if (this.disposed || this.huaweiAccountBusy || this.settingsSaving() || this.huaweiAccountStatus.phase !== 'authorized') { return; }
-    this.huaweiAccountBusy = true;
-    try { await this.requestHuaweiProfileConsent(); }
-    catch (_) { if (!this.disposed) { this.huaweiAccountStatus = HuaweiAccount.status(); } }
-    finally { this.huaweiAccountBusy = false; if (!this.disposed) { await this.refreshHuaweiSync(); } }
   }
   private refreshHuaweiAvatar(): void {
     // Do not mutate a route while its outgoing transition is still displayed.
@@ -577,14 +616,18 @@ export struct SettingsContent {
     }
   }
   private toast(text: string): void { this.getUIContext().getPromptAction().showToast({ message: text }); }
-  private async openCommunityGithub(): Promise<void> {
-    try { await (this.getUIContext().getHostContext() as common.UIAbilityContext).openLink('https://github.com/VON1215/YeYin', { appLinkingOnly: false }); }
-    catch (_) { this.toast(this.t('暂时无法打开GitHub')); }
-  }
   private async openCommunityQq(): Promise<void> {
-    // Owner-provided official group share URL; opens only on the explicit user action.
-    try { await (this.getUIContext().getHostContext() as common.UIAbilityContext).openLink('https://qun.qq.com/universal-share/share?ac=1&authKey=sKbl8h36AwVd41iHFxFJVrKJKFmV7KbvTzK1WGMpsJXzTXyNXLclJVXnEA2QkUpb&busi_data=eyJncm91cENvZGUiOiIxMDcyNjI3NzEwIiwidG9rZW4iOiIxaTJidUs2ZnQwWm1IM3J4RG5lTUxTSFo4UnB4aHkxTk5WblZvZWFGQzRKakFwUlVmMHM5TG1CNW5nT0VxbjZYIiwidWluIjoiMTUzMzMyMTAyNyJ9&data=Tcu8GS7PycZtjd4u-xWwffLLQ0RPL6kdWAOqleVb_38_pNXd_2eYbDBehBgG_0oYn9UIaKo8feV3ngebRb1f3g&svctype=4&tempid=h5_group_info', { appLinkingOnly: false }); }
-    catch (_) { this.toast(this.t('暂时无法打开QQ群，可复制群号手动搜索')); }
+    if (this.disposed || !this.pageActive || !this.accountAppActive || this.section !== '' || this.communityLinkOpening) { return; }
+    this.communityLinkOpening = true; const generation=this.communityLinkGeneration;
+    try {
+      const answer=await this.getUIContext().getPromptAction().showDialog({
+        title:this.t('确认跳转'), message:this.t('即将打开 QQ 交流群，是否继续？'),
+        buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('确认'),color:$r('app.color.app_dialog_positive')}]
+      });
+      if(answer.index!==1||this.disposed||!this.pageActive||!this.accountAppActive||this.section!==''||generation!==this.communityLinkGeneration){return;}
+      await (this.getUIContext().getHostContext() as common.UIAbilityContext).openLink('https://qun.qq.com/universal-share/share?ac=1&authKey=sKbl8h36AwVd41iHFxFJVrKJKFmV7KbvTzK1WGMpsJXzTXyNXLclJVXnEA2QkUpb&busi_data=eyJncm91cENvZGUiOiIxMDcyNjI3NzEwIiwidG9rZW4iOiIxaTJidUs2ZnQwWm1IM3J4RG5lTUxTSFo4UnB4aHkxTk5WblZvZWFGQzRKakFwUlVmMHM5TG1CNW5nT0VxbjZYIiwidWluIjoiMTUzMzMyMTAyNyJ9&data=Tcu8GS7PycZtjd4u-xWwffLLQ0RPL6kdWAOqleVb_38_pNXd_2eYbDBehBgG_0oYn9UIaKo8feV3ngebRb1f3g&svctype=4&tempid=h5_group_info', { appLinkingOnly: false });
+    } catch (_) { if(!this.disposed&&this.pageActive&&generation===this.communityLinkGeneration){this.toast(this.t('暂时无法打开QQ群，可复制群号手动搜索'));} }
+    finally{this.communityLinkOpening=false;}
   }
   private async copyCommunityQq(): Promise<void> {
     try { await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, '1072627710')); this.toast(this.t('群号已复制')); }
@@ -614,13 +657,17 @@ export struct SettingsContent {
     finally { this.loginClosing = false; }
   }
   aboutToDisappear(): void {
+    this.communityLinkGeneration++;
+    this.cancelProfileLoginContinuation();
     this.pageActive = false; this.disposed = true; this.loadGeneration++; this.cancelVoiceSummary();
     this.backGate.handle = (): boolean => false;
     if (this.loginVisible) { this.cancelPluginLogin(this.login.requestId); }
   }
   private consumeBack(): boolean {
     if (this.loginVisible) { this.cancelPluginLogin(this.login.requestId); return true; }
-    return this.settingsSaving() || this.busy;
+    const blocked = this.settingsSaving() || this.busy;
+    if (!blocked && this.profileLoginPendingGeneration >= 0) { this.cancelProfileLoginContinuation(); }
+    return blocked;
   }
   private requestBack(): void {
     if (!this.consumeBack()) { this.onExit(); }
@@ -857,25 +904,28 @@ export struct SettingsContent {
           Column({ space: 10 }) {
             this.huaweiAccountCard()
             this.huaweiProgressSyncCard()
-            if (this.huaweiAccountStatus.phase === 'authorized' && (this.huaweiAccountStatus.profilePhase !== 'available' || this.huaweiAvatarFailedUri !== '')) {
-              Row() { this.row('key-round', '显示头像与昵称', '经系统单独授权后，头像与昵称仅用于个人设置显示，不保存为备份，不影响登录或同步。', () => this.openHuaweiProfile()) }
-                .id('huaweiProfileConsent').width('100%').enabled(!this.huaweiAccountBusy)
-            }
             Row() { this.row('refresh-cw', 'WebDAV同步', '阅读数据备份与同步（不含源文件）', () => this.openWebDavSettings()) }
               .id('webDavEntry').width('100%')
             Row() { this.row('folder', '数据与存储', '查看本地数据与备份', () => this.openDataStorage()) }
               .id('dataStorageEntry').width('100%')
+            Row() { this.row('trash-2', '清除缓存', '清理未在书架中的书籍记录', () => this.clearOrphanHistory()) }
+              .id('orphanHistoryCleanup').width('100%').enabled(!this.settingsSaving())
           }.width('100%').constraintSize({ maxWidth: SETTINGS_CARD_MAX_WIDTH }).alignItems(HorizontalAlign.Center)
         }.width('100%').alignItems(HorizontalAlign.Center)
       }.layoutWeight(1).width('100%').padding({ left: READER_FLOATING_SHEET_SIDE, right: READER_FLOATING_SHEET_SIDE, top: 8, bottom: 24 }).scrollBar(BarState.Off).align(Alignment.Top)
     }.id('accountPage').width('100%').height('100%').backgroundColor(this.tv().bg)
+  }
+  private showHuaweiSyncMessage(): boolean {
+    return this.huaweiSyncStatus.enabled || (!!this.huaweiSyncStatus.message && this.huaweiSyncStatus.message !== '已关闭。' && this.huaweiSyncStatus.message !== '已关闭');
   }
   @Builder huaweiProgressSyncCard() {
     Column({ space: 4 }) {
       Row({ space: 12 }) {
         Column({ space: 4 }) {
           Text(this.t('华为云进度同步')).fontSize(16).fontColor(this.tv().text).width('100%')
-          Text(this.t(this.huaweiSyncStatus.message || '已关闭。')).fontSize(12).fontColor(this.tv().muted).width('100%').wordBreak(WordBreak.BREAK_WORD)
+          if (this.showHuaweiSyncMessage()) {
+            Text(this.t(this.huaweiSyncStatus.message || '已关闭。')).fontSize(12).fontColor(this.tv().muted).width('100%').wordBreak(WordBreak.BREAK_WORD)
+          }
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         if (this.huaweiSyncStatus.available || this.huaweiSyncStatus.enabled) {
           Row() {
@@ -929,18 +979,19 @@ export struct SettingsContent {
     }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 56 }).backgroundColor(this.tv().surface).borderRadius(16).stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(action)
   }
   @Builder communityLinks() {
-    Row() { this.row('book-open', 'GitHub 仓库', 'VON1215/YeYin', () => this.openCommunityGithub()) }.id('settingsCommunityGithub').width('100%')
-    Row({ space: 4 }) {
-      Row({ space: 12 }) {
-        Row() { AppIcon({ name: 'list', iconSize: 20, themeKey: this.themeKey }) }.width(36).height(36).justifyContent(FlexAlign.Center)
-        Column({ space: 4 }) {
-          Text(this.t('QQ交流群')).fontSize(16).fontColor(this.tv().text)
-          Text('1072627710').fontSize(12).fontColor(this.tv().muted)
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
-      }.layoutWeight(1).constraintSize({ minHeight: 56 }).padding({ left: 12, right: 4, top: 10, bottom: 10 }).id('settingsCommunityQqOpen').accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('打开QQ群') + ' 1072627710').onClick(() => this.openCommunityQq())
-      Button(this.t('复制'), { type: ButtonType.Normal }).id('settingsCommunityQqCopy').height(48).constraintSize({ minWidth: 48 }).fontColor(this.tv().text).fontSize(14).backgroundColor(Color.Transparent).borderRadius(8).accessibilityText(this.t('复制群号')).onClick(() => this.copyCommunityQq())
-    }.padding({ right: 8 }).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
+    Row({ space: 12 }) {
+      Row() { AppIcon({ name: 'list', iconSize: 20, themeKey: this.themeKey }) }.width(36).height(36).justifyContent(FlexAlign.Center)
+      Column({ space: 4 }) {
+        Text(this.t('QQ交流群')).fontSize(16).fontColor(this.tv().text)
+        Text('1072627710').fontSize(12).fontColor(this.tv().muted)
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
+    }.constraintSize({ minHeight: 56 }).padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
+      .stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } })
+      .id('settingsCommunityQqOpen').accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('打开QQ群') + ' 1072627710')
+      .gesture(GestureGroup(GestureMode.Exclusive,
+        LongPressGesture({ repeat: false, duration: 500 }).onAction(() => this.copyCommunityQq()),
+        TapGesture({ count: 1 }).onAction(() => this.openCommunityQq())))
   }
   @Builder previewBook(item: ShelfPreviewShape) {
     Row().width(item.width).height(item.height).borderRadius(2).backgroundColor(this.tv().muted)

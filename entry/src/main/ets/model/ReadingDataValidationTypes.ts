@@ -11,4 +11,13 @@ export class ReadingDataPreparedDomains {
 export class UnresolvedMergePlan {
   count: number = 0;
   added: UnresolvedAnnotationRecord[] = [];
+  updated: UnresolvedAnnotationRecord[] = [];
+  updateCount: number = 0; conflicts: number = 0;
+}
+
+export class UnresolvedLocalMergeResult {
+  added: number = 0; updated: number = 0; conflicts: number = 0;
+}
+export class ReadingDataDomainLocalResult {
+  changes: number = 0; conflicts: number = 0;
 }

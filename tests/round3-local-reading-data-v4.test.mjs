@@ -33,7 +33,7 @@ test('V4 preflight rejects unknown sections, invalid portable data, and invalid 
 });
 test('network V4 uses strict dedicated codec instead of permissive local file decoder',()=>{
  const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');const local=read('pages/DataStorage.ets'),web=read('service/WebDavSync.ets');
- assert.match(local,/LocalReadingDataFileV4\.readFile/);assert.match(local,/LocalReadingDataFileV4\.writeFile/);assert.match(local,/UnresolvedAnnotationStore\.preview[\s\S]*answer\.index!==1[\s\S]*restoreLocal\(decoded.archive,selection,active,true,decoded.unresolved\)/);assert.match(local,/UnresolvedAnnotationStore\.snapshot/);
+ assert.match(local,/LocalReadingDataFileV4\.readFile/);assert.match(local,/LocalReadingDataFileV4\.writeFile/);assert.match(local,/UnresolvedAnnotationStore\.previewLocal[\s\S]*answer\.index!==1[\s\S]*restoreLocal\(decoded.archive,selection,active,true,decoded.unresolved\)/);assert.match(local,/UnresolvedAnnotationStore\.snapshot/);
  assert.match(web,/parseSyncV4/);assert.match(web,/verifySyncV4Identities/);assert.doesNotMatch(web,/decodeLocalReadingDataV4|LocalReadingDataFileV4/);
 });
 

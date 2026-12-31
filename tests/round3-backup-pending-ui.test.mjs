@@ -3,16 +3,13 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {backupSummaryText, hasBackupChanges} from '../entry/src/main/ets/model/BackupUiSummary.ts';
 const pending={books:3,matched:0,skipped:2,incompatible:1,addedMarks:0,addedNotes:0,restoredProgress:0,skippedMarks:0,skippedNotes:0,pendingBooks:3,pendingMarks:4,pendingNotes:5};
-test('pending-only backup is an importable operation, preview/result distinguish future versus retained local records',()=>{
+test('pending-only backup remains importable; technical matching counts hidden in preview and result',()=>{
  assert.equal(hasBackupChanges(pending),true);
- assert.match(backupSummaryText(pending,'zh-Hans',false),/将保留/);
- assert.match(backupSummaryText(pending,'zh-Hans',true),/已保留/);
- assert.match(backupSummaryText(pending,'zh-Hant',true),/已保留/);
- assert.match(backupSummaryText(pending,'en',false),/will be retained on this device/);
- assert.match(backupSummaryText(pending,'en',true),/retained on this device/);
- assert.match(backupSummaryText(pending,'en',true),/4 bookmarks, 5 notes/);
- assert.doesNotMatch(backupSummaryText(pending,'en',true),/book records/);
- assert.match(backupSummaryText(pending,'en',true),/No fictional books|No placeholder books/);
+ for(const language of ['zh-Hans','zh-Hant','en']){
+   const preview=backupSummaryText(pending,language,false),result=backupSummaryText(pending,language,true);
+   assert.doesNotMatch(preview+' '+result,/待匹配|待配對|未导入原书|未匯入原書|Pending:|Missing originals|4 bookmarks, 5 notes/);
+   assert.ok(preview.length>0);assert.ok(result.length>0);assert.notEqual(preview,result);
+ }
  assert.equal(hasBackupChanges({...pending,pendingBooks:0,pendingMarks:0,pendingNotes:0}),false);
 });
 test('local import and WebDAV use the exact preview and post-commit summary; pending-only local restore not skipped',()=>{

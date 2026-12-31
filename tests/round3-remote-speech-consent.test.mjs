@@ -107,7 +107,7 @@ test('AnalysisClient actual optional guard executes after delayed credential rea
  const permitted=client.complete('original instruction','original input',profile,'synthetic-key',true,false,()=>g.require('analysis',profile.baseUrl));
  assert.equal(await permitted,'fixture');assert.equal(net.requests.length,1);
 });
-test('actual Speech.parts never auto-analyzes after denial or castEnabled=false and does not overwrite preference',async()=>{
+test('actual Speech.parts only auto-analyzes an active chapter and enabled model, never while warming or master disabled',async()=>{
  const h=harness(),g=h.gate;
  let enabled='true',calls=0,writes=0,activeSelected=true;
  const profile={id:'fixture',baseUrl:'https://fixture.test/v1',model:'original'};
@@ -124,11 +124,12 @@ test('actual Speech.parts never auto-analyzes after denial or castEnabled=false 
  service.analyze=async()=>{calls++;return{roles:[new Role()]};};
  const book={id:'synthetic',chapters:['one']},voices=[{id:'system:13',provider:'system'}];
  await service.parts(book,0,voices,[],0,0,0);assert.equal(calls,0);
- await approve(g,'analysis',profile.baseUrl);enabled='false';
- await service.parts(book,0,voices,[],0,0,0);assert.equal(calls,0);assert.equal(writes,0);assert.equal(enabled,'false');
- enabled='true';await service.parts(book,0,voices,[],0,0,0);assert.equal(calls,1);
- activeSelected=false;await service.parts(book,0,voices,[],0,0,0);assert.equal(calls,1);
- await g.revokeAll();await service.parts(book,0,voices,[],0,0,0);assert.equal(calls,1);assert.equal(writes,0);
+ // Active current narration is explicit intent, not a persistent grant.
+ enabled='false';
+ await service.parts(book,0,voices,[],0,0,0,()=>true);assert.equal(calls,0);assert.equal(writes,0);assert.equal(enabled,'false');
+ enabled='true';await service.parts(book,0,voices,[],0,0,0,()=>true);assert.equal(calls,1);
+ activeSelected=false;await service.parts(book,0,voices,[],0,0,0,()=>true);assert.equal(calls,1);
+ activeSelected=true;await g.setNetworkEnabled(false);await service.parts(book,0,voices,[],0,0,0,()=>true);assert.equal(calls,1);assert.equal(writes,0);
 });
 test('color wheel has one transparent 44vp cancel action, no parent duplicate',()=>{
  const wheel=read('components/ColorWheel.ets');const header=wheel.slice(wheel.indexOf('build()'),wheel.indexOf('Column({ space: 2 })',wheel.indexOf('build()')));
@@ -246,16 +247,16 @@ test('translation selection closed during final local authorization read must no
  assert.equal(checks,4);assert.equal(h.net.requests.length,0);assert.equal(result,undefined);
 });
 
-test('master network checkbox atomically revokes, survives restart, blocks prompts and never grants on re-enable',async()=>{
+test('legacy master revokes current session and clears grants across restart while restoring capability',async()=>{
  const h=harness(),g=h.gate;assert.equal(await g.networkEnabled(),true);await approve(g,'tts','https://fixture.test');await approve(g,'analysis','https://fixture.test');
  const revision=g.generation();const disabling=g.setNetworkEnabled(false);assert.equal(g.current(revision),false);assert.equal(await g.networkEnabled(),false);await disabling;
  const saved=JSON.parse(h.map.get('remoteSpeechConsentV1'));assert.equal(saved.enabled,false);assert.deepEqual(saved.grants,[]);
  let prompts=0;assert.equal(await g.request('tts','https://fixture.test',async()=>{prompts++;return true;}),false);assert.equal(prompts,0);assert.equal(await g.allowed('analysis','https://fixture.test'),false);
- const restart=harness();restart.map.set('remoteSpeechConsentV1',h.map.get('remoteSpeechConsentV1'));assert.equal(await restart.gate.networkEnabled(),false);await restart.gate.revokeAll();assert.equal(await restart.gate.networkEnabled(),false);
+ const restart=harness();restart.map.set('remoteSpeechConsentV1',h.map.get('remoteSpeechConsentV1'));assert.equal(await restart.gate.networkEnabled(),true);assert.equal((await restart.gate.currentGrants()).length,0);await restart.gate.revokeAll();assert.equal(await restart.gate.networkEnabled(),true);
  await restart.gate.setNetworkEnabled(true);assert.equal(await restart.gate.networkEnabled(),true);assert.equal(await restart.gate.allowed('tts','https://fixture.test'),false);assert.equal(await restart.gate.allowed('analysis','https://fixture.test'),false);
  assert.equal(await restart.gate.request('tts','https://fixture.test',async()=>{prompts++;return true;}),false);assert.equal(prompts,0);await approve(restart.gate,'tts','https://fixture.test');assert.equal(await restart.gate.allowed('tts','https://fixture.test'),true);
 });
-test('fresh master switch is on without granting services or overwriting a saved opt-out',async()=>{
+test('fresh capability and legacy opt-out migration grant no services or write on read',async()=>{
  const h=harness(),g=h.gate;
  const catalog=actual('RemoteSpeechScopeCatalog',{Library:h.Library,RemoteSpeechConsent:g,RemoteSpeechGrant:h.Grant,Plugins:{async knownConsentScopes(){return [];}}});
  const fresh=await catalog.status();
@@ -268,7 +269,7 @@ test('fresh master switch is on without granting services or overwriting a saved
  await assert.rejects(g.require('tts','https://speech.fixture.test'));
  await catalog.setChecked(false,configured.identity);
  const restart=harness();restart.map.set('remoteSpeechConsentV1',h.map.get('remoteSpeechConsentV1'));
- await assert.rejects(restart.gate.requireNetworkEnabled());
+ await restart.gate.requireNetworkEnabled();assert.equal((await restart.gate.currentGrants()).length,0);
  restart.map.set('remoteSpeechConsentV1','[]');
  await restart.gate.requireNetworkEnabled();
  assert.equal(await restart.gate.allowed('tts','https://speech.fixture.test'),false);
@@ -314,4 +315,26 @@ test('actual Speech and AnalysisClient cannot generate before login even with al
  assert.equal(net.requests.length,0);
  gate.grant('synthetic-native',async()=>true);await speechService.synthesize('ORIGINAL TEST',voice,0);assert.equal(net.requests.length,1);
  gate.revoke();await assert.rejects(speechService.synthesize('ORIGINAL TEST',voice,0));assert.equal(net.requests.length,1);
+});
+
+test('retired persisted network-off restores capability only; no old grants, requests or writes until explicit selected scope',async()=>{
+ for(const version of [undefined,1,2]){
+  const h=harness(),g=h.gate,net=fakeNet();
+  const old=JSON.stringify({enabled:false,capabilityDefaultVersion:version,grants:[{purpose:'analysis',origin:'https://old.fixture.test'},{purpose:'tts',origin:'https://old.fixture.test'}]});
+  h.map.set('remoteSpeechConsentV1',old);
+  const voice={provider:'openai',endpoint:'https://new.fixture.test/v1',model:'fixture',id:'fixture',voiceId:'one'};
+  const service=actual('Speech',{VoiceLibrary:{importedFailureLease:()=>1},voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage,permanentVoiceResponseFailure:()=>false,DownloadFailureCache,RemoteSpeechConsent:g,...net,ArrayBuffer,Uint8Array,SecureStore:{async get(){return 'synthetic-key';}},AudioResult:class{},console:{info(){},warn(){}}});
+  await g.requireNetworkEnabled();
+  assert.equal((await g.currentGrants()).length,0);assert.equal(await g.allowed('analysis','https://old.fixture.test'),false);
+  await assert.rejects(service.synthesize('ORIGINAL FIXTURE',voice,0));
+  assert.equal(net.requests.length,0);assert.equal(h.map.get('remoteSpeechConsentV1'),old);
+  const revision=g.generation();assert.equal(await g.approveTtsScope(voice.endpoint,'',revision,async()=>true),true);
+  assert.equal(await g.allowed('tts','https://new.fixture.test'),true);assert.equal(await g.allowed('tts','https://old.fixture.test'),false);
+  await service.synthesize('ORIGINAL FIXTURE',voice,0);assert.equal(net.requests.length,1);
+  await g.setNetworkEnabled(false);
+  assert.equal(g.current(revision),false);assert.equal(await g.networkEnabled(),false);
+  await assert.rejects(service.synthesize('ORIGINAL FIXTURE',voice,0));assert.equal(net.requests.length,1);
+ }
+ const future=harness();future.map.set('remoteSpeechConsentV1',JSON.stringify({enabled:false,capabilityDefaultVersion:999,grants:[]}));
+ await assert.rejects(future.gate.requireNetworkEnabled());
 });

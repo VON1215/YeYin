@@ -11,8 +11,6 @@ import { ABOUT_LICENSES, AboutLicense, AboutLicenseChunk, aboutLicense, aboutLic
 import { ListSource } from '../model/Books';
 import { APP_LANGUAGE_PREFERENCE_KEY, DEFAULT_APP_LANGUAGE, localizeText, resolveUiLanguage } from '../service/AppLanguage';
 import { Library } from '../service/Library';
-import { RemoteSpeechScopeCatalog } from '../service/RemoteSpeechScopeCatalog';
-import { RemoteSpeechGrant } from '../service/RemoteSpeechConsent';
 import { WindowStyle } from '../service/WindowStyle';
 
 
@@ -34,8 +32,6 @@ export struct AboutContent {
   @State licenseKind: string = '';
   @State licenseLoading: boolean = false;
   @State licenseError: boolean = false;
-  @State privacyRemoteRecipients: string[] = [];
-  private privacyRecipientGeneration: number = 0;
 
   @State appIcon: DrawableDescriptor | undefined = undefined;
   @State navigationInset: number = -1;
@@ -51,6 +47,8 @@ export struct AboutContent {
   }
   private disposed: boolean = false;
   private openingPrivacyPolicy: boolean = false;
+  private communityLinkOpening: boolean = false;
+  private communityLinkGeneration: number = 0;
   private licenseId: string = '';
   private source: ListSource<AboutLicenseChunk> = new ListSource<AboutLicenseChunk>();
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
@@ -70,32 +68,14 @@ export struct AboutContent {
     } else if (this.section === 'license') { this.loadLicense(); }
     this.activeChanged();
   }
-  aboutToDisappear(): void { this.disposed = true; this.pageShown = false; this.backGate.handle = (): boolean => false; }
+  aboutToDisappear(): void { this.communityLinkGeneration++; this.disposed = true; this.pageShown = false; this.backGate.handle = (): boolean => false; }
   private activeChanged(): void {
     if (this.pageShown === this.active) { return; }
     this.pageShown = this.active;
-    if (this.pageShown) { this.uiThemeChanged(); this.refreshNavigationInset(); if (this.section === 'privacy') { this.loadPrivacyRecipients(); } }
+    if (!this.pageShown) { this.communityLinkGeneration++; }
+    if (this.pageShown) { this.uiThemeChanged(); this.refreshNavigationInset(); }
   }
-  private async loadPrivacyRecipients(): Promise<void> {
-    const generation = ++this.privacyRecipientGeneration;
-    try {
-      const snapshot = await RemoteSpeechScopeCatalog.status();
-      if (!this.disposed && this.pageShown && generation === this.privacyRecipientGeneration) {
-        const recipients: string[] = [];
-        if (snapshot.ready) {
-          snapshot.scopes.forEach((scope: RemoteSpeechGrant): void => {
-            const purpose = scope.purpose === 'analysis' ? '联网分析' : (scope.purpose === 'tts' ? '远程音色' : '其他联网授权');
-            const value = purpose + '|' + scope.origin;
-            if (!recipients.includes(value)) { recipients.push(value); }
-          });
-        }
-        this.privacyRemoteRecipients = recipients;
-      }
-    } catch (_) {
-      if (!this.disposed && generation === this.privacyRecipientGeneration) { this.privacyRemoteRecipients = []; }
-    }
-  }
-  private requestBack(): void { this.onExit(); }
+  private requestBack(): void { this.communityLinkGeneration++; this.onExit(); }
   private toast(text: string): void { this.getUIContext().getPromptAction().showToast({ message: text }); }
   private async loadLanguage(): Promise<void> {
     let sys: string = 'zh-Hans';
@@ -124,6 +104,7 @@ export struct AboutContent {
     finally { if (!this.disposed) { this.licenseLoading = false; } }
   }
   private open(section: string, licenseId: string = ''): void {
+    this.communityLinkGeneration++;
     this.onOpen({ section, licenseId, uiLanguage: this.uiLanguage } as AboutParams);
   }
   // AGC hosting FAQ: query the current privacy statement on demand. Keep the
@@ -145,6 +126,20 @@ export struct AboutContent {
       }
     } catch (_) {}
     return fallback;
+  }
+
+  private async openCommunityGithub(): Promise<void> {
+    if (this.disposed || !this.pageShown || this.section !== '' || this.communityLinkOpening) { return; }
+    this.communityLinkOpening=true;const generation=this.communityLinkGeneration;
+    try {
+      const answer=await this.getUIContext().getPromptAction().showDialog({
+        title:this.t('确认跳转'), message:this.t('即将打开 GitHub 仓库，是否继续？'),
+        buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('确认'),color:$r('app.color.app_dialog_positive')}]
+      });
+      if(answer.index!==1||this.disposed||!this.pageShown||this.section!==''||generation!==this.communityLinkGeneration){return;}
+      await this.context().openLink('https://github.com/VON1215/YeYin',{appLinkingOnly:false});
+    }catch(_){if(!this.disposed&&this.pageShown&&generation===this.communityLinkGeneration){this.toast(this.t('暂时无法打开GitHub'));}}
+    finally{this.communityLinkOpening=false;}
   }
 
   private async openHostedPrivacyPolicy(): Promise<void> {
@@ -178,19 +173,13 @@ export struct AboutContent {
           }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
           Column({ space: 8 }) {
             Text(this.t('本地词典、网络分析与远程音色')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
-            Text(this.t('长按选中文字仅自动查询设备内置中英词典，不联网发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择且授权的服务端点。每种用途均需明确授权，服务方的数据处理规则请先确认。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
-            Text(this.t('联网能力默认可用。主动点击试听仅向选定音色服务发送固定示例文字，不发送书籍正文；远程朗读、分析及翻译仍须按确切服务授权。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
+            Text(this.t('长按选中文字仅自动查询设备内置中英词典，不联网发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择的服务，请先确认服务方的数据处理规则。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
+            Text(this.t('联网能力默认可用。主动测试或使用已选择、配置的服务时，允许必要请求。仅打开设置或保存配置不会自动发送正文。主动点击试听仅发送固定示例文字，不发送书籍正文。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('HTTP兼容仅限单独授权的固定来源，朗读文字明文直连，可能被查看或篡改；可在音色管理撤销。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
-            if (this.privacyRemoteRecipients.length > 0) {
-              Text(this.t('本机当前已知的服务地址')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
-              ForEach(this.privacyRemoteRecipients, (recipient: string) => {
-                Text(this.t(recipient.split('|')[0]) + ' · ' + recipient.split('|')[1]).fontSize(12).fontColor(this.tv().muted).width('100%')
-              }, (recipient: string) => recipient)
-            }
           }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
           Column({ space: 8 }) {
             Text(this.t('插件及资源下载')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
-            Text(this.t('网络插件可能向其声明并获准的服务发送请求，登录由相应第三方提供，取消登录不影响本地阅读。字体或模型下载会访问相应资源来源。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
+            Text(this.t('主动使用网络插件时，插件可能向其声明的服务发送必要请求，登录由相应第三方提供，取消登录不影响本地阅读。字体或模型下载会访问相应资源来源。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
             Text(this.t('华为账号通过系统服务授权；账号授权不代表开启同步。应用内不持久化保存登录凭据，仅保存主动授权后的本地恢复许可，以及系统直接返回账号标识时生成的不可逆摘要，用于验证是否同一账号。无法确认同一账号时，旧华为云自动同步许可不再使用。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('基本阅读和普通听书（含多角色朗读、系统、离线及用户已授权音色）无需华为账号登录。独立试听与AI人物分析仍需华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件。退出登录或授权失效停止需账号的功能。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('头像与昵称由系统单独授权，仅用于本次账号资料显示，不加入备份或同步；清除本地授权后立即不再显示。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
@@ -237,6 +226,16 @@ export struct AboutContent {
             }.id('aboutLicensesEntry').width('100%').constraintSize({ minHeight: 56 }).padding({ left: 16, right: 16 })
               .borderRadius(12).accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('开源许可'))
               .stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(() => this.open('licenses'))
+            Divider().color(this.tv().border).margin({ left: 16, right: 16 })
+            Row({ space: 12 }) {
+              Column({ space: 4 }) {
+                Text(this.t('GitHub 仓库')).fontSize(16).fontColor(this.tv().text)
+                Text('VON1215/YeYin').fontSize(12).fontColor(this.tv().muted)
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
+            }.id('aboutCommunityGithub').width('100%').constraintSize({ minHeight: 56 }).padding({ left: 16, right: 16 })
+              .borderRadius(12).accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('GitHub 仓库'))
+              .stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(() => this.openCommunityGithub())
           }.width('100%').backgroundColor(this.tv().surface).borderRadius(16).clip(true)
           Text(this.t('本地电子书、PDF 与漫画阅读\n小说听书、阅读记录、书签和笔记\n阅读数据备份与同步')).id('aboutDescription').fontSize(13).lineHeight(21).fontColor(this.tv().muted).textAlign(TextAlign.Center).width('100%')
         }.width('100%').padding({ left: 20, right: 20, bottom: 24 })

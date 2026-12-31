@@ -25,16 +25,16 @@ test('preview distinguishes archive counts from planned changes, hides pending b
  const blank=f.compositeV3PreviewText({reading:{scope:emptyScope,books:{pendingBooks:0}},systemVoiceChanges:0,tocChanges:0,shelfSortChanges:0},'zh-Hans');
  assert.doesNotMatch(blank,/待匹配|分组 0|偏好 0|音色 0|目录 0/);
 });
-test('partial merge discloses failed, canceled, preserved and already-applied domains; pending listening and all failure details remain visible',()=>{
+test('partial merge discloses failed, canceled, preserved and already-applied domains; pending listening is hidden while all failure details remain visible',()=>{
  const f=harness();
  const result={complete:false,readingStatus:'applied',reading:{complete:true,booksStatus:'applied',organizationStatus:'empty',rulesStatus:'empty',preferencesStatus:'preserved',books:bookSummary,organizationChanges:0,ruleChanges:0,preferenceChanges:0},listeningStatus:'applied',listening:{pending:true},systemVoiceStatus:'failed',tocStatus:'canceled',shelfSortStatus:'preserved',systemVoiceChanges:0,tocChanges:0,shelfSortChanges:0};
  const zh=f.compositeV3ResultText(result,'zh-Hans');
- for(const word of ['合并未完成','失败','系统音色','未执行','目录','保留本机','分组排序','待匹配听书记录','新增书签 8','删除标注 3','书籍资料'])assert.ok(zh.includes(word),word+' in '+zh);
+ for(const word of ['合并未完成','失败','系统音色','未执行','目录','保留本机','分组排序','新增书签 8','删除标注 3','书籍资料'])assert.ok(zh.includes(word),word+' in '+zh);
  assert.doesNotMatch(zh,/分组：无数据|规则：无数据|音色 0/);
- assert.doesNotMatch(zh,/待匹配书籍/);
+ assert.doesNotMatch(zh,/待匹配书籍|待匹配听书记录/);
  const en=f.compositeV3ResultText(result,'en');
- assert.doesNotMatch(en,/Pending books/);
- for(const word of ['Merge unfinished','Failed','System voices','Not applied','TOC','Kept local','Collection sort','Pending listening record','New bookmarks 8','Deleted annotations 3'])assert.ok(en.includes(word),word+' in '+en);
+ assert.doesNotMatch(en,/Pending books|Pending listening record/);
+ for(const word of ['Merge unfinished','Failed','System voices','Not applied','TOC','Kept local','Collection sort','New bookmarks 8','Deleted annotations 3'])assert.ok(en.includes(word),word+' in '+en);
 });
 test('complete no-change result stays concise; secure scope retains original-file and credential exclusions',()=>{
  const f=harness();
@@ -43,7 +43,7 @@ test('complete no-change result stays concise; secure scope retains original-fil
  assert.equal(f.compositeV3ResultText(result,'zh-Hant'),'合併完成');
  assert.equal(f.compositeV3ResultText(result,'en'),'Merge complete');
  const scope=f.compositeV3Scope('zh-Hans');
- for(const term of ['书签','笔记','原书','全文','路径','账号','密钥','授权','音色模型','未匹配','定位','引文'])assert.ok(scope.includes(term),term);
+ for(const term of ['书签','笔记','原书','全文','路径','账号','密钥','授权','音色模型','定位','引文'])assert.ok(scope.includes(term),term);
  assert.ok(scope.length<150,scope);
 });
 test('all nonzero preview/result categories stay within three/four logical lines across locales',()=>{
@@ -81,5 +81,14 @@ test('deletion/reset archive statistics hidden in all languages, but tombstone-o
    assert.ok(preview.trim().length>0);
    assert.equal(preview,preview.trim());
    assert.equal(preview.split('\n').length,1);
+ }
+});
+
+test('sidecar or listening-only hidden routine hints never claim a false empty merge; real conflicts remain clear',()=>{
+ const f=harness(),p={reading:{scope:emptyScope,books:{pendingBooks:0}},listening:{pending:true,changed:false},systemVoiceChanges:0,tocChanges:0,shelfSortChanges:0};
+ for(const language of ['zh-Hans','zh-Hant','en']){
+   const preview=f.compositeV3PreviewText(p,language);assert.ok(preview.trim().length>0);assert.doesNotMatch(preview,/待匹配|待配對|Pending listening|No data to merge|无待合并数据|無待合併資料/);
+   const sideOnly=f.compositeV3PreviewText({...p,listening:undefined},language,true);assert.ok(sideOnly.trim().length>0);assert.doesNotMatch(sideOnly,/No data to merge|无待合并数据|無待合併資料/);
+   const conflict=f.compositeV3PreviewText({...p,systemVoiceConflicts:2},language);assert.match(conflict,/冲突|衝突|Conflicts/);assert.match(conflict,/2/);
  }
 });

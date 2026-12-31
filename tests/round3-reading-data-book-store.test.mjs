@@ -145,3 +145,10 @@ test('self-exported backup 200 books and 2400 existing annotations keeps exact d
  assert.equal(h.sourceEvents.filter(e=>e[0]==='identity').length,400);assert.equal(h.maxIdentity(),2);
  assert.equal(h.activeIdentity(),0);
 });
+
+test('explicit local book preview and apply retain conflicting note, merge independent mark and progress, without rewriting note',async()=>{
+ const h=harness();const a=archive([book(A,4,{progress:progress(55),marks:[annotation(A+':fresh')],notes:[annotation(A+':note1','Divergent backup'),annotation(A+':newnote','Independent')]})]);
+ const pre=await h.s.previewBooks(a,()=>true,true,true);assert.equal(pre.conflicts,1);assert.equal(pre.matched,1);assert.equal(pre.addedMarks,1);assert.equal(pre.addedNotes,1);assert.equal(pre.progress,1);assert.equal(pre.updatedAnnotations,0);assert.ok(!h.events.some(Array.isArray));
+ const r=await h.s.restoreBooks(a,()=>true,true,true);assert.equal(r.conflicts,1);assert.equal(r.matched,1);assert.equal(r.addedNotes,1);assert.ok(!h.events.some(e=>Array.isArray(e)&&e[1].startsWith('UPDATE notes')));
+ assert.equal(h.accepted[0].books[0].notes.find(n=>n.id===A+':note1').text,'Original note');assert.equal(h.accepted[0].books[0].notes.length,2);
+});

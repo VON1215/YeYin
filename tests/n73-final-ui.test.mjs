@@ -127,8 +127,8 @@ test('N73 final UI: AnalysisSettings keeps every form control while its actions 
     "id('analysisProfile_' + p.id)"
   ]) assert.ok(analysis.includes(target), target + ' must stay wired');
   for (const behaviour of [
-    'AnalysisClient.profiles()', 'AnalysisClient.save(p, key)', 'AnalysisClient.models(this.profile(), key)',
-    'AnalysisClient.test(this.profile(), key)', "SecureStore.get('analysis:' + p.id)"
+    'AnalysisClient.profiles()', 'AnalysisClient.save(p, key)', 'AnalysisClient.models(p,key,current)',
+    'AnalysisClient.test(p,key,current)', "SecureStore.get('analysis:' + p.id)"
   ]) assert.ok(analysis.includes(behaviour), behaviour + ' must stay wired');
 });
 

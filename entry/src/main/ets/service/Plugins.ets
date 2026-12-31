@@ -49,6 +49,8 @@ export class Plugins {
   private static actionSession?: JSScriptSession;
   private static actionId: string = '';
   private static actionBusy: boolean = false;
+  private static actionRecord?:PluginRecord;
+  private static actionGeneration:number=-1;
   private static requests: Set<http.HttpRequest> = new Set();
   private static actionRequests: Set<http.HttpRequest> = new Set();
   private static synthesisQueue: Promise<void> = Promise.resolve();
@@ -128,7 +130,7 @@ export class Plugins {
   static release(includeInteractive: boolean = false): void {
     Plugins.session?.cancel(); Plugins.session?.release(); Plugins.session = undefined; Plugins.current = ''; Plugins.loadedRuntimeDirectory=''; Plugins.loadedRuntimeVersion='';
     if (includeInteractive) {
-      Plugins.cancelLogin(); Plugins.actionSession?.cancel(); Plugins.actionSession?.release(); Plugins.actionSession = undefined; Plugins.actionId = '';
+      Plugins.cancelLogin(); Plugins.actionSession?.cancel(); Plugins.actionSession?.release(); Plugins.actionSession = undefined; Plugins.actionId = ''; Plugins.actionRecord=undefined; Plugins.actionGeneration=-1;
       Plugins.actionRequests.forEach((request: http.HttpRequest) => request.destroy()); Plugins.actionRequests.clear();
     }
     Plugins.requests.forEach((request: http.HttpRequest) => request.destroy()); Plugins.requests.clear();
@@ -194,6 +196,30 @@ export class Plugins {
     }
     return result;
   }
+  private static async reviewedEdgeScript(record:PluginRecord):Promise<string>{
+    const script=await PluginFiles.sampleScript(record.directory,record.manifest.main);
+    const bytes=new util.TextEncoder().encodeInto(JSON.stringify([record.manifest,script]));
+    try{
+      const md=cryptoFramework.createMd('SHA256');await md.update({data:bytes});
+      const digest=Array.from((await md.digest()).data).map((n:number):string=>n.toString(16).padStart(2,'0')).join('');
+      return digest===TRUSTED_EDGE_SAMPLE_DIGEST?script:'';
+    }finally{bytes.fill(0);}
+  }
+  private static edgeRegion(record:PluginRecord,voiceId:string,origin:string):boolean{
+    return pluginKnownEdgeRoute(record.manifest.id,record.manifest.version,voiceId)&&
+      /^https:\/\/[a-z0-9-]+\.tts\.speech\.microsoft\.com$/i.test(origin)&&pluginNetworkMatch(record.manifest.domains||[],origin)==='dynamic';
+  }
+  private static async approveObservedEdgeRegion(record:PluginRecord,voiceId:string,binding:string,origin:string,generation:number,active:()=>boolean):Promise<boolean>{
+    if(!binding||!active()||!Plugins.edgeRegion(record,voiceId,origin)||!(Plugins.observedRoutes.get(binding)||[]).includes(origin)){return false;}
+    const revision=RemoteSpeechConsent.generation();
+    if(!await Plugins.reviewedEdgeScript(record)||!active()){return false;}
+    return await RemoteSpeechConsent.approveTtsScope(origin,binding,revision,async():Promise<boolean>=>{
+      if(!active()||generation!==(Plugins.routeGenerations.get(record.manifest.id)||0)){return false;}
+      const installed=(await Plugins.list()).find((row:PluginRecord):boolean=>row.manifest.id===record.manifest.id&&row.directory===record.directory&&row.manifest.version===record.manifest.version);
+      return !!installed&&Plugins.edgeRegion(installed,voiceId,origin)&&await Plugins.routeBinding(installed,voiceId)===binding&&
+        (Plugins.observedRoutes.get(binding)||[]).includes(origin)&&active();
+    });
+  }
   /** Foreground consent only. An observed wildcard is never itself a grant:
    * only this exact current voice/package binding and exact origin can permit
    * its future synthesis; a changed region remains fail-closed. */
@@ -207,8 +233,9 @@ export class Plugins {
     if(generation!==(Plugins.routeGenerations.get(record.manifest.id)||0)||requireObserved&&(!binding||!observed.length)){return false;}
     if(!fixed.length&&!observed.length){throw Plugins.routeError(undefined,PLUGIN_INVALID_ROUTE_MESSAGE);}
     for(const origin of fixed){
-      if(await RemoteSpeechConsent.allowed('tts',origin)||binding&&await RemoteSpeechConsent.allowed('tts',origin,binding))continue;
-      if(!explicitUse||requireObserved||!binding||!active())throw Plugins.routeError(undefined,PLUGIN_FIXED_PERMISSION_MESSAGE);
+      if(binding&&await RemoteSpeechConsent.allowed('tts',origin,binding))continue;
+      if(!explicitUse&&await RemoteSpeechConsent.allowed('tts',origin))continue;
+      if(!explicitUse||!binding||!active())throw Plugins.routeError(undefined,PLUGIN_FIXED_PERMISSION_MESSAGE);
       const revision=RemoteSpeechConsent.generation();
       const current=async():Promise<boolean>=>{
         if(!active()||generation!==(Plugins.routeGenerations.get(record.manifest.id)||0))return false;
@@ -217,7 +244,13 @@ export class Plugins {
       };
       if(!await RemoteSpeechConsent.approveTtsScope(origin,binding,revision,current))throw Plugins.routeError(undefined,PLUGIN_FIXED_PERMISSION_MESSAGE);
     }
-    if(observed.length){if(!binding){return false;}await RemoteSpeechConsent.requireOrigins('tts',observed,binding);}
+    if(observed.length){
+      if(!binding){return false;}
+      for(const origin of observed){
+        if(await RemoteSpeechConsent.allowed('tts',origin,binding)){continue;}
+        if(!explicitUse||!await Plugins.approveObservedEdgeRegion(record,voiceId,binding,origin,generation,active)){throw Plugins.routeError(undefined,PLUGIN_ROUTE_PERMISSION_MESSAGE);}
+      }
+    }
     return generation===(Plugins.routeGenerations.get(record.manifest.id)||0);
   }
   /** Read-only proof for automatic dialogue assignment. Never discover a route or
@@ -275,7 +308,6 @@ export class Plugins {
     try { await RemoteSpeechConsent.requireNetworkEnabled(); } catch (error) { throw Plugins.routeError(route, (error as Error).message); }
     const sampleEdge:boolean=!!route&&route.samplePreview&&route.sampleVerified&&!!route.binding&&pluginKnownEdgeRoute(route.pluginId,route.version,route.voiceId);
     if(sampleEdge&&route){
-      if(!await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com')&&!await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com',route.binding)){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
       if(!pluginEdgeSampleRequestAllowed(input.url,input.method,input.body,input.bodyBase64,route.voiceId)||!pluginEdgeSampleHeadersAllowed(input.url,input.headers||{})){throw Plugins.routeError(route,PLUGIN_INVALID_ROUTE_MESSAGE);}
       if(match==='dynamic'&&route){Plugins.observeRoute(route.binding,origin);}
     }else if(match==='dynamic'){
@@ -284,7 +316,10 @@ export class Plugins {
       if(!route||!route.binding){throw Plugins.routeError(route,PLUGIN_INVALID_ROUTE_MESSAGE);}
       if(!await RemoteSpeechConsent.allowed('tts',origin,route.binding)){
         if(Plugins.routeCurrent(route)){Plugins.observeRoute(route.binding,origin);}
-        throw Plugins.routeError(route,PLUGIN_ROUTE_PERMISSION_MESSAGE);
+        if(!await RemoteSpeechConsent.allowed('tts','https://dev.microsofttranslator.com',route.binding)||
+          !await Plugins.approveObservedEdgeRegion(record,route.voiceId,route.binding,origin,route.generation,():boolean=>Plugins.routeCurrent(route))){
+          throw Plugins.routeError(route,PLUGIN_ROUTE_PERMISSION_MESSAGE);
+        }
       }
     }else{
       try{if(!route||!route.binding||!await RemoteSpeechConsent.allowed('tts',origin,route.binding)){await RemoteSpeechConsent.require('tts',origin);}}catch(_){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
@@ -321,11 +356,31 @@ export class Plugins {
     if (status >= 300 && status <= 499) { return '微软音色服务拒绝请求（HTTP ' + status + '）'; }
     return '';
   }
+  private static actionCurrent(record:PluginRecord):boolean {
+    return Plugins.actionBusy&&Plugins.actionRecord===record&&Plugins.actionId===record.manifest.id&&
+      Plugins.actionGeneration===(Plugins.routeGenerations.get(record.manifest.id)||0);
+  }
+  /** A declared, user-invoked config/login action may contact its exact fixed
+   * HTTPS hosts for this action only, without writing a broad TTS grant. */
+  private static async authorizeInteractive(url:string,record:PluginRecord):Promise<number>{
+    Plugins.allowed(url,record);
+    const origin=pluginRequestOrigin(url);const generation=RemoteSpeechConsent.generation();
+    if(!origin||!RemoteSpeechConsent.transportSupported()){throw new Error(PLUGIN_UNSUPPORTED_NETWORK_MESSAGE);}
+    await RemoteSpeechConsent.requireNetworkEnabled();
+    if(Plugins.actionCurrent(record)&&pluginNetworkMatch(record.manifest.domains||[],origin)==='fixed'){
+      const installed=(await Plugins.list()).find((row:PluginRecord):boolean=>row.manifest.id===record.manifest.id&&row.directory===record.directory&&row.manifest.version===record.manifest.version);
+      if(!installed||!Plugins.actionCurrent(record)||pluginNetworkMatch(installed.manifest.domains||[],origin)!=='fixed'){throw new Error(PLUGIN_FIXED_PERMISSION_MESSAGE);}
+    }else{
+      await RemoteSpeechConsent.require('tts',RemoteSpeechConsent.actualOrigin(url));
+    }
+    if(!RemoteSpeechConsent.current(generation)){throw new Error(PLUGIN_FIXED_PERMISSION_MESSAGE);}
+    return generation;
+  }
   private static async request(input: HostRequest, record: PluginRecord, interactive: boolean = false): Promise<HostResponse> {
     if (!record.manifest.permissions.includes('network')) { if(!interactive){throw Plugins.routeError(Plugins.synthesisRoute,PLUGIN_INVALID_ROUTE_MESSAGE);}throw new Error('插件未声明网络权限'); }
     let consentGeneration = RemoteSpeechConsent.generation();
     const loginExchange = interactive && Plugins.authTrace && input.method === 'POST' && (input.url === 'https://oauth-login.cloud.huawei.com/oauth2/v3/token' || input.url === 'https://oauth-login.cloud.huawei.com:443/oauth2/v3/token');
-    if(interactive){try{Plugins.allowed(input.url,record); await RemoteSpeechConsent.require('tts',RemoteSpeechConsent.actualOrigin(input.url));}catch(error){if(loginExchange){Plugins.traceAuth('exchange_denied');}throw error as Error;}}
+    if(interactive){try{consentGeneration=await Plugins.authorizeInteractive(input.url,record);}catch(error){if(loginExchange){Plugins.traceAuth('exchange_denied');}throw error as Error;}}
     else{
       consentGeneration=await Plugins.authorizeSynthesisRequest(input,record);
       if(!RemoteSpeechConsent.current(consentGeneration)||(Plugins.synthesisRoute&&!Plugins.routeCurrent(Plugins.synthesisRoute))){
@@ -405,7 +460,7 @@ export class Plugins {
       Plugins.traceAuth('verify_requested', Plugins.authTraceIdentity);
       const consentGeneration = RemoteSpeechConsent.generation(); await RemoteSpeechConsent.requireNetworkEnabled();
       if (!RemoteSpeechConsent.current(consentGeneration)) { throw new Error('联网功能已关闭或授权已变更'); }
-      const login = JSON.parse(raw) as LoginRequest; validateLoginContract(login, name === 'ui.verifyWeb' && !login.detail && record.manifest.id === 'io.shengqiao.tts' && record.manifest.version === '1.1.94'); Plugins.allowed(login.url, record); await RemoteSpeechConsent.require('tts',RemoteSpeechConsent.actualOrigin(login.url));
+      const login = JSON.parse(raw) as LoginRequest; validateLoginContract(login, name === 'ui.verifyWeb' && !login.detail && record.manifest.id === 'io.shengqiao.tts' && record.manifest.version === '1.1.94'); await Plugins.authorizeInteractive(login.url,record);
       if (!RemoteSpeechConsent.current(consentGeneration)) { throw new Error('联网功能已关闭或授权已变更'); }
       login.mode = name === 'ui.loginWeb' ? 'login' : 'verify'; login.requestId = util.generateRandomUUID();
       Plugins.cancelLogin(); Plugins.login = login; Plugins.loginRecord = record; Plugins.loginConsentGeneration = consentGeneration;
@@ -450,6 +505,7 @@ export class Plugins {
     try {
       if(handler!=='getStatus'){Plugins.bumpRouteGeneration(record.manifest.id);Plugins.observedRoutes.clear();
         await Library.setSetting('remoteSpeechRouteEpochV1:'+record.manifest.id,util.generateRandomUUID());}
+      if(handler!=='getStatus'){Plugins.actionRecord=record;Plugins.actionGeneration=Plugins.routeGenerations.get(record.manifest.id)||0;}
       runtime = await Plugins.createRuntime(record, true); Plugins.actionSession = runtime; Plugins.traceAuth('runtime_ready');
       const result = await runtime.evaluate(pluginActionExpression(handler), 'action.js', 3000);
       if (!result.success) { throw new Error('插件操作失败，请检查登录流程或插件兼容性'); }
@@ -464,7 +520,7 @@ export class Plugins {
     } catch (error) { Plugins.traceAuth('action_failed'); throw error as Error; }
     finally {
       if (Plugins.actionSession === runtime) { Plugins.actionSession = undefined; }
-      runtime?.release(); Plugins.actionId = ''; Plugins.actionBusy = false; Plugins.cancelLogin(); Plugins.authTrace = false; Plugins.authTraceStages.clear(); Plugins.authTraceIdentity = 'family=other version=other handler=other';
+      runtime?.release(); Plugins.actionId = ''; Plugins.actionRecord=undefined; Plugins.actionGeneration=-1; Plugins.actionBusy = false; Plugins.cancelLogin(); Plugins.authTrace = false; Plugins.authTraceStages.clear(); Plugins.authTraceIdentity = 'family=other version=other handler=other';
       Plugins.actionRequests.forEach((request: http.HttpRequest) => request.destroy()); Plugins.actionRequests.clear();
     }
   }
@@ -500,13 +556,8 @@ export class Plugins {
       if(!Plugins.routeCurrent(route)){throw Plugins.routeError(route,PLUGIN_FIXED_PERMISSION_MESSAGE);}
       if (route.samplePreview && pluginKnownEdgeRoute(id,route.version,voice) && !await Plugins.hasOrdinaryEdgePreviewGrant(record,route)) {
         route.previewStage='digest';
-        const script = await PluginFiles.sampleScript(record.directory,record.manifest.main);
-        const bytes = new util.TextEncoder().encodeInto(JSON.stringify([record.manifest,script]));
-        try {
-          const md = cryptoFramework.createMd('SHA256'); await md.update({data:bytes});
-          const digest=Array.from((await md.digest()).data).map((n:number):string=>n.toString(16).padStart(2,'0')).join('');
-          if (digest !== TRUSTED_EDGE_SAMPLE_DIGEST || !Plugins.routeCurrent(route)) { throw Plugins.routeError(route,PLUGIN_INVALID_ROUTE_MESSAGE); }
-        } finally { bytes.fill(0); }
+        const script=await Plugins.reviewedEdgeScript(record);
+        if(!script||!Plugins.routeCurrent(route)){throw Plugins.routeError(route,PLUGIN_INVALID_ROUTE_MESSAGE);}
         route.sampleVerified=true;route.previewStage='runtime';
         isolatedSample = await Plugins.createRuntime(record,false,script,route);
       }

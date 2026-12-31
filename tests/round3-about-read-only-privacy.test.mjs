@@ -4,7 +4,7 @@ const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/pages/'+p+'.ets',im
 test('About remains read-only; the retired global switch cannot implicitly authorize services',()=>{
  const about=read('About'),settings=read('Settings'),privacy=about.slice(about.indexOf('@Builder privacyDataPage('),about.indexOf('@Builder aboutPage(')),multi=settings.slice(settings.indexOf('@Builder multiRoleSettingsPanel('),settings.indexOf('@Builder pluginManager('));
  assert.doesNotMatch(privacy,/Toggle\(|Checkbox\(|Button\(|revokeAll/);assert.match(privacy,/联网能力默认可用/);assert.match(privacy,/固定示例文字，不发送书籍正文/);assert.doesNotMatch(multi,/remoteSpeechNetworking/);
- assert.doesNotMatch(multi,/勾选即允许向下列服务发送/);assert.doesNotMatch(multi,/remoteSpeechScopeDisclosure|remoteSpeechNetworkingUpdate|授权范围/);assert.match(privacy,/ForEach\(this.privacyRemoteRecipients/);assert.match(about,/RemoteSpeechScopeCatalog.status\(\)/);assert.doesNotMatch(privacy,/\.binding/);
+ assert.doesNotMatch(multi,/勾选即允许向下列服务发送/);assert.doesNotMatch(multi,/remoteSpeechScopeDisclosure|remoteSpeechNetworkingUpdate|授权范围/);assert.doesNotMatch(privacy,/privacyRemoteRecipients/);assert.doesNotMatch(about,/RemoteSpeechScopeCatalog|RemoteSpeechGrant|loadPrivacyRecipients|privacyRecipientGeneration/);assert.doesNotMatch(privacy,/\.binding/);
  assert.equal((multi.match(/Scroll\(\)/g)||[]).length,1);assert.doesNotMatch(multi,/maxHeight:/);
  assert.match(settings,/await RemoteSpeechScopeCatalog.setChecked\(enabled, identity\)/);
  assert.match(settings,/this.huaweiSyncBusy \|\| this.privacyRevokeSaving/);
@@ -19,7 +19,7 @@ test('About accurately describes supported local formats, multi-voice reading, r
  assert.match(about,/应用不索取图库全局读写权限/);
  assert.match(about,/下载后需确认合并/);
  assert.match(about,/id\('hostedPrivacyPolicyEntry'\)/);
- const path='联网能力默认可用。主动点击试听仅向选定音色服务发送固定示例文字，不发送书籍正文；远程朗读、分析及翻译仍须按确切服务授权。';
+ const path='联网能力默认可用。主动测试或使用已选择、配置的服务时，允许必要请求。仅打开设置或保存配置不会自动发送正文。主动点击试听仅发送固定示例文字，不发送书籍正文。';
  for(const lang of ['en','zh-Hant'])for(const str of [text,path,'允许联网功能'])assert.notEqual(localizeText(str,lang),str);
 });
 
@@ -30,4 +30,22 @@ test('the About privacy data notice does not display or bundle stale pre-publica
  assert.doesNotMatch(language,/正式上架前需确认运营主体|正式上架前需確認營運主體|Before publication, the operator/);
  assert.match(about,/id\('aboutPrivacyDataEntry'\)/);
  assert.match(about,/id\('privacyDataPage'\)/);
+});
+
+test('privacy copy omits the address list and its loading while retaining actual data-flow, HTTP and native account disclosures',()=>{
+ const about=read('About');
+ const privacy=about.slice(about.indexOf('@Builder privacyDataPage('),about.indexOf('@Builder aboutPage('));
+ const heading='本机当前已知的服务地址（非固定白名单）';
+ const defaultCopy='联网能力默认可用。主动测试或使用已选择、配置的服务时，允许必要请求。仅打开设置或保存配置不会自动发送正文。主动点击试听仅发送固定示例文字，不发送书籍正文。';
+ assert.ok(!privacy.includes(heading));assert.ok(privacy.includes(defaultCopy));
+ assert.doesNotMatch(privacy,/每种用途均需明确授权|仍须按确切服务授权/);
+ assert.match(privacy,/HTTP兼容仅限单独授权的固定来源/);
+ assert.match(privacy,/华为账号通过系统服务授权/);
+ assert.match(privacy,/账号授权不代表开启同步/);
+ assert.doesNotMatch(about,/privacyRemoteRecipients|loadPrivacyRecipients|privacyRecipientGeneration|RemoteSpeechScopeCatalog/);
+ const en=localizeText(defaultCopy,'en'),tw=localizeText(defaultCopy,'zh-Hant');
+ assert.match(en,/Merely opening settings or saving a configuration does not automatically send book text/);
+ assert.match(tw,/僅開啟設定或儲存設定不會自動傳送正文/);
+ assert.equal(localizeText(heading,'en'),heading);
+ assert.equal(localizeText(heading,'zh-Hant'),heading);
 });

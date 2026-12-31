@@ -7,8 +7,14 @@ import { ShelfSortDataV3Archive, ShelfSortDataV3Record, canonicalShelfSortDataV3
   mergeShelfSortDataV3, shelfSortDataV3Mode } from '../model/ReadingDataShelfSortV3';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { shelfSortMode } from './ShelfSort';
+import { ReadingDataDomainLocalResult } from '../model/ReadingDataValidationTypes';
 
 const FOLDER_SORT_V3_TABLE: string = 'reading_data_folder_sort_v3';
+class ShelfSortLocalMergePlan {
+  archive: ShelfSortDataV3Archive = new ShelfSortDataV3Archive();
+  result: ReadingDataDomainLocalResult = new ReadingDataDomainLocalResult();
+  rows: ShelfSortDataV3Record[] = [];
+}
 class FolderSortScope {
   groupId: string = ''; localScope: string = '';
 }
@@ -91,6 +97,40 @@ export class ReadingDataShelfSortV3 {
         ReadingDataShelfSortV3.assertActive(guard);await tx.execute('INSERT OR REPLACE INTO '+FOLDER_SORT_V3_TABLE+'(singleton,archive) VALUES(1,?)',[canonicalShelfSortDataV3(merged)]);
       }
       ReadingDataShelfSortV3.assertActive(guard);await tx.commit();return count;
+    }catch(e){try{await tx.rollback();}catch(_){}throw new Error((e as Error).message);}
+  }
+  /** Local-only equal-revision conflicts do not veto unrelated registers.
+   * Still parse the entire payload and enforce exact group identity and budgets. */
+  private static planLocal(current:ShelfSortDataV3Archive,remote:ShelfSortDataV3Archive):ShelfSortLocalMergePlan{
+    const plan=new ShelfSortLocalMergePlan();const accepted=new ShelfSortDataV3Archive();
+    for(const row of remote.records){
+      const old=current.records.find((prior:ShelfSortDataV3Record):boolean=>prior.groupId===row.groupId);
+      if(old){
+        if(row.revision.writer&&row.revision.writer===old.revision.writer&&row.revision.counter===old.revision.counter&&row.revision.time!==old.revision.time){plan.result.conflicts++;continue;}
+        const order=compareReadingDataRevision(row.revision,old.revision);
+        if(order===0){if(old.mode!==row.mode){plan.result.conflicts++;}continue;}
+        if(order<0){continue;}
+      }
+      accepted.records.push(row);
+    }
+    plan.archive=mergeShelfSortDataV3(current,accepted);plan.rows=accepted.records;plan.result.changes=plan.rows.length;return plan;
+  }
+  static async previewLocal(archive:ShelfSortDataV3Archive,guard:()=>boolean):Promise<ReadingDataDomainLocalResult>{
+    const remote=parseShelfSortDataV3(JSON.stringify(archive));const current=await ReadingDataShelfSortV3.snapshot(guard);
+    const plan=ReadingDataShelfSortV3.planLocal(current,remote);ReadingDataShelfSortV3.assertActive(guard);return plan.result;
+  }
+  static async restoreLocal(archive:ShelfSortDataV3Archive,guard:()=>boolean):Promise<ReadingDataDomainLocalResult>{
+    const remote=parseShelfSortDataV3(JSON.stringify(archive));ReadingDataShelfSortV3.assertActive(guard);
+    await ReadingDataShelfSortV3.ensure();const scopes=await ReadingDataShelfSortV3.scopes();const baseline=await ReadingDataShelfSortV3.legacy(scopes,guard);
+    ReadingDataShelfSortV3.assertActive(guard);const tx=await Library.db().createTransaction({transactionType:relationalStore.TransactionType.IMMEDIATE});
+    try{
+      const stored=await ReadingDataShelfSortV3.readTx(tx);const current=ReadingDataShelfSortV3.withBaseline(stored,baseline);
+      const plan=ReadingDataShelfSortV3.planLocal(current,remote);ReadingDataShelfSortV3.assertActive(guard);
+      if(plan.result.changes){
+        for(const row of plan.rows){ReadingDataShelfSortV3.assertActive(guard);await ReadingDataRevisionJournal.observe(tx,row.revision);}
+        ReadingDataShelfSortV3.assertActive(guard);await tx.execute('INSERT OR REPLACE INTO '+FOLDER_SORT_V3_TABLE+'(singleton,archive) VALUES(1,?)',[canonicalShelfSortDataV3(plan.archive)]);
+      }
+      ReadingDataShelfSortV3.assertActive(guard);await tx.commit();return plan.result;
     }catch(e){try{await tx.rollback();}catch(_){}throw new Error((e as Error).message);}
   }
   /** Explicit user choice only. Root's V2 preference never passes this method.

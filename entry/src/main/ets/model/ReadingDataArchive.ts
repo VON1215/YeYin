@@ -277,15 +277,37 @@ export function compareReadingDataRevision(a: ReadingDataRevision,b: ReadingData
   if (a.writer && a.writer === b.writer && a.counter === b.counter && a.time !== b.time) { throw conflict(); }
   return a.time-b.time || a.counter-b.counter || lexical(a.writer,b.writer);
 }
-function choose<T extends RevisionedData>(a: T,b: T): T {
+/** Only an explicitly confirmed local-file merge supplies this accumulator.
+ * Never used by WebDAV/Cloud/automatic merge paths. */
+export class ReadingDataLocalMergeConflicts { conflicts: number = 0; }
+function samePayload<T extends RevisionedData>(a: T,b: T): boolean {
+  // Both values are strictly parsed private canonical copies; compare payload
+  // without changing either revision in the resulting archive.
+  const original = b.revision; b.revision = a.revision;
+  try { return JSON.stringify(a) === JSON.stringify(b); } finally { b.revision = original; }
+}
+function choose<T extends RevisionedData>(a: T,b: T,local?: ReadingDataLocalMergeConflicts): T {
+  if (local && a.revision.writer && a.revision.writer === b.revision.writer &&
+      a.revision.counter === b.revision.counter && a.revision.time !== b.revision.time) {
+    // Reused writer/counter with a contradictory timestamp is ambiguous.
+    local.conflicts++; return a;
+  }
   const compare = compareReadingDataRevision(a.revision,b.revision);
+  // Exact same revision includes the legacy all-zero baseline. Independent
+  // writers at the same time also cannot establish a newer payload locally;
+  // same-writer distinct counters retain the existing chronological order.
+  if (local && (compare === 0 ||
+      (a.revision.time === b.revision.time && a.revision.writer !== b.revision.writer))) {
+    if (!samePayload(a,b)) { local.conflicts++; }
+    return a;
+  }
   if (compare === 0 && JSON.stringify(a) !== JSON.stringify(b)) { throw conflict(); }
   return compare >= 0 ? a : b;
 }
-function registers<T extends RevisionedData>(a: T[],b: T[],key: (item: T)=>string): T[] {
+function registers<T extends RevisionedData>(a: T[],b: T[],key: (item: T)=>string,local?: ReadingDataLocalMergeConflicts): T[] {
   const map = new Map<string,T>(); const out: T[] = [];
   for (const row of a) { map.set(key(row),row); }
-  for (const row of b) { const previous = map.get(key(row)); map.set(key(row),previous === undefined ? row : choose(previous,row)); }
+  for (const row of b) { const previous = map.get(key(row)); map.set(key(row),previous === undefined ? row : choose(previous,row,local)); }
   map.forEach((row: T): void => { out.push(row); }); return out;
 }
 export function mergeReadingDataProgress(a: ReadingDataProgress,b: ReadingDataProgress): ReadingDataProgress {
@@ -297,37 +319,50 @@ export function resetReadingDataProgress(p: ReadingDataProgress, reset: ReadingD
   if (p.lastRead > reset.time) { return p; }
   const cleared = new ReadingDataProgress(); cleared.readMs = p.readMs; return cleared;
 }
-function mergeBook(a: ReadingDataBook,b: ReadingDataBook): ReadingDataBook {
+function mergeBook(a: ReadingDataBook,b: ReadingDataBook,local?: ReadingDataLocalMergeConflicts): ReadingDataBook {
   const out = new ReadingDataBook(); out.id = a.id; out.parserVersion = a.parserVersion;
-  out.metadata = a.metadata && b.metadata ? choose(a.metadata,b.metadata) : a.metadata || b.metadata;
-  out.progress = a.progress && b.progress ? mergeReadingDataProgress(a.progress,b.progress) : a.progress || b.progress;
-  out.progressReset = a.progressReset && b.progressReset ? (compareReadingDataRevision(a.progressReset,b.progressReset) >= 0 ? a.progressReset : b.progressReset) : a.progressReset || b.progressReset;
+  out.metadata = a.metadata && b.metadata ? choose(a.metadata,b.metadata,local) : a.metadata || b.metadata;
+  if (local && a.progress && b.progress && a.progress.lastRead === b.progress.lastRead &&
+    (a.progress.chapter !== b.progress.chapter || a.progress.paragraph !== b.progress.paragraph ||
+      a.progress.character !== b.progress.character || a.progress.progressBp !== b.progress.progressBp)) {
+    local.conflicts++; out.progress = mergeReadingDataProgress(a.progress,a.progress); out.progress.readMs = Math.max(a.progress.readMs,b.progress.readMs);
+  } else { out.progress = a.progress && b.progress ? mergeReadingDataProgress(a.progress,b.progress) : a.progress || b.progress; }
+  if (local && a.progressReset && b.progressReset && a.progressReset.writer === b.progressReset.writer &&
+      a.progressReset.counter === b.progressReset.counter && a.progressReset.time !== b.progressReset.time) {
+    local.conflicts++; out.progressReset = a.progressReset;
+  } else { out.progressReset = a.progressReset && b.progressReset ? (compareReadingDataRevision(a.progressReset,b.progressReset) >= 0 ? a.progressReset : b.progressReset) : a.progressReset || b.progressReset; }
+  // A new reset at the exact time of an existing different live position has
+  // no provable order. Keep the local position instead of clearing it.
+  if (local && b.progressReset && out.progressReset === b.progressReset && a.progress &&
+      a.progress.lastRead === b.progressReset.time && (!a.progressReset || a.progressReset.time < b.progressReset.time)) {
+    local.conflicts++; out.progressReset = a.progressReset;
+  }
   if (out.progress && out.progressReset) { out.progress = resetReadingDataProgress(out.progress,out.progressReset); }
-  out.marks = registers(a.marks,b.marks,(r: ReadingDataAnnotation): string => r.id);
-  out.notes = registers(a.notes,b.notes,(r: ReadingDataAnnotation): string => r.id); return out;
+  out.marks = registers(a.marks,b.marks,(r: ReadingDataAnnotation): string => r.id,local);
+  out.notes = registers(a.notes,b.notes,(r: ReadingDataAnnotation): string => r.id,local); return out;
 }
 /** Internal merge: both inputs were freshly validated and canonicalized.
  * The result is also strictly parsed, preserving intermediate and final caps. */
-function mergeCanonicalArchives(a:ReadingDataArchive,b:ReadingDataArchive):ReadingDataArchive {
+function mergeCanonicalArchives(a:ReadingDataArchive,b:ReadingDataArchive,local?:ReadingDataLocalMergeConflicts):ReadingDataArchive {
   const out = new ReadingDataArchive(); const map = new Map<string,ReadingDataBook>();
   for (const item of a.books) { map.set(readingDataBookKey(item),item); }
-  for (const item of b.books) { const key = readingDataBookKey(item); const previous = map.get(key); map.set(key,previous ? mergeBook(previous,item) : item); }
+  for (const item of b.books) { const key = readingDataBookKey(item); const previous = map.get(key); map.set(key,previous ? mergeBook(previous,item,local) : item); }
   map.forEach((row: ReadingDataBook): void => { out.books.push(row); });
-  out.groups = registers(a.groups,b.groups,(r: ReadingDataGroup): string => r.id);
-  out.memberships = registers(a.memberships,b.memberships,(r: ReadingDataMembership): string => r.bookId);
-  out.rules = registers(a.rules,b.rules,readingDataRuleKey);
-  out.globalRulesEnabled = registers(a.globalRulesEnabled,b.globalRulesEnabled,(r: ReadingDataRuleFlag): string => r.bookId);
-  out.preferences = registers(a.preferences,b.preferences,(r: ReadingDataPreference): string => r.key);
+  out.groups = registers(a.groups,b.groups,(r: ReadingDataGroup): string => r.id,local);
+  out.memberships = registers(a.memberships,b.memberships,(r: ReadingDataMembership): string => r.bookId,local);
+  out.rules = registers(a.rules,b.rules,readingDataRuleKey,local);
+  out.globalRulesEnabled = registers(a.globalRulesEnabled,b.globalRulesEnabled,(r: ReadingDataRuleFlag): string => r.bookId,local);
+  out.preferences = registers(a.preferences,b.preferences,(r: ReadingDataPreference): string => r.key,local);
   return parseReadingDataArchive(JSON.stringify(out));
 }
-export function mergeReadingDataArchives(local:ReadingDataArchive,remote:ReadingDataArchive):ReadingDataArchive {
-  return mergeCanonicalArchives(parseReadingDataArchive(JSON.stringify(local)),parseReadingDataArchive(JSON.stringify(remote)));
+export function mergeReadingDataArchives(local:ReadingDataArchive,remote:ReadingDataArchive,conflicts?:ReadingDataLocalMergeConflicts):ReadingDataArchive {
+  return mergeCanonicalArchives(parseReadingDataArchive(JSON.stringify(local)),parseReadingDataArchive(JSON.stringify(remote)),conflicts);
 }
 /** Same ordered local+canonical journal+incoming merge, with the strictly
  * parsed intermediate reused directly instead of serializing/parsing it twice. */
-export function mergeReadingDataArchiveTriple(local:ReadingDataArchive,journal:ReadingDataArchive,incoming:ReadingDataArchive):ReadingDataArchive {
+export function mergeReadingDataArchiveTriple(local:ReadingDataArchive,journal:ReadingDataArchive,incoming:ReadingDataArchive,conflicts?:ReadingDataLocalMergeConflicts):ReadingDataArchive {
   const before=mergeCanonicalArchives(parseReadingDataArchive(JSON.stringify(local)),parseReadingDataArchive(JSON.stringify(journal)));
-  return mergeCanonicalArchives(before,parseReadingDataArchive(JSON.stringify(incoming)));
+  return mergeCanonicalArchives(before,parseReadingDataArchive(JSON.stringify(incoming)),conflicts);
 }
 /** Projection only: retain canonical alias identities/tombstones in the archive,
  * dedup display/application by existing bookmark/note semantics. */

@@ -30,7 +30,7 @@ import { DuokanProgressSummary } from '../model/DuokanMigration';
 import { ReadingDataArchiveStore } from '../service/ReadingDataArchiveStore';
 import { UnresolvedAnnotationStore } from '../service/UnresolvedAnnotationStore';
 import { ReadingDataCompositeOperationsV3, CompositeRestoreSelectionV3 } from '../service/ReadingDataCompositeOperationsV3';
-import { compositeV3PreviewText, compositeV3ResultText, compositeRestoreBlockText } from '../model/ReadingDataCompositeUiV3';
+import { compositeV3PreviewText, compositeV3ResultText, compositeRestoreBlockText, compositeV3PreviewFailureText } from '../model/ReadingDataCompositeUiV3';
 import { ReadingDataCompositeV3 } from '../model/ReadingDataCompositeV3';
 
 // Shared body for direct Router and native Navigation destinations.
@@ -44,7 +44,6 @@ export struct DataStorageContent {
   @State uiLanguage: string = 'zh-Hans';
   @State status: string = '';
   @State statusError: boolean = false;
-  @State unresolvedCount: number = -1;
   @State migrationGuideExpanded: boolean = false;
   @State duokanConverting: boolean = false;
   @State operationStage: string = '';
@@ -69,11 +68,7 @@ export struct DataStorageContent {
     if (this.pageShown === this.active) { return; }
     this.pageShown = this.active;
     if (!this.pageShown) { return; }
-    this.uiThemeChanged(); this.refreshNavigationInset(); this.loadLanguage(); this.refreshUnresolvedCount();
-  }
-  private async refreshUnresolvedCount(): Promise<void> {
-    try { const archive=await UnresolvedAnnotationStore.snapshot();if(this.pageShown){this.unresolvedCount=archive.records.length;} }
-    catch (_) { if(this.pageShown){this.unresolvedCount=-1;} }
+    this.uiThemeChanged(); this.refreshNavigationInset(); this.loadLanguage();
   }
   private consumeBack(): boolean { return this.busy; }
   private back(): void { if (!this.consumeBack()) { this.onExit(); } }
@@ -226,7 +221,7 @@ export struct DataStorageContent {
     if(archive.listening){
       const choice=await this.getUIContext().getPromptAction().showDialog({
         title:this.v3('恢复最近听书记录？','恢復最近聽書記錄？','Restore latest listening record?'),
-        message:this.v3('合并位置与时长；不自动播放，保留未匹配记录。','合併位置與時長；不自動播放，保留未匹配記錄。','Merge position/time without autoplay; keep unmatched records.'),
+        message:this.v3('合并位置与时长，不自动播放。','合併位置與時長，不自動播放。','Merge position and time without autoplay.'),
         buttons:[{text:this.v3('保留本机','保留本機','Keep local'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('合并','合併','Merge'),color:$r('app.color.app_dialog_positive')}]
       });
       if(!active()){throw new Error('Canceled');}out.listening=choice.index===1;
@@ -248,7 +243,7 @@ export struct DataStorageContent {
     try{
       const answer=await this.getUIContext().getPromptAction().showDialog({
         title:this.v3('导出完整数据？','匯出完整資料？','Export complete data?'),
-        message:this.v3('书架、阅读/听书位置与时长、书签笔记（含未定位）、规则与偏好。\n未加密 JSON，可能含私人笔记，请妥善保存。','書架、閱讀/聽書位置與時長、書籤筆記（含未定位）、規則與偏好。\n未加密 JSON，可能含私人筆記，請妥善保存。','Shelf, reading/listening position and time, bookmarks and notes (including unresolved), rules and preferences.\nUnencrypted JSON may contain private notes. Store safely.') ,
+        message:this.v3('书架、阅读/听书位置与时长、书签笔记、规则与偏好。\n未加密 JSON，可能含私人笔记，请妥善保存。','書架、閱讀/聽書位置與時長、書籤筆記、規則與偏好。\n未加密 JSON，可能含私人筆記，請妥善保存。','Shelf, reading/listening position and time, bookmarks and notes, rules and preferences.\nUnencrypted JSON may contain private notes. Store safely.') ,
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('选择保存位置','選擇儲存位置','Choose destination'),color:$r('app.color.app_dialog_positive')}]
       });
       if(answer.index!==1||!active()){return;}
@@ -265,7 +260,6 @@ export struct DataStorageContent {
       if(!active()||!this.pageShown){return;}
       this.operationStage=this.v3('正在写入备份…','正在寫入備份…','Writing backup…');
       await LocalReadingDataFileV4.writeFile(uris[0],archive,unresolved);
-      this.unresolvedCount=unresolved.records.length;
       this.status=this.v3('导出完成。','匯出完成。','Export complete.');
     }catch(_){this.statusError=true;this.status=this.v3('导出失败，请检查权限或冲突。','匯出失敗，請檢查權限或衝突。','Export failed. Check permissions or conflicts.');}
     finally{if(active()){this.busy=false;this.operationStage='';}}
@@ -285,6 +279,7 @@ export struct DataStorageContent {
     if(this.busy){return;}this.busy=true;this.status='';this.statusError=false;this.operationStage='';const generation=++this.generation;
     const active=():boolean=>generation===this.generation&&this.pageShown;
     let converted: boolean = false;
+    let stage: string = 'reading';
     let progressSummary: DuokanProgressSummary | undefined;
     let duokan: boolean = false; let selectedFile: boolean = false;
     try{
@@ -316,26 +311,29 @@ export struct DataStorageContent {
         decoded=decodeLocalReadingDataV4(raw);converted=true;this.duokanConverting=false;
       }else{decoded=await LocalReadingDataFileV4.readFile(uris[0]);converted=true;}
       this.operationStage=this.v3('正在验证数据…','正在驗證資料…','Validating data…');
-      const unresolvedAdded=decoded.unresolved ? await UnresolvedAnnotationStore.preview(decoded.unresolved,active) : 0;
+      stage='unresolved';
+      const sidecar=decoded.unresolved ? await UnresolvedAnnotationStore.previewLocal(decoded.unresolved,active) : undefined;
+      const unresolvedAdded=sidecar ? sidecar.added+sidecar.updated : 0;
+      const unresolvedConflicts=sidecar?.conflicts||0;
       if(!active()){return;}
-      const selection=await this.chooseV3(decoded.archive,active);
+      stage='selection'; const selection=await this.chooseV3(decoded.archive,active);
       if(!active()){return;}
-      const preview=await ReadingDataCompositeOperationsV3.preview(decoded.archive,selection,active,true);
+      stage='preview'; const preview=await ReadingDataCompositeOperationsV3.preview(decoded.archive,selection,active,true);
       if(!active()){return;}
       this.operationStage='';
       const answer=await this.getUIContext().getPromptAction().showDialog({
         title:this.v3('确认合并阅读数据？','確認合併閱讀資料？','Confirm reading data merge?'),
-        message:[compositeV3PreviewText(preview,this.uiLanguage),progressSummary?this.duokanProgressText(progressSummary):''].filter((line:string):boolean=>!!line).join('\n')+
-          (unresolvedAdded>0?this.v3(' · 未定位标注 ',' · 未定位標註 ',' · Unresolved annotations ')+unresolvedAdded:''),
+        message:[compositeV3PreviewText(preview,this.uiLanguage,unresolvedAdded>0||unresolvedConflicts>0),progressSummary?this.duokanProgressText(progressSummary):''].filter((line:string):boolean=>!!line).join('\n')+
+          (unresolvedConflicts>0?'\n'+this.v3('标注冲突，保留本机记录及原备份：','標註衝突，保留本機記錄及原備份：','Annotation conflicts: local records and source backup kept: ')+unresolvedConflicts:''),
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('确认合并','確認合併','Confirm merge'),color:$r('app.color.app_dialog_positive')}]
       });
       if(answer.index!==1||!active()){return;}
       this.operationStage=this.v3('正在复核并合并…','正在複核並合併…','Rechecking and merging…');
-      const result=await ReadingDataCompositeOperationsV3.restoreLocal(decoded.archive,selection,active,true,decoded.unresolved);
+      stage='restore'; const result=await ReadingDataCompositeOperationsV3.restoreLocal(decoded.archive,selection,active,true,decoded.unresolved);
       this.statusError=!result.complete;this.status=compositeV3ResultText(result,this.uiLanguage);
       if(result.unresolvedFailed){this.status+='\n'+this.v3('未定位标注未保存，请重试。','未定位標註未保存，請重試。','Unresolved annotations not saved; retry safely.');}
-      else if(result.unresolvedChanges>0&&active()){this.operationStage=this.v3('正在刷新结果…','正在重新整理結果…','Refreshing results…');await this.refreshUnresolvedCount();this.status+=' · '+this.v3('已保留未定位标注 ','已保留未定位標註 ','Unresolved annotations saved ')+result.unresolvedChanges;}
-    }catch(_){if(active()){this.statusError=true;this.status=!selectedFile?this.v3('暂时无法读取本机数据，请重试。','暫時無法讀取本機資料，請重試。','Local data is temporarily unavailable. Retry.'):!converted?(duokan?this.v3('多看数据转换未完成，请检查 Bookshelf.db 文件。','多看資料轉換未完成，請檢查 Bookshelf.db 檔案。','Duokan conversion unfinished. Check the Bookshelf.db file.'):this.v3('无法识别备份文件，请选择有效的 JSON 或 Bookshelf.db。','無法識別備份檔案，請選擇有效的 JSON 或 Bookshelf.db。','Unrecognized backup. Select a valid JSON or Bookshelf.db.')):this.v3('合并未完成，请检查文件、同步状态或冲突。','合併未完成，請檢查檔案、同步狀態或衝突。','Merge unfinished. Check file, sync or conflicts.');}}
+      if(result.unresolvedConflicts>0){this.status+='\n'+this.v3('标注冲突，已保留本机记录及原备份：','標註衝突，已保留本機記錄及原備份：','Annotation conflicts kept locally and in source backup: ')+result.unresolvedConflicts;}
+    }catch(e){if(active()){this.statusError=true;this.status=!selectedFile?this.v3('暂时无法读取本机数据，请重试。','暫時無法讀取本機資料，請重試。','Local data is temporarily unavailable. Retry.'):!converted?(duokan?this.v3('多看数据转换未完成，请检查 Bookshelf.db 文件。','多看資料轉換未完成，請檢查 Bookshelf.db 檔案。','Duokan conversion unfinished. Check the Bookshelf.db file.'):this.v3('无法识别备份文件，请选择有效的 JSON 或 Bookshelf.db。','無法識別備份檔案，請選擇有效的 JSON 或 Bookshelf.db。','Unrecognized backup. Select a valid JSON or Bookshelf.db.')):(stage==='unresolved'?this.v3('未定位历史标注预检未完成，请重试。','未定位歷史標註預檢未完成，請重試。','Unresolved annotation check unfinished. Retry.'):stage==='selection'?this.v3('合并选项未完成，请重试。','合併選項未完成，請重試。','Merge selection unfinished. Retry.'):stage==='preview'?compositeV3PreviewFailureText((e as Error).message,this.uiLanguage):this.v3('实际合并未完成，请检查同步状态或冲突。','實際合併未完成，請檢查同步狀態或衝突。','Merge unfinished. Check sync or conflicts.'));}}
     finally{if(generation===this.generation){this.busy=false;this.duokanConverting=false;this.operationStage='';}}
   }
 
@@ -347,7 +345,7 @@ export struct DataStorageContent {
           Column({ space: 12 }) {
             Column({ space: 8 }) {
               Text(this.v3('完整阅读与听书数据','完整閱讀與聽書資料','Complete reading and listening data')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
-              Text(this.v3('书架、阅读/听书、书签笔记、未定位标注、规则和偏好。\n不含原书、路径、凭据；备份文件未加密。','書架、閱讀/聽書、書籤筆記、未定位標註、規則和偏好。\n不含原書、路徑、憑證；備份檔案未加密。','Shelf, reading/listening, bookmarks, notes, unresolved annotations, rules and preferences.\nNo original books, paths or credentials. Backups are unencrypted.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%')
+              Text(this.v3('书架、阅读/听书、书签笔记、规则和偏好。\n不含原书、路径、凭据；备份文件未加密。','書架、閱讀/聽書、書籤筆記、規則和偏好。\n不含原書、路徑、憑證；備份檔案未加密。','Shelf, reading/listening, bookmarks, notes, rules and preferences.\nNo original books, paths or credentials. Backups are unencrypted.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%')
               Text(this.v3('默认备份位置：','預設備份位置：','Default backup location: ')+backupDefaultLocationLabel(this.uiLanguage)).id('localBackupDirectoryLabel').fontSize(13).fontColor(this.tv().muted).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
               Button(this.v3('导出完整数据','匯出完整資料','Export complete data')).id('readingCompositeV3Export').fontSize(15).width('100%').height(48).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(!this.busy).onClick(()=>this.exportCompositeV3())
               Button(this.v3('导入并预览合并','匯入並預覽合併','Import and preview merge')).id('readingCompositeV3Import').fontSize(15).width('100%').height(48).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(!this.busy).onClick(()=>this.importCompositeV3())
@@ -361,11 +359,6 @@ export struct DataStorageContent {
                 Text(duokanMigrationGuide(this.uiLanguage)).id('duokanMigrationGuideText').fontSize(13).fontColor(this.tv().muted).lineHeight(20).width('100%')
               }
             }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(14)
-            if (this.unresolvedCount>0) {
-              Text(this.v3('未定位历史标注：','未定位歷史標註：','Unresolved historical annotations: ')+this.unresolvedCount+
-                this.v3(' 条',' 條','')).id('localUnresolvedAnnotationCount')
-                .fontSize(14).fontColor(this.tv().muted).width('100%').padding(12)
-            }
             if (this.busy) { Row({ space: 8 }) { LoadingProgress().width(24).height(24).color(this.tv().accent); Text(this.duokanConverting?this.v3('正在转换多看数据…','正在轉換多看資料…','Converting Duokan data…'):(this.operationStage||this.v3('处理中…','處理中…','Processing…'))).fontSize(14).fontColor(this.tv().muted) }.width('100%').justifyContent(FlexAlign.Center) }
             if (this.status) { Text(this.status).id('readingBackupStatus').fontSize(14).fontColor(this.statusError ? this.tv().dangerText : this.tv().text).lineHeight(22).padding(12).width('100%').backgroundColor(this.statusError ? this.tv().dangerSoft : this.tv().surface).borderRadius(12) }
           }.width('100%').padding({ left: 16, right: 16, bottom: 20 })

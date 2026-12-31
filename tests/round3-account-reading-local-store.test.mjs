@@ -19,7 +19,7 @@ function fixture() {
   const raw=new DatabaseSync(':memory:');
   raw.exec('CREATE TABLE books(id TEXT PRIMARY KEY,metadata TEXT,visible INT,chapter INT,paragraph INT,character INT,last_read INT,progress_bp INT,read_ms INT)');
   raw.prepare('INSERT INTO books VALUES(?,?,?,?,?,?,?,?,?)').run(id,JSON.stringify({parserVersion:4}),1,2,0,0,1000,200,55*min);
-  const query=(sql,values=[])=>{const stmt=raw.prepare(sql);stmt.setReturnArrays(true);const rows=stmt.all(...values);let ix=-1; return {goToFirstRow(){ix=0;return rows.length>0},goToNextRow(){return ++ix<rows.length},getLong(i){return Number(rows[ix][i])},getString(i){return String(rows[ix][i])},isColumnNull(i){return rows[ix][i]===null},close(){}}};
+  const query=(sql,values=[])=>{const stmt=raw.prepare(sql);stmt.setReturnArrays(true);const rows=stmt.all(...values);let ix=-1; return {goToFirstRow(){ix=0;return rows.length>0},goToNextRow(){return ++ix<rows.length},getLong(i){return Number(rows[ix][i])},getDouble(i){return Number(rows[ix][i])},getString(i){return String(rows[ix][i])},isColumnNull(i){return rows[ix][i]===null},close(){}}};
   const run=(sql,values=[])=>raw.prepare(sql).run(...values);
   const db={async querySql(sql,v){return query(sql,v)},async executeSql(sql,v){run(sql,v)},async createTransaction(config){raw.exec(config.transactionType===1?'BEGIN IMMEDIATE':'BEGIN');return {async execute(sql,v){run(sql,v)},async querySql(sql,v){return query(sql,v)},async commit(){raw.exec('COMMIT')},async rollback(){raw.exec('ROLLBACK')}}}};
   const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},...progress,relationalStore:{TransactionType:{IMMEDIATE:1,DEFERRED:0}}};
@@ -43,7 +43,7 @@ test('actual SQL ledger: copied 55-min history + new 5-min read is 60, then an i
     const plan=h.model.planAccountReadingSync(snap.contributions,remote,[keyB],writerB,snap.floors);
     assert.equal(plan.totalMs,60*min);
     await h.tx(async tx=>{await h.Store.addTime(tx,scopeA,id,5*min)});
-    const applied=await h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,h.model.accountReadingWriterAddedMs(plan.contributions,writerB),plan.localTimes,3000,h.guard);
+    const applied=await h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,h.model.accountReadingWriterAddedMs(plan.contributions,writerB),plan.localTimes,3000,h.guard,plan.bookTimes);
     assert.equal(applied,65*min);
     const second=await h.Store.snapshot(h.db,scopeA,writerB,h.guard);
     assert.equal(second.floors.length,0,'the once-settled historical floor is not added repeatedly');
@@ -60,14 +60,14 @@ test('actual SQL ledger: imports are aggregate floors, account B cannot claim A 
     await h.Store.activate(h.db,scopeA,h.guard);
     const first=await h.Store.snapshot(h.db,scopeA,writerA,h.guard);
     const plan=h.model.planAccountReadingSync(first.contributions,[],[keyA],writerA,first.floors);
-    await h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,0,plan.localTimes,1000,h.guard);
+    await h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,0,plan.localTimes,1000,h.guard,plan.bookTimes);
     await h.tx(async tx=>{await h.Store.addTime(tx,scopeA,id,15*min); await h.Store.recordImport(tx,scopeA,id,70*min); await h.Store.recordImport(tx,scopeA,id,70*min); await h.Store.writePosition(tx,scopeA,pos(4,4000),false);});
     const snap=await h.Store.snapshot(h.db,scopeA,writerA,h.guard);
     assert.equal(snap.contributions[0].addedMs,15*min);
     assert.equal(snap.floors[0].importedMs,70*min);
     const second=h.model.planAccountReadingSync(snap.contributions,plan.writes,[keyA],writerA,snap.floors);
     assert.equal(second.totalMs,70*min,'imported aggregate must not duplicate 15 minutes already read here');
-    await h.Store.apply(h.db,scopeA,second.progress.records,second.totalMs,15*min,second.localTimes,2000,h.guard);
+    await h.Store.apply(h.db,scopeA,second.progress.records,second.totalMs,15*min,second.localTimes,2000,h.guard,second.bookTimes);
     assert.equal((await h.Store.activate(h.db,scopeB,h.guard)).totalMs,0);
     assert.equal((await h.Store.snapshot(h.db,scopeB,writerB,h.guard)).contributions.length,0);
     assert.equal((await h.Store.positions(h.db,scopeB,id,4)).length,0);
@@ -181,4 +181,84 @@ test('actual local and account SQL commit share a guarded captured epoch; valid 
   await lib.progress(reopened,100);await lib.addReadingTime(id,60000,reopened);assert.equal(local().chapter,1);assert.equal(local().read_ms,56*min);assert.equal(state.totalMs,56*min);
   assert.equal((await h.Store.positions(h.db,scopeA,id,5))[0].chapter,1);
  } finally{h.close()}
+});
+test('account per-book projection mirrors deduplicated global time, keeps remote-only books until import and isolates scopes',async()=>{
+ const h=fixture(), bookB='b'.repeat(64), keyC='6'.repeat(64), keyD='7'.repeat(64);
+ try{
+  await h.Store.activate(h.db,scopeA,h.guard);
+  await h.tx(async tx=>{await h.Store.addTime(tx,scopeA,id,5*min)});
+  const snap=await h.Store.snapshot(h.db,scopeA,writerB,h.guard);
+  const contribution=(bookId,parserVersion,baselineMs,addedMs)=>({writer:writerA,bookId,parserVersion,baselineMs,addedMs,position:null});
+  const remote=[
+    {recordKey:keyA,payload:JSON.stringify(contribution(id,4,30*min,25*min))},
+    {recordKey:keyC,payload:JSON.stringify(contribution(id,5,30*min,25*min))},
+    {recordKey:keyD,payload:JSON.stringify(contribution(bookB,2,20*min,10*min))}
+  ];
+  const plan=h.model.planAccountReadingSync(snap.contributions,remote,[keyB],writerB,snap.floors);
+  assert.equal(plan.totalMs,90*min);
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.bookTimes)),[{bookId:id,totalMs:60*min},{bookId:bookB,totalMs:30*min}]);
+  await h.tx(async tx=>{await h.Store.addTime(tx,scopeA,id,5*min)});
+  const applied=await h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,h.model.accountReadingWriterAddedMs(plan.contributions,writerB),plan.localTimes,3000,h.guard,plan.bookTimes);
+  assert.equal(applied,95*min);
+  const duration=(scope,book)=>h.raw.prepare('SELECT '+h.Store.recordDurationSql()+ ' FROM books b '+h.Store.recordDurationJoinSql()+' WHERE b.id=? AND b.visible=1').get(scope,scope,scope,book);
+  assert.equal(Object.values(duration(scopeA,id))[0],65*min);
+  assert.equal(h.raw.prepare('SELECT read_ms FROM books WHERE id=?').get(id).read_ms,55*min);
+  assert.equal(duration(scopeA,bookB),undefined,'remote-only book is not a synthetic visible book');
+  h.raw.prepare('INSERT INTO books VALUES(?,?,?,?,?,?,?,?,?)').run(bookB,JSON.stringify({parserVersion:2}),1,0,0,0,0,0,0);
+  assert.equal(Object.values(duration(scopeA,bookB))[0],30*min);
+  await h.Store.activate(h.db,scopeB,h.guard);
+  assert.equal(Object.values(duration(scopeB,id))[0],0,'another account must not inherit downloaded time');
+  assert.equal(Object.values(duration(scopeA,id))[0],65*min);
+ }finally{h.close()}
+});
+
+test('actual readingRecords entry projects account time for every visible format, returns local history after sign-out',async()=>{
+ const h=fixture();
+ try{
+  h.raw.exec('ALTER TABLE books ADD COLUMN imported_order INTEGER DEFAULT 0; CREATE TABLE marks(book_id TEXT); CREATE TABLE notes(book_id TEXT);');
+  const formats=['txt','epub','pdf','mobi','azw3','zip','cbz'];
+  const ids=formats.map((_,i)=>(i+1).toString(16).repeat(64));
+  h.raw.prepare('UPDATE books SET metadata=? WHERE id=?').run(JSON.stringify({id,parserVersion:4,chapters:[]}),id);
+  await h.Store.activate(h.db,scopeA,h.guard);
+  const rows=ids.map((bookId,i)=>({recordKey:(i+9).toString(16).repeat(64),payload:JSON.stringify({writer:writerA,bookId,parserVersion:i,baselineMs:10*min,addedMs:5*min,position:null})}));
+  // All remote titles absent until the owner imports them. No fake book rows.
+  const snap=await h.Store.snapshot(h.db,scopeA,writerB,h.guard);
+  const plan=h.model.planAccountReadingSync(snap.contributions,rows,[keyB],writerB,snap.floors);
+  await h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,0,plan.localTimes,1000,h.guard,plan.bookTimes);
+  for(let i=0;i<ids.length;i++){
+   h.raw.prepare('INSERT INTO books(id,metadata,visible,chapter,paragraph,character,last_read,progress_bp,read_ms) VALUES(?,?,?,?,?,?,?,?,?)').run(ids[i],JSON.stringify({id:ids[i],parserVersion:i,format:formats[i],chapters:[]}),i===6?0:1,0,0,0,0,0,0);
+  }
+  let current={scope:scopeA}, compact=false;
+  const src=readFileSync(new URL('../entry/src/main/ets/service/Library.ets',import.meta.url),'utf8');
+  const extract=(begin,end)=>src.slice(src.indexOf(begin),src.indexOf(end,src.indexOf(begin)+begin.length));
+  const rec=extract('  static async readingRecords(', '  /** Empty history');
+  const projection=extract('  private static shelfProjectionColumns()', '  private static shelfProjectionBucket(');
+  const ctx={AccountReadingLocalStore:h.Store,Record:class {},db:h.db,activeAccount:()=>current,compact:()=>compact};
+  vm.runInNewContext(stripTypeScriptTypes('class ReadingRecord{};class Library{static progressQueue=Promise.resolve();static async resumeAccountReadingScope(){};static activeAccountReading(){return activeAccount();};static async shelfProjectionAvailable(){return compact();};static db(){return db;};'+projection+rec+'};globalThis.Library=Library;'),ctx);
+  for(const flag of [false,true]){
+   compact=flag;
+   const records=await ctx.Library.readingRecords();
+   for(const book of ids.slice(0,6)){assert.equal(records.find(r=>r.book.id===book).readMs,15*min)}
+   assert.equal(records.some(r=>r.book.id===ids[6]),false,'hidden comic is not a visible record');
+   assert.equal(records.find(r=>r.book.id===id).readMs,55*min);
+  }
+  current=undefined;
+  const local=await ctx.Library.readingRecords();assert.equal(local.length,1);assert.equal(local[0].readMs,55*min);
+ } finally {h.close()}
+});
+
+test('corrupt or cancelled per-book snapshots cannot replace last proven account totals',async()=>{
+ const h=fixture();
+ try{
+  await h.Store.activate(h.db,scopeA,h.guard);
+  const snap=await h.Store.snapshot(h.db,scopeA,writerB,h.guard);
+  const plan=h.model.planAccountReadingSync(snap.contributions,[],[keyB],writerB,snap.floors);
+  await h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,0,plan.localTimes,1000,h.guard,plan.bookTimes);
+  const original=h.raw.prepare('SELECT total_ms,synced_local FROM account_reading_book_time WHERE scope=? AND book_id=?').get(scopeA,id);
+  await assert.rejects(h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,0,plan.localTimes,2000,h.guard,[{bookId:id,totalMs:1}]));
+  let calls=0;
+  await assert.rejects(h.Store.apply(h.db,scopeA,plan.progress.records,plan.totalMs,0,plan.localTimes,2000,()=>++calls<5,plan.bookTimes));
+  assert.deepEqual(h.raw.prepare('SELECT total_ms,synced_local FROM account_reading_book_time WHERE scope=? AND book_id=?').get(scopeA,id),original);
+  assert.equal((await h.Store.activate(h.db,scopeA,h.guard)).lastSyncAt,1000);
+ }finally{h.close()}
 });

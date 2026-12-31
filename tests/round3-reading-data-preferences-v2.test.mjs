@@ -57,9 +57,9 @@ test('actual save mutation stamps only real changed values; repeated save and sn
 test('actual remote batch validates, observes revisions, applies selected registers atomically, and ignores stale/equal input',async()=>{
  const h=harness();
  const incoming=archive(row('fontSize',27,10),row('bottomAlign',false,11),row('fontFamily','JYReadWenKai',12));
- assert.equal(await h.L.restorePortablePreferencesV2(incoming,()=>true),3);
- assert.equal(h.L.style.fontSize,27);assert.equal(h.L.style.bottomAlign,false);assert.equal(h.L.style.fontFamily,'JYReadWenKai');
- assert.equal(h.observed.length,3);assert.equal(await h.L.restorePortablePreferencesV2(incoming,()=>true),0);
+ assert.equal(await h.L.restorePortablePreferencesV2(incoming,()=>true),2);
+ assert.equal(h.L.style.fontSize,27);assert.notEqual(h.pref.items.get('bottomAlign'),false);assert.equal(h.L.style.fontFamily,'JYReadWenKai');
+ assert.equal(h.observed.length,2);assert.equal(await h.L.restorePortablePreferencesV2(incoming,()=>true),0);
  assert.equal(await h.L.restorePortablePreferencesV2(archive(row('fontSize',25,2)),()=>true),0);
  await assert.rejects(h.L.restorePortablePreferencesV2(archive(row('fontSize',29,10)),()=>true),/conflict/);
  h.pref.failNext();await assert.rejects(h.L.restorePortablePreferencesV2(archive(row('fontSize',31,15)),()=>true));
@@ -106,4 +106,56 @@ test('initial style persistence repairs missing fields; unchanged reopen perform
  h.L.style.fontSize=25;await h.L.styleSave();assert.equal(h.pref.items.get('fontSize'),25);assert.equal(h.pref.flushes,2);assert.equal(h.counter,counter+1);
  h.pref.failNext();h.L.style.fontSize=26;await assert.rejects(h.L.styleSave(),/not saved/);assert.equal(h.pref.items.get('fontSize'),25);
  h.L.style.fontSize=25;h.pref.items.delete('backgroundImage');await h.L.styleSave();assert.equal(h.pref.items.get('backgroundImage'),'');
+});
+
+test('explicit local restore resolves only differing pristine zero-revision defaults and stamps a new revision',async()=>{
+ const h=harness(),legacy=archive(semantics.preferenceRow('fontSize',24));
+ await assert.rejects(h.L.restorePortablePreferencesV2(legacy,()=>true),/conflict/);
+ assert.equal(h.counter,0);
+ assert.equal(await h.L.restorePortablePreferencesV2(legacy,()=>true,true),1);
+ const saved=(await h.L.snapshotPortablePreferencesV2()).preferences.find(x=>x.key==='fontSize');
+ assert.equal(saved.value,24);assert.equal(saved.revision.counter,1);
+ assert.equal(await h.L.restorePortablePreferencesV2(legacy,()=>true,true),0);
+ const newer=harness();await newer.L.saveSettingsPreference('fontSize',26);
+ assert.equal(await newer.L.restorePortablePreferencesV2(legacy,()=>true,true),0);
+ assert.equal((await newer.L.snapshotPortablePreferencesV2()).preferences.find(x=>x.key==='fontSize').value,26);
+ const custom=harness({fontSize:25});await assert.rejects(custom.L.restorePortablePreferencesV2(legacy,()=>true,true),/conflict/);
+ const fail=harness();fail.pref.failNext();await assert.rejects(fail.L.restorePortablePreferencesV2(legacy,()=>true,true));
+ assert.equal((await fail.L.snapshotPortablePreferencesV2()).preferences.find(x=>x.key==='fontSize').value,22);
+});
+
+test('explicit local adapter previews without allocating and stamps both appearance and reading preferences; default adapter stays strict',async()=>{
+ const h=harness();let appearance=semantics.preferenceRow('appAppearance','system'),appearanceCounter=0;
+ const AppAppearance={snapshotPortableMode:async()=>appearance,setMode:async(_,value,next,expected,guard=()=>true)=>{
+  assert.deepEqual(JSON.parse(JSON.stringify(expected)),JSON.parse(JSON.stringify(appearance)));assert.ok(guard());appearance=next;
+ }};
+ const ctx={...model,...semantics,Library:h.L,AppAppearance,ReadingDataRevisionJournal:{reserveRevision:async()=>rev(++appearanceCounter,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')}};vm.createContext(ctx);
+ vm.runInContext(stripTypeScriptTypes(adapter.replace(/^import .*;\r?$/gm,'').replace('export class','class')+'\nglobalThis.A=ReadingDataPreferencesV2;'),ctx);
+ const legacy=archive(semantics.preferenceRow('appAppearance','dark'),semantics.preferenceRow('fontSize',24));
+ await assert.rejects(new ctx.A().preview(legacy,()=>true),/conflict/);
+ const a=new ctx.A(true);assert.equal(await a.preview(legacy,()=>true),2);assert.equal(appearanceCounter,0);assert.equal(h.counter,0);
+ assert.equal(await a.restore(legacy,()=>true),2);assert.equal(appearance.value,'dark');assert.equal(appearance.revision.counter,1);
+ assert.equal(await a.preview(legacy,()=>true),0);assert.equal(await a.restore(legacy,()=>true),0);
+});
+
+test('explicit local per-key restore retains ambiguous baseline and timestamp conflicts, accepts other keys, reports exact count',async()=>{
+ const h=harness({fontSize:25});await h.L.saveSettingsPreference('lineSpacing',12);
+ const local=(await h.L.snapshotPortablePreferencesV2()).preferences.find(x=>x.key==='lineSpacing');
+ const sameTime=semantics.preferenceRow('lineSpacing',14,{writer:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',counter:77,time:local.revision.time});
+ const candidate=archive(semantics.preferenceRow('fontSize',27),sameTime,semantics.preferenceRow('traditional',true));
+ const plan=semantics.localPreferenceUpdates(await h.L.snapshotPortablePreferencesV2(),candidate);assert.equal(plan.conflicts,2);assert.equal(plan.updates.length,1);
+ const report={changes:0,conflicts:0};assert.equal(await h.L.restorePortablePreferencesV2(candidate,()=>true,true,report),1);assert.equal(report.conflicts,2);
+ const current=await h.L.snapshotPortablePreferencesV2();assert.equal(current.preferences.find(x=>x.key==='fontSize').value,25);assert.equal(current.preferences.find(x=>x.key==='lineSpacing').value,12);assert.equal(current.preferences.find(x=>x.key==='traditional').value,true);
+ await assert.rejects(h.L.restorePortablePreferencesV2(candidate,()=>true),/conflict/);
+});
+
+test('retired bottom alignment off preference remains valid in old archives but never writes false or a mismatched journal',async()=>{
+ const h=harness({bottomAlign:true,readerBottomAlignRevision:2});
+ const old=archive(row('bottomAlign',false,50),row('fontSize',24,51));
+ assert.equal(await h.L.restorePortablePreferencesV2(old,()=>true),1);
+ assert.equal(h.pref.items.get('bottomAlign'),true);
+ const snapshot=await h.L.snapshotPortablePreferencesV2();assert.equal(snapshot.preferences.find(x=>x.key==='bottomAlign').value,true);
+ assert.equal(await h.L.restorePortablePreferencesV2(old,()=>true,true,{changes:0,conflicts:0}),0);
+ assert.equal(h.pref.items.get('bottomAlign'),true);
+ assert.equal(semantics.localPreferenceUpdates(snapshot,old).conflicts,0);
 });

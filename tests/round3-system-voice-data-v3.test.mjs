@@ -11,7 +11,7 @@ const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url
 const pure={parseReadingBackup,parseProgressSync,VoiceProfile};vm.createContext(pure);
 const strip=p=>read(p).replace(/^import\s+[\s\S]*?;\s*/gm,'').replace(/^export\s+/gm,'');
 vm.runInContext(stripTypeScriptTypes(strip('model/ReadingDataArchive.ts')+'\n'+strip('model/SystemVoiceDataV3.ts'))+
- '\nglobalThis.api={compareReadingDataRevision,SystemVoiceDataV3Archive,SystemVoiceProfileV3,SystemVoiceOrderV3,SYSTEM_VOICE_JOURNAL_V3,systemVoiceIdV3,parseSystemVoiceDataV3,canonicalSystemVoiceDataV3,mergeSystemVoiceDataV3,sameVoiceProfileV3,sameVoiceOrderV3,voiceProfileProjectionV3,voiceOrderProjectionV3,applySystemVoiceOrderV3,applySystemVoiceProfilesV3};',pure);
+ '\nglobalThis.api={compareReadingDataRevision,SystemVoiceDataV3Archive,SystemVoiceProfileV3,SystemVoiceOrderV3,SYSTEM_VOICE_JOURNAL_V3,systemVoiceIdV3,parseSystemVoiceDataV3,canonicalSystemVoiceDataV3,mergeSystemVoiceDataV3,mergeLocalSystemVoiceDataV3,sameVoiceProfileV3,sameVoiceOrderV3,voiceProfileProjectionV3,voiceOrderProjectionV3,applySystemVoiceOrderV3,applySystemVoiceProfilesV3};',pure);
 const api=pure.api;
 const rev=(n)=>n?{writer:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',counter:n,time:1000+n}:{writer:'',counter:0,time:0};
 const profile=(id,speed=1,n=0,extra={})=>({id,name:'Reader',speed,hidden:false,enabled:true,revision:rev(n),...extra});
@@ -46,7 +46,7 @@ function harness(initial){
  class PortablePreferencePrevious{constructor(key,had,value){Object.assign(this,{key,had,value})}}
  const Library={pref,settingsPreferenceQueue:Promise.resolve(),db(){return {}},async readSettingsPreference(k,d){await this.settingsPreferenceQueue;return String(await pref.get(k,d))},async setting(k,d){return this.readSettingsPreference(k,d)},async setSetting(k,v){await pref.put(k,v);await pref.flush()}};
  Library.saveSystemVoicePreferencesV3=vm.runInNewContext(stripTypeScriptTypes('('+code+')'),{Library,PortablePreferencePrevious});
- const ctx={...api,Voice,VoiceProfile,Library,managedVoices,moveVoice,ReadingDataRevisionJournal:{async reserveRevision(){return rev(++counter)},async observeRevision(_,r){observed.push(r);counter=Math.max(counter,r.counter)}}};
+ const ctx={...api,ReadingDataDomainLocalResult:class {changes=0;conflicts=0;},Voice,VoiceProfile,Library,managedVoices,moveVoice,ReadingDataRevisionJournal:{async reserveRevision(){return rev(++counter)},async observeRevision(_,r){observed.push(r);counter=Math.max(counter,r.counter)}}};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(strip('service/VoiceLibrary.ets'))+'\nglobalThis.V=VoiceLibrary;',ctx);
  return {values,V:ctx.V,Library,observed,ctx,get counter(){return counter},get flushes(){return flushes},failNext(){fail++}};
 }
@@ -218,4 +218,20 @@ test('a pending actual native Speech response survives exact duplicate import bu
  started=waitForOpen();const stale=run(v,'原创测试句',()=>true);await started;
  await i.I.importJsonCompatible(JSON.stringify([{name:'Unrelated new',endpoint:'https://speech.fixture.invalid/v1',model:'other',voiceId:'other'}]),'new.json');pending(response);
  await assert.rejects(stale,/授权或配置已变更/);assert.equal(opened,2);assert.equal(closed,2);
+});
+
+test('explicit local system voices preserves ambiguous profile/order, applies new independent profile, stays strict for remote',async()=>{
+ const base=archive([profile('system:13',1,1)],order(['system:13','system:21'],1));
+ const h=harness({voiceProfiles:JSON.stringify([profile('system:13',1,1)]),voiceOrder:JSON.stringify(['plugin:private','system:13','system:21']),readingDataSystemVoicesV3:JSON.stringify(base)});
+ const incoming=archive([profile('system:13',1.4,1),profile('system:21',0.9,2)],order(['system:21','system:13'],1));
+ await assert.rejects(h.V.previewSystemVoicesV3(incoming,()=>true),/conflict/);
+ const preview=await h.V.previewSystemVoicesV3Local(incoming,()=>true);assert.equal(preview.changes,1);assert.equal(preview.conflicts,2);assert.equal(h.flushes,0);
+ const restored=await h.V.restoreSystemVoicesV3Local(incoming,()=>true);assert.equal(restored.changes,1);assert.equal(restored.conflicts,2);
+ assert.equal(JSON.parse(h.values.get('voiceProfiles')).find(x=>x.id==='system:13').speed,1);
+ assert.deepEqual(JSON.parse(h.values.get('voiceOrder')),['plugin:private','system:13','system:21']);
+ const repeated=await h.V.restoreSystemVoicesV3Local(incoming,()=>true);assert.equal(repeated.changes,0);assert.equal(repeated.conflicts,2);
+ const other=archive([profile('system:13',1.7,1,{revision:{writer:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',counter:1,time:1001}})]);
+ assert.equal((await h.V.restoreSystemVoicesV3Local(other,()=>true)).conflicts,1);
+ await assert.rejects(h.V.restoreSystemVoicesV3Local(archive([profile('system:999')]),()=>true));
+ await assert.rejects(h.V.restoreSystemVoicesV3Local(incoming,()=>false),/canceled/);
 });

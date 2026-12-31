@@ -21,7 +21,7 @@ test('Settings has separate three-mode appearance page, follow-system initial st
  assert.match(settings,/PageHeader\(\{ title:[^\n]*themeKey: this\.themeKey/);
  assert.match(settings,/AppIcon\(\{[^}]*themeKey: this\.themeKey/);
  assert.match(settings,/onAppearanceThemeChanged\(\): void \{\s*if \(!this\.pageActive \|\| this\.disposed\) \{ return; \}/);
- assert.match(settings,/hideSettingsPage\(\): void \{(?:\s|\/\/[^\n]*\n)*this\.pageActive = false;/);
+ assert.match(settings,/hideSettingsPage\(\): void \{\s*this\.communityLinkGeneration\+\+;(?:\s|\/\/[^\n]*\n)*this\.pageActive = false;/);
  assert.match(settings,/\$r\('app.color.app_dialog_cancel'\)/);
  assert.match(settings,/\$r\('app.color.app_dialog_danger'\)/);
 });

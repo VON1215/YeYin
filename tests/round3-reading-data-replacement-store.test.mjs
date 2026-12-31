@@ -21,7 +21,7 @@ function harness(){
  const reads=[];let canceled=false,failCommit=false;
  const rs=rows=>{let i=-1;return{goToFirstRow(){i=0;return rows.length>0},goToNextRow(){return ++i<rows.length},getLong(n){return Number(Object.values(rows[i])[n])},getString(n){return String(Object.values(rows[i])[n])},close(){}}};
  const adapter={async executeSql(sql,args=[]){db.prepare(sql).run(...args)},async execute(sql,args=[]){db.prepare(sql).run(...args)},async querySql(sql,args=[]){return rs(db.prepare(sql).all(...args))},async createTransaction({transactionType}){db.exec(transactionType===1?'BEGIN IMMEDIATE':'BEGIN DEFERRED');return {...adapter,async commit(){if(failCommit){failCommit=false;throw Error('commit failed')}db.exec('COMMIT')},async rollback(){db.exec('ROLLBACK')}}}};
- const ctx=vm.createContext({...formatHelpers,parseReadingBackup,parseProgressSync,util:{generateRandomUUID:()=>W},relationalStore:{TransactionType:{DEFERRED:0,IMMEDIATE:1}},PARSER_VERSION:4,EPUB_PARSER_VERSION:5,Library:{db:()=>adapter,setting:async(k,d)=>{reads.push(k);return prefs.get(k)??d}}});
+ const ctx=vm.createContext({ReadingDataDomainLocalResult:class{changes=0;conflicts=0;},...formatHelpers,parseReadingBackup,parseProgressSync,util:{generateRandomUUID:()=>W},relationalStore:{TransactionType:{DEFERRED:0,IMMEDIATE:1}},PARSER_VERSION:4,EPUB_PARSER_VERSION:5,Library:{db:()=>adapter,setting:async(k,d)=>{reads.push(k);return prefs.get(k)??d}}});
  vm.runInContext(stripTypeScriptTypes(['model/ReadingDataArchive.ts','service/Replacements.ts','model/ReadingDataReplacementModel.ts','service/ReadingDataRevisionJournal.ets','service/ReadingDataReplacementV2.ets'].map(clean).join('\n'))+';globalThis.api={ReadingDataReplacementV2,ReadingDataRevisionJournal};',ctx);
  const S=ctx.api.ReadingDataReplacementV2;return{db,put,reads,prefs,S,api:new S(),J:ctx.api.ReadingDataRevisionJournal,adapter,guard:()=>!canceled,cancel:()=>canceled=true,fail:()=>failCommit=true};
 }
@@ -54,5 +54,13 @@ test('global edit/delete updates effective global scope without touching local r
  const h=harness();try{
  await h.S.saveRules('',[{from:'g',to:'changed'},{from:'drop',to:''}]);let s=await h.S.activeScope(A);assert.deepEqual(plain(s.global),[{from:'g',to:'changed'},{from:'drop',to:''}]);assert.deepEqual(plain(s.local),[{from:'a',to:'b'}]);assert.equal(s.enabled,true);
  await h.S.saveRules('',[{from:'drop',to:''}]);s=await h.S.activeScope(A);assert.deepEqual(plain(s.global),[{from:'drop',to:''}]);const a=await h.api.snapshot();assert.equal(a.rules.find(x=>x.bookId===''&&x.from==='g').deleted,true);assert.equal(a.rules.find(x=>x.bookId===A).revision.counter,0);assert.equal(a.globalRulesEnabled[0].revision.counter,0);
+ }finally{h.db.close()}
+});
+
+test('explicit local rules preview and restore retain conflict and merge independent/newer rules and flags',async()=>{
+ const h=harness();try{const incoming=ar({rules:[r('','g','Divergent'),r(A,'a','Newer',{revision:{writer:W,counter:3,time:3000}}),r(B,'new','literal')],globalRulesEnabled:[{bookId:A,enabled:false,revision:baseline}]});
+ const before=plain(await h.api.snapshot());assert.deepEqual(plain(await h.api.previewLocal(incoming,h.guard)),{changes:2,conflicts:2});assert.deepEqual(plain(await h.api.snapshot()),before);
+ assert.deepEqual(plain(await h.api.restoreLocal(incoming,h.guard)),{changes:2,conflicts:2});const after=await h.api.snapshot();assert.equal(after.rules.find(x=>x.bookId===''&&x.from==='g').to,'legacy');assert.equal(after.rules.find(x=>x.bookId===A&&x.from==='a').to,'Newer');assert.equal(after.rules.find(x=>x.bookId===B).to,'literal');assert.equal(after.globalRulesEnabled[0].enabled,true);
+ assert.deepEqual(plain(await h.api.restoreLocal(incoming,h.guard)),{changes:0,conflicts:2});
  }finally{h.db.close()}
 });

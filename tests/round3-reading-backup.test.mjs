@@ -86,7 +86,7 @@ test('portable settings are separate opt-in confirmation and explicit exclusion 
  const exportDialog=src.slice(src.indexOf('private async exportReading'),src.indexOf('private async loadLanguage'));
  assert.match(exportDialog,/showDialog\([\s\S]*明文 JSON[\s\S]*不包含书籍原文件、路径、账号、密钥、网络配置[\s\S]*勿上传或分享给不可信对象/);
  const compositeDialog=src.slice(src.indexOf('private async exportCompositeV3'),src.indexOf('private async importCompositeV3'));
- assert.match(compositeDialog,/阅读\/听书位置与时长、书签笔记（含未定位）、规则与偏好。[\s\S]*未加密 JSON，可能含私人笔记/);
+ assert.match(compositeDialog,/阅读\/听书位置与时长、书签笔记、规则与偏好。[\s\S]*未加密 JSON，可能含私人笔记/);
  assert.match(src,/new picker.DocumentViewPicker\(this.context\(\)\).save\(options\)/);
  assert.match(src,/new picker.DocumentViewPicker\(this.context\(\)\).select\(options\)/);
 });

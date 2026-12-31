@@ -613,14 +613,7 @@ export struct PlayerBody {
     const active = (): boolean => this.appAppearanceVisible && this.pageReady && !this.returningToReader && this.book.id === id && this.loadGeneration === generation;
     try {
       if (!active()) { return; }
-      const target = await Speech.requestBlockedVoiceConsent(id, async (message: string): Promise<boolean> => {
-        if (!active()) { return false; }
-        const result = await this.getUIContext().getPromptAction().showDialog({
-          title: '确认朗读服务地址', message,
-          buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '允许并继续', color: $r('app.color.app_dialog_positive') }]
-        });
-        return result.index === 1 && active();
-      });
+      const target = await Speech.requestBlockedVoiceConsent(id, active);
       if (!target || !active()) { return; }
       this.notice = ''; this.pendingStartIndex = -1;
       Speech.start(target).catch((error: Error): void => {

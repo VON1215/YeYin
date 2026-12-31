@@ -42,7 +42,7 @@ test('reading header always expresses actual hours, without rounding upward or f
  assert.match(label,/Span\(shelfReadingHoursParts\(this.totalReadingMs, this.shelfUiLanguage\).prefix\)\.fontSize\(14\)/);
  assert.match(label,/Span\(shelfReadingHoursParts\(this.totalReadingMs, this.shelfUiLanguage\).amount\)\.fontSize\(20\)\.fontWeight\(FontWeight.Medium\)/);
  assert.match(label,/Span\(shelfReadingHoursParts\(this.totalReadingMs, this.shelfUiLanguage\).suffix\)\.fontSize\(14\)/);
- assert.match(label,/accessibilityText\(shelfReadingHours\(this.totalReadingMs, this.shelfUiLanguage\)\)/);
+ assert.match(label,/accessibilityText\(shelfReadingHours\(this.totalReadingMs, this.shelfUiLanguage\) \+ \(this\.huaweiShelfSyncLabel\(\) \? '，' \+ this\.huaweiShelfSyncLabel\(\) : ''\)\)/);
  assert.match(label,/height\(SHELF_CONTROL_SIZE\)/);
  assert.deepEqual(reading.shelfReadingHoursParts(0,'zh-Hans'),{prefix:'阅读',amount:'0',suffix:'小时'});
  assert.deepEqual(reading.shelfReadingHoursParts(1800000,'zh-Hant'),{prefix:'閱讀',amount:'0.5',suffix:'小時'});

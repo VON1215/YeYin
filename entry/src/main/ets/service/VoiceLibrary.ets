@@ -1,3 +1,4 @@
+import { ReadingDataDomainLocalResult } from '../model/ReadingDataValidationTypes';
 import { Voice, VoiceProfile, VoiceImportSource, voiceImportSources, isImportedVoice } from '../model/Voice';
 import { ImportedVoiceFile, importedVoiceFiles } from '../model/ImportedVoiceFile';
 import { PluginRecord } from '../model/Listening';
@@ -8,7 +9,7 @@ import { managedVoices, moveVoice, voiceSourceMissing } from './VoiceManagement'
 import { compareReadingDataRevision } from '../model/ReadingDataArchive';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { SystemVoiceDataV3Archive, SystemVoiceProfileV3, SYSTEM_VOICE_JOURNAL_V3, systemVoiceIdV3,
-  parseSystemVoiceDataV3, canonicalSystemVoiceDataV3, mergeSystemVoiceDataV3, sameVoiceProfileV3, sameVoiceOrderV3,
+  parseSystemVoiceDataV3, canonicalSystemVoiceDataV3, mergeSystemVoiceDataV3, mergeLocalSystemVoiceDataV3, sameVoiceProfileV3, sameVoiceOrderV3,
   voiceProfileProjectionV3, voiceOrderProjectionV3, applySystemVoiceOrderV3, applySystemVoiceProfilesV3 } from '../model/SystemVoiceDataV3';
 
 class LocalVoiceStateV3 {
@@ -260,6 +261,29 @@ export class VoiceLibrary {
       await VoiceLibrary.commitV3(state,profiles,order,journal,guard);
       count=changes.profiles.length+(changes.order?1:0);
     });return count;
+  }
+  static async previewSystemVoicesV3Local(candidate:SystemVoiceDataV3Archive,guard:()=>boolean):Promise<ReadingDataDomainLocalResult> {
+    const incoming=parseSystemVoiceDataV3(JSON.stringify(candidate));const local=await VoiceLibrary.snapshotSystemVoicesV3(guard);
+    const merged=mergeLocalSystemVoiceDataV3(local,incoming),changes=VoiceLibrary.changesV3(local,merged.archive);
+    const result=new ReadingDataDomainLocalResult();result.conflicts=merged.conflicts;result.changes=changes.profiles.length+(changes.order?1:0);
+    return result;
+  }
+  static async restoreSystemVoicesV3Local(candidate:SystemVoiceDataV3Archive,guard:()=>boolean):Promise<ReadingDataDomainLocalResult> {
+    const incoming=parseSystemVoiceDataV3(JSON.stringify(candidate));const result=new ReadingDataDomainLocalResult();
+    await VoiceLibrary.enqueue(async():Promise<void>=>{
+      if(!guard()){throw new Error('Voice preference operation canceled');}
+      const state=await VoiceLibrary.stateV3(),local=VoiceLibrary.projectionV3(state);
+      const merged=mergeLocalSystemVoiceDataV3(local,incoming),changes=VoiceLibrary.changesV3(local,merged.archive);
+      result.conflicts=merged.conflicts;
+      if(!changes.profiles.length&&!changes.order){return;}
+      for(const row of changes.profiles){await ReadingDataRevisionJournal.observeRevision(Library.db(),row.revision);}
+      if(changes.order){await ReadingDataRevisionJournal.observeRevision(Library.db(),changes.order.revision);}
+      const profiles=applySystemVoiceProfilesV3(state.profiles,changes.profiles);
+      const order=changes.order?applySystemVoiceOrderV3(state.order,changes.order):state.order;
+      const journal=mergeSystemVoiceDataV3(state.journal,changes);
+      await VoiceLibrary.commitV3(state,profiles,order,journal,guard);
+      result.changes=changes.profiles.length+(changes.order?1:0);
+    });return result;
   }
   // Compare against raw local catalog rows and commit under the same queue as
   // edits. A no-op plan must perform no preference write or identity replacement.

@@ -26,6 +26,7 @@ export class CompositeRestorePreviewV3 {
   reading: ReadingDataRestorePreview = new ReadingDataRestorePreview();
   listening?: ListeningDataV3Preview;
   systemVoiceChanges: number = 0; tocChanges: number = 0; shelfSortChanges: number = 0;
+  systemVoiceConflicts:number=0;tocConflicts:number=0;shelfSortConflicts:number=0;
 }
 export class CompositeRestoreResultV3 {
   reading?: ReadingDataRestoreResult;
@@ -35,7 +36,8 @@ export class CompositeRestoreResultV3 {
   systemVoiceStatus: ReadingDataApplyStatus = 'preserved'; systemVoiceChanges: number = 0;
   tocStatus: ReadingDataApplyStatus = 'preserved'; tocChanges: number = 0;
   shelfSortStatus: ReadingDataApplyStatus = 'preserved'; shelfSortChanges: number = 0;
-  unresolvedChanges: number = 0; unresolvedFailed: boolean = false;
+  systemVoiceConflicts:number=0;tocConflicts:number=0;shelfSortConflicts:number=0;
+  unresolvedChanges: number = 0; unresolvedConflicts: number = 0; unresolvedFailed: boolean = false;
   complete: boolean = false;
 }
 
@@ -101,19 +103,34 @@ export class ReadingDataCompositeOperationsV3 {
   }
   static async preview(archive:ReadingDataCompositeV3,selection:CompositeRestoreSelectionV3,active:()=>boolean,completeLocalValidation:boolean=false):Promise<CompositeRestorePreviewV3> {
     const guard=():boolean=>active()&&ReadingDataCompositeOperationsV3.idle();ReadingDataCompositeOperationsV3.check(guard);
-    const clean=await ReadingDataValidationTasks.composite(archive);ReadingDataCompositeOperationsV3.check(guard);
+    let clean:ReadingDataCompositeV3;try{clean=await ReadingDataValidationTasks.composite(archive);}catch(e){if(completeLocalValidation){throw new Error('local-preview-validation');}throw new Error((e as Error).message);}ReadingDataCompositeOperationsV3.check(guard);
     const result=new CompositeRestorePreviewV3();
-    result.reading=await ReadingDataOperations.preview(clean.reading,selection.preferences,guard,completeLocalValidation&&ReadingDataCompositeOperationsV3.readingRecordsOnly(clean,selection));ReadingDataCompositeOperationsV3.check(guard);
-    await ReadingDataCompositeOperationsV3.previewExtras(clean,selection,guard,result);
+    result.reading=await ReadingDataOperations.preview(clean.reading,selection.preferences,guard,completeLocalValidation&&ReadingDataCompositeOperationsV3.readingRecordsOnly(clean,selection),completeLocalValidation&&selection.preferences,completeLocalValidation);ReadingDataCompositeOperationsV3.check(guard);
+    await ReadingDataCompositeOperationsV3.previewExtras(clean,selection,guard,result,completeLocalValidation);
     return result;
   }
   private static async previewExtras(clean:ReadingDataCompositeV3,selection:CompositeRestoreSelectionV3,
-    guard:()=>boolean,result:CompositeRestorePreviewV3):Promise<void> {
+    guard:()=>boolean,result:CompositeRestorePreviewV3,localImport:boolean=false):Promise<void> {
     ReadingDataCompositeOperationsV3.check(guard);
-    if(clean.listening&&selection.listening){result.listening=await ListeningDataV3Store.preview(clean.listening,guard);ReadingDataCompositeOperationsV3.check(guard);}
-    if(clean.systemVoices&&selection.systemVoices){result.systemVoiceChanges=ReadingDataCompositeOperationsV3.count(await SystemVoiceDataV3Store.preview(clean.systemVoices,guard));ReadingDataCompositeOperationsV3.check(guard);}
-    if(clean.toc&&selection.toc){result.tocChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataTocV3.preview(clean.toc,guard));ReadingDataCompositeOperationsV3.check(guard);}
-    if(clean.shelfSort&&selection.shelfSort){result.shelfSortChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataShelfSortV3.preview(clean.shelfSort,guard));ReadingDataCompositeOperationsV3.check(guard);}
+    if(clean.listening&&selection.listening){
+      try{result.listening=localImport?await ListeningDataV3Store.previewLocal(clean.listening,guard):await ListeningDataV3Store.preview(clean.listening,guard);}
+      catch(e){if(localImport){throw new Error('local-preview-listening');}throw new Error((e as Error).message);}ReadingDataCompositeOperationsV3.check(guard);
+    }
+    if(clean.systemVoices&&selection.systemVoices){
+      try{if(localImport){const r=await SystemVoiceDataV3Store.previewLocal(clean.systemVoices,guard);result.systemVoiceChanges=ReadingDataCompositeOperationsV3.count(r.changes);result.systemVoiceConflicts=ReadingDataCompositeOperationsV3.count(r.conflicts);}
+        else{result.systemVoiceChanges=ReadingDataCompositeOperationsV3.count(await SystemVoiceDataV3Store.preview(clean.systemVoices,guard));}}
+      catch(e){if(localImport){throw new Error('local-preview-systemVoices');}throw new Error((e as Error).message);}ReadingDataCompositeOperationsV3.check(guard);
+    }
+    if(clean.toc&&selection.toc){
+      try{if(localImport){const r=await ReadingDataTocV3.previewLocal(clean.toc,guard);result.tocChanges=ReadingDataCompositeOperationsV3.count(r.changes);result.tocConflicts=ReadingDataCompositeOperationsV3.count(r.conflicts);}
+        else{result.tocChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataTocV3.preview(clean.toc,guard));}}
+      catch(e){if(localImport){throw new Error('local-preview-toc');}throw new Error((e as Error).message);}ReadingDataCompositeOperationsV3.check(guard);
+    }
+    if(clean.shelfSort&&selection.shelfSort){
+      try{if(localImport){const r=await ReadingDataShelfSortV3.previewLocal(clean.shelfSort,guard);result.shelfSortChanges=ReadingDataCompositeOperationsV3.count(r.changes);result.shelfSortConflicts=ReadingDataCompositeOperationsV3.count(r.conflicts);}
+        else{result.shelfSortChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataShelfSortV3.preview(clean.shelfSort,guard));}}
+      catch(e){if(localImport){throw new Error('local-preview-shelfSort');}throw new Error((e as Error).message);}ReadingDataCompositeOperationsV3.check(guard);
+    }
   }
   static async restoreLocal(archive:ReadingDataCompositeV3,selection:CompositeRestoreSelectionV3,active:()=>boolean,completeLocalValidation:boolean=false,unresolved?:UnresolvedAnnotationArchive):Promise<CompositeRestoreResultV3> {
     return ProgressAutoProvider.exclusive(async ():Promise<CompositeRestoreResultV3>=>{
@@ -121,11 +138,11 @@ export class ReadingDataCompositeOperationsV3 {
       const guard=():boolean=>active()&&ReadingDataCompositeOperationsV3.idle();
       // Keep the immutable annotation sidecar in the same provider lock.
       // The store itself repeats the identity check in its write transaction.
-      if(unresolved?.records.length){await UnresolvedAnnotationStore.preview(unresolved,guard);}
+      if(unresolved?.records.length){await UnresolvedAnnotationStore.previewLocal(unresolved,guard);}
       ReadingDataCompositeOperationsV3.check(guard);
-      const out=await ReadingDataCompositeOperationsV3.applySelected(archive,selection,guard,completeLocalValidation);
+      const out=await ReadingDataCompositeOperationsV3.applySelected(archive,selection,guard,completeLocalValidation,true);
       if(out.complete&&unresolved?.records.length){
-        try{ReadingDataCompositeOperationsV3.check(guard);out.unresolvedChanges=await UnresolvedAnnotationStore.restore(unresolved,guard);}
+        try{ReadingDataCompositeOperationsV3.check(guard);const sidecar=await UnresolvedAnnotationStore.restoreLocal(unresolved,guard);out.unresolvedChanges=sidecar.added+sidecar.updated;out.unresolvedConflicts=sidecar.conflicts;}
         catch(_){out.unresolvedFailed=true;out.complete=false;}
       }
       return out;
@@ -145,41 +162,41 @@ export class ReadingDataCompositeOperationsV3 {
     ReadingDataCompositeOperationsV3.check(guard);
     return ReadingDataCompositeOperationsV3.applySelected(archive,selection,guard);
   }
-  private static async applySelected(archive:ReadingDataCompositeV3,selection:CompositeRestoreSelectionV3,active:()=>boolean,completeLocalValidation:boolean=false):Promise<CompositeRestoreResultV3> {
+  private static async applySelected(archive:ReadingDataCompositeV3,selection:CompositeRestoreSelectionV3,active:()=>boolean,completeLocalValidation:boolean=false,explicitLocal:boolean=false):Promise<CompositeRestoreResultV3> {
     const guard=():boolean=>active()&&ReadingDataCompositeOperationsV3.idle();ReadingDataCompositeOperationsV3.check(guard);
     const clean=await ReadingDataValidationTasks.composite(archive);ReadingDataCompositeOperationsV3.check(guard);
     const complete=completeLocalValidation&&ReadingDataCompositeOperationsV3.readingRecordsOnly(clean,selection);
     // All extra domains still preflight before any writes. ReadingDataOperations
     // owns its complete reading-domain preflight and fresh IMMEDIATE transaction;
     // calling it here as well would duplicate a full source validation pass.
-    await ReadingDataCompositeOperationsV3.previewExtras(clean,selection,guard,new CompositeRestorePreviewV3());
+    await ReadingDataCompositeOperationsV3.previewExtras(clean,selection,guard,new CompositeRestorePreviewV3(),explicitLocal);
     const out=new CompositeRestoreResultV3();
     out.listeningStatus=clean.listening&&selection.listening?'canceled':clean.listening?'preserved':'empty';
     out.systemVoiceStatus=clean.systemVoices&&selection.systemVoices?'canceled':clean.systemVoices?'preserved':'empty';
     out.tocStatus=clean.toc&&selection.toc?'canceled':clean.toc?'preserved':'empty';
     out.shelfSortStatus=clean.shelfSort&&selection.shelfSort?'canceled':clean.shelfSort?'preserved':'empty';
     try {
-      ReadingDataCompositeOperationsV3.check(guard);out.reading=await ReadingDataOperations.restore(clean.reading,selection.preferences,guard,complete);
+      ReadingDataCompositeOperationsV3.check(guard);out.reading=await ReadingDataOperations.restore(clean.reading,selection.preferences,guard,complete,explicitLocal&&selection.preferences,explicitLocal);
       out.readingStatus=out.reading.complete?'applied':'failed';if(!out.reading.complete){return out;}
     } catch(_){out.readingStatus=guard()?'failed':'canceled';return out;}
     if(clean.listening&&selection.listening){
       if(!guard()){return out;}
-      try{out.listening=await ListeningDataV3Store.restore(clean.listening,guard);out.listeningStatus='applied';}
+      try{out.listening=explicitLocal?await ListeningDataV3Store.restoreLocal(clean.listening,guard):await ListeningDataV3Store.restore(clean.listening,guard);out.listeningStatus='applied';}
       catch(_){out.listeningStatus=guard()?'failed':'canceled';return out;}
     }
     if(clean.systemVoices&&selection.systemVoices){
       if(!guard()){return out;}
-      try{out.systemVoiceChanges=ReadingDataCompositeOperationsV3.count(await SystemVoiceDataV3Store.restore(clean.systemVoices,guard));out.systemVoiceStatus='applied';}
+      try{if(explicitLocal){const r=await SystemVoiceDataV3Store.restoreLocal(clean.systemVoices,guard);out.systemVoiceChanges=ReadingDataCompositeOperationsV3.count(r.changes);out.systemVoiceConflicts=ReadingDataCompositeOperationsV3.count(r.conflicts);}else{out.systemVoiceChanges=ReadingDataCompositeOperationsV3.count(await SystemVoiceDataV3Store.restore(clean.systemVoices,guard));}out.systemVoiceStatus='applied';}
       catch(_){out.systemVoiceStatus=guard()?'failed':'canceled';return out;}
     }
     if(clean.toc&&selection.toc){
       if(!guard()){return out;}
-      try{out.tocChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataTocV3.restore(clean.toc,guard));out.tocStatus='applied';}
+      try{if(explicitLocal){const r=await ReadingDataTocV3.restoreLocal(clean.toc,guard);out.tocChanges=ReadingDataCompositeOperationsV3.count(r.changes);out.tocConflicts=ReadingDataCompositeOperationsV3.count(r.conflicts);}else{out.tocChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataTocV3.restore(clean.toc,guard));}out.tocStatus='applied';}
       catch(_){out.tocStatus=guard()?'failed':'canceled';return out;}
     }
     if(clean.shelfSort&&selection.shelfSort){
       if(!guard()){return out;}
-      try{out.shelfSortChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataShelfSortV3.restore(clean.shelfSort,guard));out.shelfSortStatus='applied';}
+      try{if(explicitLocal){const r=await ReadingDataShelfSortV3.restoreLocal(clean.shelfSort,guard);out.shelfSortChanges=ReadingDataCompositeOperationsV3.count(r.changes);out.shelfSortConflicts=ReadingDataCompositeOperationsV3.count(r.conflicts);}else{out.shelfSortChanges=ReadingDataCompositeOperationsV3.count(await ReadingDataShelfSortV3.restore(clean.shelfSort,guard));}out.shelfSortStatus='applied';}
       catch(_){out.shelfSortStatus=guard()?'failed':'canceled';return out;}
     }
     out.complete=true;return out;

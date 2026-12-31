@@ -10,7 +10,7 @@ function load(){
  const src=fs.readFileSync(path,'utf8').replace(/^import\s+[\s\S]*?;\s*/gm,'').replace(/^export\s+/gm,'');
  const ctx={parseReadingBackup,parseProgressSync};
  vm.createContext(ctx);
- vm.runInContext(stripTypeScriptTypes(src)+'\nglobalThis.api={ReadingDataArchive,parseReadingDataArchive,canonicalReadingDataArchive,mergeReadingDataArchives,migrateReadingBackupV1,migrateProgressSyncV1,projectReadingDataGroups,projectReadingDataAnnotations,summarizeReadingDataArchive,readingDataEntityFragments,assembleReadingDataEntityFragments};',ctx);
+ vm.runInContext(stripTypeScriptTypes(src)+'\nglobalThis.api={ReadingDataLocalMergeConflicts,ReadingDataArchive,parseReadingDataArchive,canonicalReadingDataArchive,mergeReadingDataArchives,migrateReadingBackupV1,migrateProgressSyncV1,projectReadingDataGroups,projectReadingDataAnnotations,summarizeReadingDataArchive,readingDataEntityFragments,assembleReadingDataEntityFragments};',ctx);
  return ctx.api;
 }
 const A='a'.repeat(64),B='b'.repeat(64),C='c'.repeat(64);
@@ -158,4 +158,41 @@ test('tombstone-only archive survives canonical export/parse and suppresses olde
   assert.equal(result.groups[0].deleted,true);assert.equal(result.memberships[0].deleted,true);assert.equal(result.rules[0].deleted,true);
   assert.equal(api.projectReadingDataGroups(result).length,0);
  }
+});
+
+test('explicit local merge preserves only conflicting entities, accepts newer and independent records, and strict network still rejects',()=>{
+ const api=load(),a=archive({books:[book(A,4,{metadata:meta(),progress:progress(),notes:[note(),note(A+':n2',{revision:rev(1)})]})],groups:[group('g')],memberships:[member(A,'g')],rules:[rule('','same')],globalRulesEnabled:[{bookId:A,enabled:false,revision:rev(1,writer1,1000)}]});
+ const b=archive({books:[book(A,4,{metadata:meta({title:'Diverged'}),progress:progress({chapter:2,readMs:90}),notes:[note(A+':note1',{text:'conflict'}),note(A+':n2',{text:'Updated',revision:rev(2)}),note(A+':n3',{chapter:2})]}),book(B,4,{metadata:meta()})],groups:[group('g',{name:'Diverged'}),group('g2')],memberships:[member(A,'g2'),member(B,'g2')],rules:[rule('','same',{to:'diverged'}),rule('','other')],globalRulesEnabled:[{bookId:A,enabled:true,revision:rev(1,writer2,1000)}]});
+ assert.throws(()=>api.mergeReadingDataArchives(a,b),/conflict/i);
+ const conflicts=new api.ReadingDataLocalMergeConflicts();const r=api.mergeReadingDataArchives(a,b,conflicts);
+ assert.equal(conflicts.conflicts,7);assert.equal(r.books[0].metadata.title,'Original book');assert.equal(r.books[0].progress.chapter,1);assert.equal(r.books[0].progress.readMs,90);
+ assert.equal(r.books[0].notes.find(n=>n.id===A+':note1').text,'original note');assert.equal(r.books[0].notes.find(n=>n.id===A+':n2').text,'Updated');assert.equal(r.books[0].notes.length,3);assert.equal(r.books.length,2);
+ assert.equal(r.groups.find(g=>g.id==='g').name,'Original group');assert.equal(r.groups.length,2);assert.equal(r.memberships.find(m=>m.bookId===A).groupId,'g');assert.equal(r.memberships.length,2);assert.equal(r.rules.find(x=>x.from==='same').to,'new');assert.equal(r.rules.length,2);assert.equal(r.globalRulesEnabled[0].enabled,false);
+ const again=new api.ReadingDataLocalMergeConflicts();assert.equal(api.canonicalReadingDataArchive(api.mergeReadingDataArchives(r,b,again)),api.canonicalReadingDataArchive(r));assert.equal(again.conflicts,7);
+});
+test('local equal-time same payload is not conflict; same-writer newer revision accepted; reused writer counter cannot overwrite',()=>{
+ const api=load(),a=archive({groups:[group('g',{revision:rev(1,writer1,1000)}),group('g2',{revision:rev(1,writer1,1000)}),group('g3',{revision:rev(1,writer1,1000)})]});
+ const b=archive({groups:[group('g',{revision:rev(1,writer2,1000)}),group('g2',{name:'New',revision:rev(2,writer1,1000)}),group('g3',{name:'Invalid newer',revision:rev(1,writer1,2000)})]});
+ const c=new api.ReadingDataLocalMergeConflicts(),r=api.mergeReadingDataArchives(a,b,c);
+ assert.equal(c.conflicts,1);assert.equal(r.groups[0].name,'Original group');assert.equal(r.groups[1].name,'New');assert.equal(r.groups[2].name,'Original group');assert.throws(()=>api.mergeReadingDataArchives(a,b),/conflict/);
+});
+test('exact same zero revisions at realistic 4052-mark/48-note scale preserve each conflicting payload and import independent/newer rows',()=>{
+ const api=load(),marks=Array.from({length:4052},(_,i)=>mark(A+':fixture-mark-'+i,{chapter:0,paragraph:i,character:0,quote:'local marker'})),
+ notes=Array.from({length:48},(_,i)=>note(A+':fixture-note-'+i,{chapter:0,paragraph:i,character:1,text:'local note'}));
+ const incomingMarks=marks.map((m,i)=>({...m,quote:i===0?m.quote:'different incoming marker'}));
+ const incomingNotes=notes.map((n,i)=>({...n,text:i===0?n.text:'different incoming note'}));
+ incomingNotes[1].revision=rev(1);incomingNotes[1].text='verifiably newer note';
+ incomingMarks.push(mark(A+':independent-mark',{chapter:0,paragraph:5000,character:0}));
+ incomingNotes.push(note(A+':independent-note',{chapter:0,paragraph:5000,character:1}));
+ const left=archive({books:[book(A,4,{marks,notes})]}),right=archive({books:[book(A,4,{marks:incomingMarks,notes:incomingNotes})]});
+ assert.throws(()=>api.mergeReadingDataArchives(left,right),/conflict/);
+ const c=new api.ReadingDataLocalMergeConflicts(),r=api.mergeReadingDataArchives(left,right,c).books[0];
+ assert.equal(c.conflicts,4051+46);assert.equal(r.marks.length,4053);assert.equal(r.notes.length,49);assert.equal(r.marks.find(m=>m.id===A+':fixture-mark-2').quote,'local marker');assert.equal(r.notes.find(n=>n.id===A+':fixture-note-2').text,'local note');assert.equal(r.notes.find(n=>n.id===A+':fixture-note-1').text,'verifiably newer note');
+});
+test('exact same nonzero writer/counter/time conflicting note or mark preserves local and no whole-book rejection',()=>{
+ const api=load(),revision=rev(7,writer2,2500);
+ const a=archive({books:[book(A,4,{marks:[mark(A+':m',{revision})],notes:[note(A+':n',{revision})]})]}),
+ b=archive({books:[book(A,4,{marks:[mark(A+':m',{quote:'other quote',revision})],notes:[note(A+':n',{text:'other note',revision}),note(A+':extra')]})]});
+ assert.throws(()=>api.mergeReadingDataArchives(a,b),/conflict/);
+ const c=new api.ReadingDataLocalMergeConflicts(),r=api.mergeReadingDataArchives(a,b,c).books[0];assert.equal(c.conflicts,2);assert.equal(r.marks[0].quote,'original quote');assert.equal(r.notes.find(n=>n.id===A+':n').text,'original note');assert.equal(r.notes.length,2);
 });

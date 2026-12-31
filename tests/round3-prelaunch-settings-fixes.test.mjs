@@ -95,8 +95,8 @@ test('privacy copy discloses local selected-text lookup and revokes historical/r
  const language=await import('../entry/src/main/ets/service/AppLanguage.ts');
  const title='本地词典、网络分析与远程音色';
  const button='允许联网功能';
- const copy='长按选中文字仅自动查询设备内置中英词典，不联网发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择且授权的服务端点。每种用途均需明确授权，服务方的数据处理规则请先确认。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。';
- const revoke='联网能力默认可用。主动点击试听仅向选定音色服务发送固定示例文字，不发送书籍正文；远程朗读、分析及翻译仍须按确切服务授权。';
+ const copy='长按选中文字仅自动查询设备内置中英词典，不联网发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择的服务，请先确认服务方的数据处理规则。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。';
+ const revoke='联网能力默认可用。主动测试或使用已选择、配置的服务时，允许必要请求。仅打开设置或保存配置不会自动发送正文。主动点击试听仅发送固定示例文字，不发送书籍正文。';
  for(const value of [title,copy,revoke]){
   assert.ok((value===button ? settings : about).includes(value),value);
   assert.notEqual(language.localizeText(value,'zh-Hant'),value);

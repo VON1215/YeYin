@@ -34,6 +34,28 @@ export class HuaweiAccountReadingSync {
   private static localTask?: Promise<void>;
   private static localContext?: common.UIAbilityContext;
   private static localGuard?: () => boolean;
+  private static shelfPhase: string = '';
+  private static shelfPhaseRevision: number = 0;
+  private static shelfPhaseTimer: number = -1;
+
+  /** A presentation-only receipt, never a persisted grant or a sync trigger. */
+  private static publishShelfPhase(phase: string): void {
+    if (HuaweiAccountReadingSync.shelfPhase === phase) { return; }
+    const revision = ++HuaweiAccountReadingSync.shelfPhaseRevision;
+    if (HuaweiAccountReadingSync.shelfPhaseTimer >= 0) {
+      clearTimeout(HuaweiAccountReadingSync.shelfPhaseTimer);
+      HuaweiAccountReadingSync.shelfPhaseTimer = -1;
+    }
+    HuaweiAccountReadingSync.shelfPhase = phase;
+    try { AppStorage.setOrCreate('huaweiShelfSyncPhase',phase); } catch (_) {}
+    if (phase === 'loaded' || phase === 'complete') {
+      HuaweiAccountReadingSync.shelfPhaseTimer = setTimeout((): void => {
+        if (revision !== HuaweiAccountReadingSync.shelfPhaseRevision) { return; }
+        HuaweiAccountReadingSync.shelfPhaseTimer = -1;
+        HuaweiAccountReadingSync.publishShelfPhase('');
+      }, 2500);
+    }
+  }
 
   private static registered(): Promise<boolean> {
     if (!HuaweiAccountReadingSync.registeredTask) {
@@ -102,6 +124,7 @@ export class HuaweiAccountReadingSync {
   static async setEnabled(enabled: boolean): Promise<HuaweiCloudProgressStatus> {
     if (HuaweiAccountReadingSync.changing) { throw new Error('Account sync preference is updating'); }
     HuaweiAccountReadingSync.changing = true;
+    HuaweiAccountReadingSync.publishShelfPhase('');
     HuaweiAccountReadingSync.stopped = true;
     ++HuaweiAccountReadingSync.localEpoch;
     if (!enabled) { Library.clearAccountReadingScope(true); }
@@ -146,6 +169,8 @@ export class HuaweiAccountReadingSync {
 
   private static invalidate(): void {
     ++HuaweiAccountReadingSync.epoch;
+    // Keep a brief proven completion across the shelf refresh it triggers.
+    if (HuaweiAccountReadingSync.shelfPhase === 'syncing') { HuaweiAccountReadingSync.publishShelfPhase(''); }
     HuaweiAccountReadingSync.needsRetry = false;
     if (HuaweiAccountReadingSync.timer >= 0) {
       clearTimeout(HuaweiAccountReadingSync.timer);
@@ -257,7 +282,8 @@ export class HuaweiAccountReadingSync {
     HuaweiAccountReadingSync.lastAttempt = Date.now();
     ProgressAutoProvider.setAccountReadingNativeBusy(true);
     try {
-      await HuaweiAccountReadingTransport.exchange(Library.context, async (remoteRows) => {
+      HuaweiAccountReadingSync.publishShelfPhase('syncing');
+      const uploaded = await HuaweiAccountReadingTransport.exchange(Library.context, async (remoteRows) => {
         if (!current()) { throw new Error('Account reading sync canceled'); }
         // A remote payload and its hashed table identity must agree, even if
         // this is an installation that has no local records for comparison.
@@ -281,15 +307,21 @@ export class HuaweiAccountReadingSync {
       const result = plan as AccountReadingSyncPlan;
       const syncedAt = Date.now();
       await Library.applyAccountReading(expected, result.progress.records, result.totalMs,
-        accountReadingWriterAddedMs(result.contributions, writer), result.localTimes, syncedAt, current);
+        accountReadingWriterAddedMs(result.contributions, writer), result.localTimes, syncedAt, current, result.bookTimes);
       if (current()) {
         HuaweiAccountReadingSync.lastSyncScope = expected;
         HuaweiAccountReadingSync.lastSyncAt = syncedAt;
         HuaweiAccountReadingSync.lastFailureScope = '';
+        // Cloud-first has been validated and committed locally; a completed
+        // upload is reported only after the optional native-first also finished.
+        HuaweiAccountReadingSync.publishShelfPhase(uploaded > 0 ? 'complete' : 'loaded');
         HuaweiAccountReadingSync.callback?.();
       }
     } catch (_) {
       if (current()) { HuaweiAccountReadingSync.lastFailureScope = expected; }
-    } finally { ProgressAutoProvider.setAccountReadingNativeBusy(false); }
+    } finally {
+      if (HuaweiAccountReadingSync.shelfPhase === 'syncing') { HuaweiAccountReadingSync.publishShelfPhase(''); }
+      ProgressAutoProvider.setAccountReadingNativeBusy(false);
+    }
   }
 }

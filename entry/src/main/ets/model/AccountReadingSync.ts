@@ -22,8 +22,14 @@ export class AccountReadingCloudRow {
   payload: string = '';
 }
 
+export class AccountReadingBookTime {
+  bookId: string = '';
+  totalMs: number = 0;
+}
+
 export class AccountReadingSummary {
   progress: ProgressSyncArchive = new ProgressSyncArchive();
+  bookTimes: AccountReadingBookTime[] = [];
   totalMs: number = 0;
 }
 
@@ -105,12 +111,14 @@ export function summarizeAccountReading(contributions: AccountReadingContributio
   if (!Array.isArray(contributions) || contributions.length > ACCOUNT_READING_MAX_ROWS) { throw invalid(); }
   const baseline = new Map<string, number>();
   const additions = new Map<string, number>();
+  const writerBooks = new Map<string, string>();
   const progress = new Map<string, ProgressSyncRecord>();
   for (const raw of contributions) {
     const value = validateAccountReadingContribution(raw);
     baseline.set(value.bookId, Math.max(baseline.get(value.bookId) || 0, value.baselineMs));
     const writerBook = value.writer + ':' + value.bookId;
     additions.set(writerBook, Math.max(additions.get(writerBook) || 0, value.addedMs));
+    writerBooks.set(writerBook, value.bookId);
     if (value.position) {
       const key = progressSyncRecordKey(value.position);
       const previous = progress.get(key);
@@ -118,8 +126,18 @@ export function summarizeAccountReading(contributions: AccountReadingContributio
     }
   }
   const result = new AccountReadingSummary();
-  baseline.forEach((duration: number): void => { result.totalMs += duration; });
-  additions.forEach((duration: number): void => { result.totalMs += duration; });
+  const totals = new Map<string,number>();
+  baseline.forEach((duration: number,bookId: string): void => { totals.set(bookId,duration); });
+  additions.forEach((duration: number,key: string): void => {
+    const book = writerBooks.get(key); if (!book) { throw invalid(); }
+    totals.set(book,(totals.get(book)||0)+duration);
+  });
+  totals.forEach((duration: number,bookId: string): void => {
+    if (!Number.isSafeInteger(duration)) { throw invalid(); }
+    const row = new AccountReadingBookTime(); row.bookId=bookId; row.totalMs=duration; result.bookTimes.push(row);
+    result.totalMs += duration;
+  });
+  result.bookTimes.sort((a: AccountReadingBookTime,b: AccountReadingBookTime): number => a.bookId < b.bookId ? -1 : a.bookId === b.bookId ? 0 : 1);
   if (!Number.isSafeInteger(result.totalMs)) { throw invalid(); }
   progress.forEach((position: ProgressSyncRecord): void => { result.progress.records.push(position); });
   result.progress.records.sort((a: ProgressSyncRecord, b: ProgressSyncRecord): number => {
@@ -248,5 +266,6 @@ export function planAccountReadingSync(local: AccountReadingContribution[], remo
   const summary = summarizeAccountReading(result.contributions);
   result.progress = summary.progress;
   result.totalMs = summary.totalMs;
+  result.bookTimes = summary.bookTimes;
   return result;
 }

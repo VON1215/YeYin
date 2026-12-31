@@ -22,6 +22,8 @@ export class RemoteSpeechConsent {
   private static revision: number = 0;
   private static blocked: boolean = false;
   private static masterEnabled: boolean = false;
+  // Preserve explicit in-process revocation; an old saved switch is not a new user action.
+  private static runtimeDisabled: boolean = false;
   private static masterPendingOrFailed: boolean = false;
   private static masterDisabledListeners: Set<() => void> = new Set<() => void>();
 
@@ -55,10 +57,12 @@ export class RemoteSpeechConsent {
     } else {
       const state = JSON.parse(raw) as RemoteSpeechState;
       if (!state || typeof state.enabled !== 'boolean' || !Array.isArray(state.grants)) { throw new Error('联网授权记录无效'); }
-      // The retired UI switch no longer disables basic network capability.
-      // Never revive grants stored in an old disabled state. A current explicit
-      // runtime disable (version 2) remains fail-closed.
-      if(!state.enabled&&state.capabilityDefaultVersion===undefined){
+      // The old master switch no longer exists. A cold read of its known
+      // persisted disabled formats recovers capability only, not any grants.
+      // A new disable in this process (including a pending or failed write)
+      // remains denied; unknown future formats must not be silently migrated.
+      const oldVersion=state.capabilityDefaultVersion===undefined||state.capabilityDefaultVersion===1||state.capabilityDefaultVersion===2;
+      if(!state.enabled&&!RemoteSpeechConsent.runtimeDisabled&&oldVersion){
         out.state=new RemoteSpeechState();
       }else{out.state = state;}
     }
@@ -123,7 +127,7 @@ export class RemoteSpeechConsent {
     }
     const revision = ++RemoteSpeechConsent.revision;
     RemoteSpeechConsent.masterPendingOrFailed = true; RemoteSpeechConsent.masterEnabled = false;
-    if (!enabled) { RemoteSpeechConsent.masterDisabledListeners.forEach((listener: () => void): void => { try { listener(); } catch (_) {} }); }
+    if (!enabled) { RemoteSpeechConsent.runtimeDisabled = true; RemoteSpeechConsent.masterDisabledListeners.forEach((listener: () => void): void => { try { listener(); } catch (_) {} }); }
     // One durable value contains both master state and exact grants. A failed
     // write cannot publish enabled=true, nor revive grants within this process.
     const task = RemoteSpeechConsent.queue.catch(() => {}).then(async (): Promise<void> => {
@@ -138,6 +142,7 @@ export class RemoteSpeechConsent {
       }
       await Library.saveSettingsPreference(RemoteSpeechConsent.key, JSON.stringify(state));
       if (revision === RemoteSpeechConsent.revision) {
+        RemoteSpeechConsent.runtimeDisabled = !enabled;
         RemoteSpeechConsent.masterPendingOrFailed = false; RemoteSpeechConsent.masterEnabled = enabled; RemoteSpeechConsent.blocked = false;
       }
     });

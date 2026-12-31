@@ -152,12 +152,12 @@ test('cancel/network failure, existing granted empty profile, logout or hidden p
  const hidden=harness({profilePaused:true,silentProfileFail:1001502014});await hidden.account.login({});let active=true;const job=hidden.account.profileAfterLogin({},hidden.account.sessionGeneration(),()=>active);while(hidden.count<2)await Promise.resolve();active=false;hidden.release();await job;assert.equal(hidden.count,2);assert.equal(hidden.account.status().phase,'authorized');
  const changed=harness({profilePaused:true,silentProfileFail:1001502014});await changed.account.login({});const pending=changed.account.profileAfterLogin({},changed.account.sessionGeneration(),()=>true);while(changed.count<2)await Promise.resolve();await changed.account.logout();changed.release();await pending;assert.equal(changed.count,2);assert.equal(changed.account.status().phase,'signedOut');
 });
-test('Settings login directly chains native profile confirmation, restoration is silent and optional later consent stays accessible',()=>{
+test('Settings login directly chains native profile confirmation, restoration is silent and no duplicate manual consent row',()=>{
  const source=readFileSync(new URL('../entry/src/main/ets/pages/Settings.ets',import.meta.url),'utf8');
- const login=source.slice(source.indexOf('  private async openHuaweiAccount()'),source.indexOf('  private async requestHuaweiProfileConsent()'));
+ const login=source.slice(source.indexOf('  private async openHuaweiAccount()'),source.indexOf('  private async logoutHuaweiAccount()'));
  const service=readFileSync(file,'utf8');const restore=service.slice(service.indexOf('  static refreshInForeground('),service.indexOf('  private static bindCache('));
- assert.match(login,/await HuaweiAccount\.login\(/);assert.match(login,/await HuaweiAccount\.profileAfterLogin\(/);assert.doesNotMatch(login,/this\.requestHuaweiProfileConsent\(/);
- assert.match(restore,/HuaweiAccount\.profile\(context, false\)/);assert.doesNotMatch(restore,/profileAfterLogin/);assert.match(source,/huaweiProfileConsent/);assert.match(source,/id\('huaweiLoginProfileNotice'\)/);
+ assert.match(login,/await HuaweiAccount\.login\(/);assert.match(login,/await this\.continueProfileLogin\(/);assert.match(source,/await HuaweiAccount\.profileAfterLogin\(/);assert.doesNotMatch(login,/this\.requestHuaweiProfileConsent\(/);
+ assert.match(restore,/HuaweiAccount\.profile\(context, false\)/);assert.doesNotMatch(restore,/profileAfterLogin/);assert.doesNotMatch(source,/huaweiProfileConsent|requestHuaweiProfileConsent|openHuaweiProfile/);assert.match(source,/id\('huaweiLoginProfileNotice'\)/);
 });
 
 test('Settings route OUT animation retains the authenticated avatar and never invalidates cached native pixels; background clears even hidden pages',async()=>{
@@ -369,4 +369,27 @@ test('login failures provide only bounded AccountKit numeric diagnostics and acc
  }
  const local=harness({saveFail:true});const status=await local.account.login({});
  assert.notEqual(status.phase,'authorized');assert.match(status.message,/本地.*失败/);assert.doesNotMatch(status.message,/disk|secret-fixture/);
+});
+
+test('explicit profile continuation not consumed by a temporary hidden native callback, but cancellation and logout stay terminal',async()=>{
+ const h=harness({profilePaused:true,silentProfileFail:1001502014,profile:grantedProfile});await h.account.login({});const g=h.account.sessionGeneration();let active=true;const first=h.account.profileAfterLogin({},g,()=>active);while(h.count<2)await Promise.resolve();active=false;h.release();await first;
+ assert.equal(h.count,2);assert.equal(h.account.profileAfterLoginPending(g),true);active=true;const result=await h.account.profileAfterLogin({},g,()=>active);assert.equal(result.nickname,'Synthetic reader');assert.equal(h.count,3);assert.equal(h.account.profileAfterLoginPending(g),false);
+ const canceled=harness({silentProfileFail:1001502014,interactiveProfileFail:1001502012});await canceled.account.login({});const cg=canceled.account.sessionGeneration();await canceled.account.profileAfterLogin({},cg,()=>true);assert.equal(canceled.account.profileAfterLoginPending(cg),false);await canceled.account.logout();assert.equal(canceled.account.profileAfterLoginPending(cg),false);
+});
+
+function actualSettingsProfile(h){
+ const source=readFileSync(new URL('../entry/src/main/ets/pages/Settings.ets',import.meta.url),'utf8');
+ const extract=name=>{const i=Math.max(source.indexOf('  private '+name+'('),source.indexOf('  private async '+name+'('));assert.ok(i>=0,name);return source.slice(i,source.indexOf('\n  }',i)+4).replace(/^  private /,'  ')};
+ const ctx=vm.createContext({HuaweiAccount:h.account,settingsIslandParams:()=>({})});
+ const methods=['cancelProfileLoginContinuation','profileLoginRouteActive','continueProfileLogin','openHuaweiAccount','onAccountAppActive','openWebDavSettings','huaweiAccountCanLogout'].map(extract).join('\n');vm.runInContext(stripTypeScriptTypes('class Settings{'+methods+'};globalThis.Settings=Settings;'),ctx);
+ const page=new ctx.Settings();Object.assign(page,{disposed:false,pageActive:true,accountAppActive:true,navigationShown:true,section:'account',profileLoginRouteIntent:0,profileLoginPendingGeneration:-1,profileLoginPendingIntent:-1,profileLoginRunning:false,huaweiAccountStatus:h.account.status(),huaweiAccountBusy:false,settingsSaving:()=>false,getUIContext:()=>({getHostContext:()=>({})}),refreshHuaweiSync:async()=>{},refreshHuaweiAvatar:()=>{},onOpen:()=>{},toast:()=>{},t:s=>s});return page;
+}
+const awaitProfile=async(page)=>{for(let i=0;i<100&&page.profileLoginRunning;i++)await new Promise(r=>setImmediate(r));assert.equal(page.profileLoginRunning,false)};
+test('actual Settings native login callback before page show continues once when same foreground route returns',async()=>{
+ const h=harness({paused:true,silentProfileFail:1001502014,profile:grantedProfile});const p=actualSettingsProfile(h);const login=p.openHuaweiAccount();while(h.count<1)await Promise.resolve();p.pageActive=false;p.accountAppActive=false;h.release();await login;assert.equal(h.count,1);assert.equal(h.account.status().phase,'authorized');p.pageActive=true;p.accountAppActive=true;p.onAccountAppActive();await awaitProfile(p);assert.equal(h.count,3);assert.deepEqual(h.requests.slice(1).map(r=>r.forceAuthorization),[false,true]);assert.equal(p.huaweiAccountStatus.nickname,'Synthetic reader');p.onAccountAppActive();assert.equal(h.count,3);
+});
+test('actual Settings owned continuation is canceled on route navigation, logout or canceled optional native consent',async()=>{
+ for(const action of ['navigate','logout']){const h=harness({paused:true,silentProfileFail:1001502014,profile:grantedProfile});const p=actualSettingsProfile(h);const job=p.openHuaweiAccount();while(h.count<1)await Promise.resolve();p.pageActive=false;p.accountAppActive=false;h.release();await job;if(action==='navigate')p.openWebDavSettings();else await h.account.logout();p.pageActive=true;p.accountAppActive=true;p.onAccountAppActive();await awaitProfile(p);assert.equal(h.count,1);}
+ const h=harness({profilePaused:true,silentProfileFail:1001502014,interactiveProfileFail:1001502012});const p=actualSettingsProfile(h);const job=p.openHuaweiAccount();while(h.count<2)await Promise.resolve();p.pageActive=false;p.accountAppActive=false;h.release();await job;assert.equal(h.count,2);p.pageActive=true;p.accountAppActive=true;p.onAccountAppActive();await awaitProfile(p);assert.equal(h.count,3);p.onAccountAppActive();assert.equal(h.count,3);
+ const fresh=harness({profile:grantedProfile});const freshPage=actualSettingsProfile(fresh);freshPage.onAccountAppActive();assert.equal(fresh.count,0);
 });

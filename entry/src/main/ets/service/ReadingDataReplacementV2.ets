@@ -4,9 +4,10 @@ import { relationalStore } from '@kit.ArkData';
 import { Library } from './Library';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { ReadingDataDomainAdapter, ReadingDataDomain } from './ReadingDataArchiveService';
+import { ReadingDataDomainLocalResult } from '../model/ReadingDataValidationTypes';
 import { Book, PARSER_VERSION, EPUB_PARSER_VERSION } from '../model/Books';
 import { ReadingDataArchive, ReadingDataRule, ReadingDataRuleFlag, readingDataBookIdValid, readingDataRuleKey,
-  parseReadingDataArchive, mergeReadingDataArchives, READING_DATA_MAX_BOOKS } from '../model/ReadingDataArchive';
+  parseReadingDataArchive, mergeReadingDataArchives, ReadingDataLocalMergeConflicts, READING_DATA_MAX_BOOKS } from '../model/ReadingDataArchive';
 import { ReplacementRule } from './Replacements';
 import { legacyReplacementScope, overlayReplacementJournal, projectReplacementRules,
   replacementRuleDraft, ruleFlagDraft } from '../model/ReadingDataReplacementModel';
@@ -93,13 +94,13 @@ export class ReadingDataReplacementV2 implements ReadingDataDomainAdapter {
     out.globalRulesEnabled = after.globalRulesEnabled.filter((f: ReadingDataRuleFlag): boolean => flags.get(f.bookId) !== JSON.stringify(f));
     return out;
   }
-  private static async restorePlan(tx: relationalStore.Transaction, incoming: ReadingDataArchive, guard: () => boolean): Promise<ReadingDataArchive> {
+  private static async restorePlan(tx: relationalStore.Transaction, incoming: ReadingDataArchive, guard: () => boolean,local?: ReadingDataLocalMergeConflicts): Promise<ReadingDataArchive> {
     const clean = ReadingDataReplacementV2.rulesOnly(incoming); const scopes = new Set<string>();
     for (const row of clean.rules) { scopes.add(row.bookId); }
     for (const row of clean.globalRulesEnabled) { scopes.add(row.bookId); }
     ReadingDataReplacementV2.assertActive(guard);
     const before = await ReadingDataReplacementV2.current(tx,Array.from(scopes));
-    return ReadingDataReplacementV2.changed(before,mergeReadingDataArchives(before,clean));
+    return ReadingDataReplacementV2.changed(before,mergeReadingDataArchives(before,clean,local));
   }
   async snapshot(): Promise<ReadingDataArchive> {
     const tx = await ReadingDataReplacementV2.begin(false);
@@ -119,6 +120,22 @@ export class ReadingDataReplacementV2 implements ReadingDataDomainAdapter {
       const plan = await ReadingDataReplacementV2.restorePlan(tx,archive,guard); ReadingDataReplacementV2.assertActive(guard);
       if (plan.rules.length || plan.globalRulesEnabled.length) { await ReadingDataRevisionJournal.acceptRemote(tx,plan); }
       ReadingDataReplacementV2.assertActive(guard); await tx.commit(); return plan.rules.length+plan.globalRulesEnabled.length;
+    } catch (e) { try { await tx.rollback(); } catch (_) {} throw new Error((e as Error).message); }
+  }
+  async previewLocal(archive: ReadingDataArchive,guard: () => boolean): Promise<ReadingDataDomainLocalResult> {
+    return await ReadingDataReplacementV2.localPlan(archive,guard,false);
+  }
+  async restoreLocal(archive: ReadingDataArchive,guard: () => boolean): Promise<ReadingDataDomainLocalResult> {
+    return await ReadingDataReplacementV2.localPlan(archive,guard,true);
+  }
+  private static async localPlan(archive: ReadingDataArchive,guard: () => boolean,write: boolean): Promise<ReadingDataDomainLocalResult> {
+    ReadingDataReplacementV2.assertActive(guard); const tx=await ReadingDataReplacementV2.begin(write);
+    try {
+      const conflicts=new ReadingDataLocalMergeConflicts();
+      const plan=await ReadingDataReplacementV2.restorePlan(tx,archive,guard,conflicts); ReadingDataReplacementV2.assertActive(guard);
+      if (write && (plan.rules.length || plan.globalRulesEnabled.length)) { await ReadingDataRevisionJournal.acceptRemote(tx,plan); }
+      ReadingDataReplacementV2.assertActive(guard); await tx.commit();
+      const out=new ReadingDataDomainLocalResult(); out.changes=plan.rules.length+plan.globalRulesEnabled.length; out.conflicts=conflicts.conflicts; return out;
     } catch (e) { try { await tx.rollback(); } catch (_) {} throw new Error((e as Error).message); }
   }
   static async activeScope(bookId: string = ''): Promise<ReadingDataReplacementScope> {

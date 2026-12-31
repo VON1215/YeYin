@@ -140,3 +140,43 @@ export function mergeUnresolvedAnnotationArchives(a: UnresolvedAnnotationArchive
   for (const row of right.records) { add(records,row); }
   return result(records);
 }
+
+/** Explicit local backup reconciliation only. Keep strict archive parsing and
+ * network merges unchanged; a conflict must never erase the local record. */
+export class LocalUnresolvedMerge {
+  archive: UnresolvedAnnotationArchive = new UnresolvedAnnotationArchive();
+  conflicts: number = 0;
+}
+export function mergeLocalUnresolvedHistory(a: UnresolvedAnnotationArchive,b: UnresolvedAnnotationArchive): LocalUnresolvedMerge {
+  const left = parseUnresolvedAnnotationArchive(JSON.stringify(a));
+  const right = parseUnresolvedAnnotationArchive(JSON.stringify(b));
+  const records = new Map<string,UnresolvedAnnotationRecord>();
+  const out = new LocalUnresolvedMerge();
+  for (const row of left.records) { add(records,row); }
+  for (const next of right.records) {
+    const current = records.get(next.legacyIdentity);
+    if (!current) { add(records,next); continue; }
+    if (current.source !== next.source || current.sourceRecordId !== next.sourceRecordId || current.sourceBookId !== next.sourceBookId ||
+        current.sourceAnnotationUuid !== next.sourceAnnotationUuid || current.type !== next.type || current.addedDate !== next.addedDate) {
+      out.conflicts++; continue;
+    }
+    const sameContent = current.originalRange === next.originalRange && current.originalSample === next.originalSample && current.originalBody === next.originalBody;
+    const nextDated = next.modifiedDate > 0 && next.modifiedDate >= next.addedDate;
+    const currentDated = current.modifiedDate > 0 && current.modifiedDate >= current.addedDate;
+    if (next.modifiedDate > current.modifiedDate && nextDated) {
+      // A genuinely newer source revision wins. Missing diagnostic metadata is
+      // not a deletion of evidence already retained for this exact identity.
+      if (!next.book && current.book) { next.book = current.book; }
+      records.set(next.legacyIdentity,next); continue;
+    }
+    if (current.modifiedDate > next.modifiedDate && currentDated && nextDated) {
+      if (!current.book && next.book) { current.book = next.book; }
+      continue;
+    }
+    if (!sameContent) { out.conflicts++; continue; }
+    // Same source content: reason is a diagnostic, not a user edit. Enrich only
+    // absent metadata; retain existing evidence if both diagnostic copies differ.
+    if (!current.book && next.book) { current.book = next.book; }
+  }
+  out.archive = result(records); return out;
+}

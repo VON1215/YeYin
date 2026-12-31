@@ -135,3 +135,25 @@ test('local export capture never resets real Speech interval, modifies anchor, o
  now=1050;S.flushListening();await S.listeningWrites;
  assert.equal(flushed.length,1);assert.equal(flushed[0].elapsedMs,50);assert.equal(flushed[0].anchor.character,5);
 });
+
+test('orphan cleanup clears only the actual latest hidden identity, rechecks visibility, and writes a stale-resistant tombstone',async()=>{
+ const visible=harness({raw:JSON.stringify(archive(rec()))});assert.equal(await visible.store.clearOrphan(async id=>id===B,visible.active),false);assert.equal(visible.writes(),0);
+ const changing=harness({raw:JSON.stringify(archive(rec()))});let checks=0;assert.equal(await changing.store.clearOrphan(async id=>id===A&&++checks===1,changing.active),false);assert.equal(checks,2);assert.equal(changing.writes(),0);
+ const hidden=harness({raw:JSON.stringify(archive(rec()))});assert.equal(await hidden.store.clearOrphan(async id=>id===A,hidden.active),true);assert.equal((await hidden.store.snapshot(hidden.active)).latest.deleted,true);await hidden.store.restore(archive(rec()),hidden.active);assert.equal((await hidden.store.snapshot(hidden.active)).latest.deleted,true);
+});
+
+test('explicit local listening keeps entire slot on equal revision/time, counts conflict without writes, still applies newer valid slot',async()=>{
+ const h=harness({raw:JSON.stringify(archive(rec()))});
+ const incoming=archive(rec({ms:200}));
+ await assert.rejects(h.store.preview(incoming,h.active),/conflict/);
+ const pre=await h.store.previewLocal(incoming,h.active);assert.equal(pre.conflicts,1);assert.equal(pre.changed,false);
+ const result=await h.store.restoreLocal(incoming,h.active);assert.equal(result.conflicts,1);assert.equal(result.changed,false);assert.equal(h.writes(),0);
+ const other=archive(rec({bookId:B,ms:300,revision:{writer:S,counter:1,time:1000}}));
+ assert.equal((await h.store.restoreLocal(other,h.active)).conflicts,1);
+ assert.equal(JSON.parse(h.data()).latest.ms,100);
+ const next=archive(rec({ms:10,lastAt:1001,revision:{writer:W,counter:2,time:1001}}));
+ const restored=await h.store.restoreLocal(next,h.active);assert.equal(restored.conflicts,0);assert.equal(restored.changed,true);assert.equal(JSON.parse(h.data()).latest.ms,10);
+ const repeated=await h.store.restoreLocal(next,h.active);assert.equal(repeated.changed,false);assert.equal(h.commits(),1);
+ assert.throws(()=>h.store.restoreLocal(archive(rec({ms:-1})),h.active),/Invalid/);
+ h.deny();await assert.rejects(h.store.restoreLocal(next,h.active),/canceled/);
+});

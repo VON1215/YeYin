@@ -1,7 +1,7 @@
 import { ReadingDataArchive, ReadingDataArchiveSummary } from '../model/ReadingDataArchive';
 import { ReadingDataArchiveStore, ReadingDataBookStoreSummary } from './ReadingDataArchiveStore';
 import { ReadingDataValidationTasks } from './ReadingDataValidationTasks';
-import { ReadingDataPreparedDomains } from '../model/ReadingDataValidationTypes';
+import { ReadingDataPreparedDomains, ReadingDataDomainLocalResult } from '../model/ReadingDataValidationTypes';
 
 export type ReadingDataDomain = 'organization' | 'rules' | 'preferences';
 export interface ReadingDataDomainAdapter {
@@ -9,6 +9,8 @@ export interface ReadingDataDomainAdapter {
   snapshot(): Promise<ReadingDataArchive>;
   preview(archive: ReadingDataArchive, guard: () => boolean): Promise<number>;
   restore(archive: ReadingDataArchive, guard: () => boolean): Promise<number>;
+  previewLocal?(archive: ReadingDataArchive, guard:()=>boolean): Promise<ReadingDataDomainLocalResult>;
+  restoreLocal?(archive: ReadingDataArchive, guard:()=>boolean): Promise<ReadingDataDomainLocalResult>;
 }
 
 export class ReadingDataRestorePreview {
@@ -17,6 +19,7 @@ export class ReadingDataRestorePreview {
   organizationChanges: number = 0;
   ruleChanges: number = 0;
   preferenceChanges: number = 0;
+  organizationConflicts: number = 0; ruleConflicts: number = 0; preferenceConflicts: number = 0;
 }
 export type ReadingDataApplyStatus = 'empty' | 'applied' | 'preserved' | 'failed' | 'canceled';
 export class ReadingDataRestoreResult {
@@ -28,6 +31,7 @@ export class ReadingDataRestoreResult {
   organizationChanges: number = 0;
   ruleChanges: number = 0;
   preferenceChanges: number = 0;
+  organizationConflicts: number = 0; ruleConflicts: number = 0; preferenceConflicts: number = 0;
   complete: boolean = false;
 }
 
@@ -75,45 +79,60 @@ export class ReadingDataArchiveService {
   }
 
   static async preview(archive: ReadingDataArchive, adapters: ReadingDataDomainAdapter[],
-    includePreferences: boolean, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false): Promise<ReadingDataRestorePreview> {
+    includePreferences: boolean, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false, localImport: boolean = false): Promise<ReadingDataRestorePreview> {
     const map = ReadingDataArchiveService.required(adapters);
     ReadingDataArchiveService.assertActive(guard);
-    const p=await ReadingDataValidationTasks.prepare(archive);
+    let p:ReadingDataPreparedDomains;try{p=await ReadingDataValidationTasks.prepare(archive);}catch(e){if(localImport){throw new Error('local-preview-validation');}throw new Error((e as Error).message);}
     ReadingDataArchiveService.assertActive(guard);
-    return ReadingDataArchiveService.previewPrepared(p,map,includePreferences,guard,completeLocalValidation);
+    return ReadingDataArchiveService.previewPrepared(p,map,includePreferences,guard,completeLocalValidation,true,localImport);
   }
   private static async previewPrepared(p: ReadingDataPreparedDomains,map: Map<string,ReadingDataDomainAdapter>,
-    includePreferences: boolean,guard:()=>boolean,completeLocalValidation:boolean,checkBooks: boolean = true):Promise<ReadingDataRestorePreview>{
+    includePreferences: boolean,guard:()=>boolean,completeLocalValidation:boolean,checkBooks: boolean = true,localImport:boolean=false):Promise<ReadingDataRestorePreview>{
     const out = new ReadingDataRestorePreview(); out.scope = p.scope;
     ReadingDataArchiveService.assertActive(guard);
-    if (checkBooks && p.books.books.length) { out.books = await ReadingDataArchiveStore.previewBooks(p.books,guard,completeLocalValidation); }
+    if (checkBooks && p.books.books.length) {
+      try { out.books = await ReadingDataArchiveStore.previewBooks(p.books,guard,completeLocalValidation,localImport); }
+      catch(e){if(localImport){throw new Error('local-preview-books');}throw new Error((e as Error).message);}
+    }
     if (p.organization.groups.length || p.organization.memberships.length) {
       ReadingDataArchiveService.assertActive(guard);
-      out.organizationChanges = ReadingDataArchiveService.count(await ReadingDataArchiveService.adapter(map,'organization').preview(p.organization,guard));
+      try {
+        const adapter=ReadingDataArchiveService.adapter(map,'organization');
+        if(localImport&&adapter.previewLocal){const r=await adapter.previewLocal(p.organization,guard);out.organizationChanges=ReadingDataArchiveService.count(r.changes);out.organizationConflicts=ReadingDataArchiveService.count(r.conflicts);}
+        else{out.organizationChanges=ReadingDataArchiveService.count(await adapter.preview(p.organization,guard));}
+      }catch(e){if(localImport){throw new Error('local-preview-organization');}throw new Error((e as Error).message);}
     }
     if (p.rules.rules.length || p.rules.globalRulesEnabled.length) {
       ReadingDataArchiveService.assertActive(guard);
-      out.ruleChanges = ReadingDataArchiveService.count(await ReadingDataArchiveService.adapter(map,'rules').preview(p.rules,guard));
+      try {
+        const adapter=ReadingDataArchiveService.adapter(map,'rules');
+        if(localImport&&adapter.previewLocal){const r=await adapter.previewLocal(p.rules,guard);out.ruleChanges=ReadingDataArchiveService.count(r.changes);out.ruleConflicts=ReadingDataArchiveService.count(r.conflicts);}
+        else{out.ruleChanges=ReadingDataArchiveService.count(await adapter.preview(p.rules,guard));}
+      }catch(e){if(localImport){throw new Error('local-preview-rules');}throw new Error((e as Error).message);}
     }
     if (includePreferences && p.preferences.preferences.length) {
       ReadingDataArchiveService.assertActive(guard);
-      out.preferenceChanges = ReadingDataArchiveService.count(await ReadingDataArchiveService.adapter(map,'preferences').preview(p.preferences,guard));
+      try {
+        const adapter=ReadingDataArchiveService.adapter(map,'preferences');
+        if(localImport&&adapter.previewLocal){const r=await adapter.previewLocal(p.preferences,guard);out.preferenceChanges=ReadingDataArchiveService.count(r.changes);out.preferenceConflicts=ReadingDataArchiveService.count(r.conflicts);}
+        else{out.preferenceChanges=ReadingDataArchiveService.count(await adapter.preview(p.preferences,guard));}
+      }catch(e){if(localImport){throw new Error('local-preview-preferences');}throw new Error((e as Error).message);}
     }
     ReadingDataArchiveService.assertActive(guard); return out;
   }
 
   static async restore(archive: ReadingDataArchive, adapters: ReadingDataDomainAdapter[],
-    restorePreferences: boolean, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false): Promise<ReadingDataRestoreResult> {
+    restorePreferences: boolean, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false, localImport: boolean = false): Promise<ReadingDataRestoreResult> {
     const map = ReadingDataArchiveService.required(adapters);
     ReadingDataArchiveService.assertActive(guard);
-    const p=await ReadingDataValidationTasks.prepare(archive);
+    let p:ReadingDataPreparedDomains;try{p=await ReadingDataValidationTasks.prepare(archive);}catch(e){if(localImport){throw new Error('local-preview-validation');}throw new Error((e as Error).message);}
     ReadingDataArchiveService.assertActive(guard);
     // A UI must first obtain explicit confirmation. Revalidate all selected
     // non-book domains before the first write. The book domain is first and
     // owns a fresh IMMEDIATE transaction, full source/anchor validation and
     // rollback on failure; another read-only full-source scan here would be
     // redundant, and would still not authorize its later writes.
-    await ReadingDataArchiveService.previewPrepared(p,map,restorePreferences,guard,completeLocalValidation,false);
+    await ReadingDataArchiveService.previewPrepared(p,map,restorePreferences,guard,completeLocalValidation,false,localImport);
     const out = new ReadingDataRestoreResult();
     const books = p.books.books.length > 0;
     const organization = p.organization.groups.length > 0 || p.organization.memberships.length > 0;
@@ -125,27 +144,33 @@ export class ReadingDataArchiveService {
     out.preferencesStatus = preferences ? 'canceled' : restorePreferences ? 'empty' : 'preserved';
     if (books) {
       if (!guard()) { return out; }
-      try { out.books = await ReadingDataArchiveStore.restoreBooks(p.books,guard,completeLocalValidation); out.booksStatus = 'applied'; }
+      try { out.books = await ReadingDataArchiveStore.restoreBooks(p.books,guard,completeLocalValidation,localImport); out.booksStatus = 'applied'; }
       catch (_) { out.booksStatus = guard() ? 'failed' : 'canceled'; return out; }
     }
     if (organization) {
       if (!guard()) { return out; }
       try {
-        out.organizationChanges = ReadingDataArchiveService.count(await ReadingDataArchiveService.adapter(map,'organization').restore(p.organization,guard));
+        const adapter=ReadingDataArchiveService.adapter(map,'organization');
+        if(localImport&&adapter.restoreLocal){const r=await adapter.restoreLocal(p.organization,guard);out.organizationChanges=ReadingDataArchiveService.count(r.changes);out.organizationConflicts=ReadingDataArchiveService.count(r.conflicts);}
+        else{out.organizationChanges=ReadingDataArchiveService.count(await adapter.restore(p.organization,guard));}
         out.organizationStatus = 'applied';
       } catch (_) { out.organizationStatus = guard() ? 'failed' : 'canceled'; return out; }
     }
     if (rules) {
       if (!guard()) { return out; }
       try {
-        out.ruleChanges = ReadingDataArchiveService.count(await ReadingDataArchiveService.adapter(map,'rules').restore(p.rules,guard));
+        const adapter=ReadingDataArchiveService.adapter(map,'rules');
+        if(localImport&&adapter.restoreLocal){const r=await adapter.restoreLocal(p.rules,guard);out.ruleChanges=ReadingDataArchiveService.count(r.changes);out.ruleConflicts=ReadingDataArchiveService.count(r.conflicts);}
+        else{out.ruleChanges=ReadingDataArchiveService.count(await adapter.restore(p.rules,guard));}
         out.rulesStatus = 'applied';
       } catch (_) { out.rulesStatus = guard() ? 'failed' : 'canceled'; return out; }
     }
     if (preferences) {
       if (!guard()) { return out; }
       try {
-        out.preferenceChanges = ReadingDataArchiveService.count(await ReadingDataArchiveService.adapter(map,'preferences').restore(p.preferences,guard));
+        const adapter=ReadingDataArchiveService.adapter(map,'preferences');
+        if(localImport&&adapter.restoreLocal){const r=await adapter.restoreLocal(p.preferences,guard);out.preferenceChanges=ReadingDataArchiveService.count(r.changes);out.preferenceConflicts=ReadingDataArchiveService.count(r.conflicts);}
+        else{out.preferenceChanges=ReadingDataArchiveService.count(await adapter.restore(p.preferences,guard));}
         out.preferencesStatus = 'applied';
       } catch (_) { out.preferencesStatus = guard() ? 'failed' : 'canceled'; return out; }
     }

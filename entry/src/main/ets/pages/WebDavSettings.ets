@@ -442,7 +442,7 @@ export struct WebDavSettingsContent {
     if(archive.listening){
       const answer=await this.getUIContext().getPromptAction().showDialog({
         title:this.v3('恢复最近听书记录？','恢復最近聽書記錄？','Restore latest listening record?'),
-        message:this.v3('合并位置与时长；不自动播放，保留未匹配记录。','合併位置與時長；不自動播放，保留未匹配記錄。','Merge position/time without autoplay; keep unmatched records.'),
+        message:this.v3('合并位置与时长，不自动播放。','合併位置與時長，不自動播放。','Merge position and time without autoplay.'),
         buttons:[{text:this.v3('保留本机','保留本機','Keep local'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('合并','合併','Merge'),color:$r('app.color.app_dialog_positive')}]
       });
       if(!active()){throw new Error('Canceled');}result.listening=answer.index===1;
@@ -540,13 +540,13 @@ export struct WebDavSettingsContent {
       const preview=await ReadingDataSyncOperationsV4.preview(download.archive,selection,active);
       const answer=await this.getUIContext().getPromptAction().showDialog({
         title:this.v3('确认合并完整数据？','確認合併完整資料？','Confirm complete data merge?'),
-        message:compositeV3PreviewText(preview.portable,this.uiLanguage)+'\n'+this.v3('新增未定位历史标注：','新增未定位歷史標註：','Additional unresolved annotations: ')+preview.unresolvedChanges,
+        message:compositeV3PreviewText(preview.portable,this.uiLanguage,preview.unresolvedChanges>0),
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('确认合并','確認合併','Confirm merge'),color:$r('app.color.app_dialog_positive')}]
       });
       if(answer.index!==1||!active()){return;}
       const result=await WebDavSync.applyCompositeV3Download<SyncRestoreResultV4>(token,config.key,config.destination,active,
         (archive:LocalReadingDataV4,guard:()=>boolean):Promise<SyncRestoreResultV4>=>ReadingDataSyncOperationsV4.restoreLocked(archive,selection,guard));
-      if(active()){this.statusError=!result.complete;this.status=compositeV3ResultText(result.portable,this.uiLanguage)+'\n'+(result.unresolvedFailed?this.v3('未定位标注未合并，保留本机数据。','未定位標註未合併，保留本機資料。','Unresolved annotations not merged; local data kept.'):this.v3('新增未定位标注：','新增未定位標註：','New unresolved annotations: ')+result.unresolvedChanges);}
+      if(active()){this.statusError=!result.complete;this.status=compositeV3ResultText(result.portable,this.uiLanguage)+(result.unresolvedFailed?'\n'+this.v3('未定位标注未合并，保留本机数据。','未定位標註未合併，保留本機資料。','Unresolved annotations not merged; local data kept.'):'');}
     }catch(_){if(generation===this.generation){this.fail(this.v3('下载或合并未完成；检查文件、网络或冲突。','下載或合併未完成；檢查檔案、網路或衝突。','Download or merge unfinished. Check file, network or conflicts.'));}}
     finally{if(token){WebDavSync.discard(token);}this.finish(generation);}
   }
@@ -607,24 +607,26 @@ export struct WebDavSettingsContent {
             } else if (!this.busy) {
               Button(this.v3('重试读取配置','重試讀取設定','Retry loading settings')).id('webDavRetryConfig').width('100%').height(44).backgroundColor(this.tv().surface).fontColor(this.tv().accent).onClick(() => this.load())
             }
-            Column({ space: 8 }) {
-              Text(this.v3('完整数据同步','完整資料同步','Complete data sync')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
-              Text(this.v3('书架、阅读与听书记录、书签、笔记、设置及未定位历史标注。\n不含原书、路径、凭据；服务器备份未加密。','書架、閱讀與聽書記錄、書籤、筆記、設定及未定位歷史標註。\n不含原書、路徑、憑證；伺服器備份未加密。','Shelf, reading/listening records, bookmarks, notes, settings and unresolved historical annotations.\nNo original books, paths or credentials. Server backups are unencrypted.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%')
-              if (!this.supported) {
-                Text(this.v3('安全同步需 API 23 或更高版本。','安全同步需 API 23 或更高版本。','Secure sync requires API 23 or later.')).id('webDavUnsupported').fontSize(14).fontColor(this.tv().dangerText).lineHeight(22).width('100%')
-              } else if (!this.hasPassword || this.savedEndpoint !== this.endpoint || this.savedUsername !== this.username || this.password) {
-                Text(this.activeProfileId ? '请先保存完整配置。' : '请先启用要使用的服务器。').fontSize(14).fontColor(this.tv().muted).width('100%')
-              }
-              if (this.autoBlockedByHuawei) { Text(this.v3('恢复前先关闭华为自动同步；重新开启需确认。','恢復前先關閉華為自動同步；重新開啟需確認。','Turn off Huawei auto sync before restoring; reconfirm when re-enabling.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%') }
-              Row({ space: 12 }) {
-                Text(this.v3('自动同步','自動同步','Automatic sync')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
-                Toggle({type:ToggleType.Switch,isOn:this.compositeAutoSaved||this.compositeAutoEnabled}).id('webDavAutoCompositeV3').selectedColor(this.tv().accent).width(40).height(24).responseRegion({x:-4,y:-12,width:48,height:48}).enabled(!this.busy&&this.compositeAutoReady&&(this.compositeAutoSaved||(this.legacyRetirement!=='failed'&&!this.autoEnabled&&!this.legacyAutoSaved&&!this.fullSaved&&!this.autoBlockedByHuawei&&this.canSync()))).onChange((value:boolean)=>this.changeCompositeAuto(value))
-              }.width('100%').constraintSize({minHeight:48}).alignItems(VerticalAlign.Center)
-              Text(this.compositeAutoText()).id('webDavAutoCompositeV3Status').fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
-              if (this.legacyRetirement !== 'none'&&!this.compositeAutoEnabled) { Text(this.legacyRetirementText()).id('webDavLegacyRetirementNotice').fontSize(13).fontColor(this.legacyRetirement === 'failed' ? this.tv().dangerText : this.tv().muted).lineHeight(21).width('100%') }
-              Button(this.v3('上传完整数据','上傳完整資料','Upload complete data')).id('webDavCompositeV3Upload').width('100%').height(48).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(this.canSync()).onClick(()=>this.uploadCompositeV3())
-              Button(this.v3('下载并预览合并','下載並預覽合併','Download and preview merge')).id('webDavCompositeV3Download').width('100%').height(48).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(this.canSync()&&this.autoReady&&!this.autoBlockedByHuawei&&!this.autoEnabled&&!this.legacyAutoSaved&&!this.fullSaved&&!this.compositeAutoSaved).onClick(()=>this.downloadCompositeV3())
-            }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(14)
+            if (!this.editingConfig) {
+              Column({ space: 8 }) {
+                Text(this.v3('完整数据同步','完整資料同步','Complete data sync')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
+                Text(this.v3('书架、阅读与听书记录、书签、笔记及设置。\n不含原书、路径、凭据；服务器备份未加密。','書架、閱讀與聽書記錄、書籤、筆記及設定。\n不含原書、路徑、憑證；伺服器備份未加密。','Shelf, reading/listening records, bookmarks, notes and settings.\nNo original books, paths or credentials. Server backups are unencrypted.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%')
+                if (!this.supported) {
+                  Text(this.v3('安全同步需 API 23 或更高版本。','安全同步需 API 23 或更高版本。','Secure sync requires API 23 or later.')).id('webDavUnsupported').fontSize(14).fontColor(this.tv().dangerText).lineHeight(22).width('100%')
+                } else if (!this.hasPassword || this.savedEndpoint !== this.endpoint || this.savedUsername !== this.username || this.password) {
+                  Text(this.activeProfileId ? '请先保存完整配置。' : '请先启用要使用的服务器。').fontSize(14).fontColor(this.tv().muted).width('100%')
+                }
+                if (this.autoBlockedByHuawei) { Text(this.v3('恢复前先关闭华为自动同步；重新开启需确认。','恢復前先關閉華為自動同步；重新開啟需確認。','Turn off Huawei auto sync before restoring; reconfirm when re-enabling.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%') }
+                Row({ space: 12 }) {
+                  Text(this.v3('自动同步','自動同步','Automatic sync')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
+                  Toggle({type:ToggleType.Switch,isOn:this.compositeAutoSaved||this.compositeAutoEnabled}).id('webDavAutoCompositeV3').selectedColor(this.tv().accent).width(40).height(24).responseRegion({x:-4,y:-12,width:48,height:48}).enabled(!this.busy&&this.compositeAutoReady&&(this.compositeAutoSaved||(this.legacyRetirement!=='failed'&&!this.autoEnabled&&!this.legacyAutoSaved&&!this.fullSaved&&!this.autoBlockedByHuawei&&this.canSync()))).onChange((value:boolean)=>this.changeCompositeAuto(value))
+                }.width('100%').constraintSize({minHeight:48}).alignItems(VerticalAlign.Center)
+                Text(this.compositeAutoText()).id('webDavAutoCompositeV3Status').fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
+                if (this.legacyRetirement !== 'none'&&!this.compositeAutoEnabled) { Text(this.legacyRetirementText()).id('webDavLegacyRetirementNotice').fontSize(13).fontColor(this.legacyRetirement === 'failed' ? this.tv().dangerText : this.tv().muted).lineHeight(21).width('100%') }
+                Button(this.v3('上传完整数据','上傳完整資料','Upload complete data')).id('webDavCompositeV3Upload').width('100%').height(48).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(this.canSync()).onClick(()=>this.uploadCompositeV3())
+                Button(this.v3('下载并预览合并','下載並預覽合併','Download and preview merge')).id('webDavCompositeV3Download').width('100%').height(48).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(this.canSync()&&this.autoReady&&!this.autoBlockedByHuawei&&!this.autoEnabled&&!this.legacyAutoSaved&&!this.fullSaved&&!this.compositeAutoSaved).onClick(()=>this.downloadCompositeV3())
+              }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(14)
+            }
             if (this.busy) {
               Row({ space: 8 }) { LoadingProgress().width(24).height(24).color(this.tv().accent); Text('处理中…').fontSize(14).fontColor(this.tv().muted) }.width('100%').justifyContent(FlexAlign.Center)
             }

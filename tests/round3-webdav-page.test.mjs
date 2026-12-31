@@ -228,3 +228,25 @@ test('deleting a nonactive profile cannot change the active choice, removing cur
  page.openConfigEdit(page.profiles[0]);await page.clear();assert.equal(page.profiles.length,0);assert.equal(page.activeProfileId,'');assert.equal(page.canSync(),false);
  assert.deepEqual(writes,[['remove','b'],['remove','a']]);
 });
+
+test('complete sync card is rendered once on the outer page only; add/edit/save/cancel return through the existing editor state', async()=>{
+ const s=src(), build=s.slice(s.indexOf('  build()'),s.indexOf('  @Builder configTrailing'));
+ const start=build.search(/if \(!this\.editingConfig\) \{\r?\n              Column/);
+ assert.ok(start>=0,'complete data sync card must be inside the non-editor branch');
+ const end=build.slice(start).search(/\r?\n            \}\r?\n            if \(this\.busy\)/)+start;
+ assert.ok(end>start,'only the sync card is guarded, not progress and result feedback');
+ const card=build.slice(start,end);
+ for(const id of ['webDavAutoCompositeV3','webDavCompositeV3Upload','webDavCompositeV3Download']){
+  assert.equal(build.split("id('"+id+"')").length,2);
+  assert.ok(card.includes("id('"+id+"')"));
+ }
+ assert.match(card,/完整数据同步/);
+ assert.match(build.slice(0,start),/if \(this\.editingConfig\)[\s\S]*id\('webDavConfigEditor'\)/);
+ const {page,writes}=multiFixture([]);
+ await page.load();assert.equal(page.editingConfig,false);assert.equal(page.canSync(),true);
+ page.openConfigEdit();assert.equal(page.editingConfig,true);assert.equal(page.canSync(),false);
+ page.cancelConfigEdit();assert.equal(page.editingConfig,false);assert.equal(page.canSync(),true);assert.deepEqual(writes,[]);
+ page.openConfigEdit(page.profiles[1]);assert.equal(page.editingConfig,true);assert.equal(page.canSync(),false);
+ await page.save();assert.equal(page.editingConfig,false);assert.equal(page.canSync(),true);
+ assert.equal(page.activeProfileId,'a');
+});

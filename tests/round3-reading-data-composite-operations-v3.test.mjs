@@ -4,17 +4,17 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 const archive={reading:{books:[]},listening:{value:1},systemVoices:{value:2},toc:{value:3},shelfSort:{value:4}};
-function harness({fail='',huawei=false,dav=false,idle=true,autoAllowed=false,cancelAt='',audioPreview=false,startAudioDuringCheck=false,nativeBusyDuringCheck=false,cancelSidecar=false}={}){
+function harness({fail='',huawei=false,dav=false,idle=true,autoAllowed=false,cancelAt='',audioPreview=false,startAudioDuringCheck=false,nativeBusyDuringCheck=false,cancelSidecar=false,sidecarConflicts=0,domainConflicts=0}={}){
  const events=[];let active=true;let locked=false,nativeBusy=false;
  const domain=(name,preview,restore)=>({async snapshot(g){assert.ok(g());events.push('snapshot:'+name);return archive[name]},
  async preview(a,g){assert.ok(g());assert.equal(a.value,archive[name].value);events.push('preview:'+name);if(fail==='preview:'+name)throw Error('conflict');if(cancelAt===name)active=false;return preview},
- async restore(a,g){assert.ok(g());assert.equal(a.value,archive[name].value);events.push('restore:'+name);if(fail==='restore:'+name)throw Error('failed');return restore}});
+ async restore(a,g){assert.ok(g());assert.equal(a.value,archive[name].value);events.push('restore:'+name);if(fail==='restore:'+name)throw Error('failed');return restore},async previewLocal(a,g){const result=await this.preview(a,g);return typeof result==='number'?{changes:result,conflicts:domainConflicts}:{...result,conflicts:domainConflicts}},async restoreLocal(a,g){const result=await this.restore(a,g);return typeof result==='number'?{changes:result,conflicts:domainConflicts}:{...result,conflicts:domainConflicts}}});
  const ctx={ReadingDataCompositeV3:class{},ReadingDataRestorePreview:class{},parseReadingDataCompositeV3:s=>JSON.parse(s),ReadingDataValidationTasks:{async composite(v){return JSON.parse(JSON.stringify(v))}},
  ReadingDataOperations:{idle:()=>idle,async snapshot(g){assert.ok(g());events.push('snapshot:reading');return archive.reading},async preview(a,p,g){assert.ok(g());events.push('preview:reading:'+p);return {}},
  async restore(a,p,g){assert.ok(g());events.push('preview:reading:'+p);if(fail==='preview:reading')throw Error('conflict');events.push('restore:reading:'+p);return{complete:fail!=='restore:reading'}}},
  ListeningDataV3Store:domain('listening',{changed:true,pending:true,anchorAvailable:false},{changed:true,pending:true,anchorAvailable:false}),
  SystemVoiceDataV3Store:domain('systemVoices',2,2),ReadingDataTocV3:domain('toc',3,3),ReadingDataShelfSortV3:domain('shelfSort',4,4),
- Speech:{playing:audioPreview,activeBookId:'',pausing:false,async snapshotListeningForLocalExport(g){assert.ok(g());events.push('local:listening');if(cancelAt==='local:listening')active=false;return archive.listening;}},LocalReadingDataV4:class{portable={};unresolved={}},UnresolvedAnnotationStore:{async snapshot(){events.push('unresolved');return {records:[]}},async preview(_a,g){assert.ok(locked&&g());events.push('preview:sidecar');return 1},async restore(_a,g){assert.ok(locked&&g());events.push('restore:sidecar');if(cancelSidecar)throw Error('cancel');return 1}},ProgressAutoProvider:{exclusive:async fn=>{locked=true;if(!idle)events.push('lock');try{return await fn()}finally{locked=false;if(!idle)events.push('unlock')}},huaweiConfigured:async()=>huawei,webDavConfigured:async()=>{if(startAudioDuringCheck)idle=false;if(nativeBusyDuringCheck)nativeBusy=true;return dav},accountReadingInFlight:()=>nativeBusy},WebDavSync:{compositeV3ConfigurationCurrent:(key,epoch)=>autoAllowed&&key==='fixture'&&epoch===7,async authorizeCompositeV3Apply(key,dest,epoch,guard){if(!guard()||dest!=='https://fixture.invalid/v3'||!autoAllowed)throw Error('unauthorized');events.push('authorize')}}};
+ Speech:{playing:audioPreview,activeBookId:'',pausing:false,async snapshotListeningForLocalExport(g){assert.ok(g());events.push('local:listening');if(cancelAt==='local:listening')active=false;return archive.listening;}},LocalReadingDataV4:class{portable={};unresolved={}},UnresolvedAnnotationStore:{async snapshot(){events.push('unresolved');return {records:[]}},async previewLocal(_a,g){assert.ok(locked&&g());events.push('preview:sidecar');return {added:1,updated:0,conflicts:sidecarConflicts}},async restoreLocal(_a,g){assert.ok(locked&&g());events.push('restore:sidecar');if(cancelSidecar)throw Error('cancel');return {added:1,updated:0,conflicts:sidecarConflicts}}},ProgressAutoProvider:{exclusive:async fn=>{locked=true;if(!idle)events.push('lock');try{return await fn()}finally{locked=false;if(!idle)events.push('unlock')}},huaweiConfigured:async()=>huawei,webDavConfigured:async()=>{if(startAudioDuringCheck)idle=false;if(nativeBusyDuringCheck)nativeBusy=true;return dav},accountReadingInFlight:()=>nativeBusy},WebDavSync:{compositeV3ConfigurationCurrent:(key,epoch)=>autoAllowed&&key==='fixture'&&epoch===7,async authorizeCompositeV3Apply(key,dest,epoch,guard){if(!guard()||dest!=='https://fixture.invalid/v3'||!autoAllowed)throw Error('unauthorized');events.push('authorize')}}};
  const s=fs.readFileSync(new URL('../entry/src/main/ets/service/ReadingDataCompositeOperationsV3.ets',import.meta.url),'utf8').replace(/^import\s+[\s\S]*?;\s*/gm,'').replace(/^export\s+/gm,'');
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(s)+';globalThis.ops=ReadingDataCompositeOperationsV3;globalThis.select=CompositeRestoreSelectionV3;',ctx);
  return{ops:ctx.ops,selection:new ctx.select(),events,active:()=>active,disable:()=>{active=false}};
@@ -63,7 +63,7 @@ test('automatic coordinator requires an active exact V3 consent/epoch before app
   assert.ok(ui.includes('不含原书、路径、凭据'));assert.ok(ui.includes(warning));
   assert.doesNotMatch(ui,/Text\(compositeV3Scope|Text\(readingDataScopeText/);
   if(source===file){assert.doesNotMatch(ui,/兼容 V2|兼容旧版|旧版数据兼容/);assert.doesNotMatch(source,/decoded\.legacyVersion\?/);assert.match(source,/LocalReadingDataFileV4\.readFile\(uris\[0\]\)/);}else{assert.doesNotMatch(ui,/兼容 V2|兼容旧版|旧版数据兼容/);assert.match(source,/ProgressAutoProvider\.retireLegacyWebDavConsent\(\)/);}
-  const before=source.slice(0,source.indexOf('  build()'));if(source===file){assert.match(before,/阅读\/听书位置与时长、书签笔记（含未定位）/);}else{assert.match(before,/compositeV3Scope\(this\.uiLanguage\)/);}
+  const before=source.slice(0,source.indexOf('  build()'));if(source===file){assert.match(before,/阅读\/听书位置与时长、书签笔记/);}else{assert.match(before,/compositeV3Scope\(this\.uiLanguage\)/);}
   assert.match(before,/未加密 JSON/);
  }
  const enable=dav.slice(dav.indexOf('private async changeCompositeAuto('),dav.indexOf('private async uploadCompositeV3('));
@@ -105,4 +105,17 @@ test('local sidecar validates and writes under same provider lock; partial failu
  assert.equal(h.events[0],'preview:sidecar');assert.equal(h.events.at(-1),'restore:sidecar');
  const fail=harness({cancelSidecar:true}),partial=await fail.ops.restoreLocal(archive,fail.selection,fail.active,false,unresolved);
  assert.equal(partial.readingStatus,'applied');assert.equal(partial.complete,false);assert.equal(partial.unresolvedFailed,true);
+});
+
+test('explicit local unresolved conflicts remain partial without preventing independent portable domains',async()=>{
+ const h=harness({sidecarConflicts:2});const unresolved={records:[{legacyIdentity:'fixture'}]};
+ const result=await h.ops.restoreLocal(archive,h.selection,h.active,false,unresolved);
+ assert.equal(result.complete,true);assert.equal(result.unresolvedChanges,1);assert.equal(result.unresolvedConflicts,2);assert.equal(result.unresolvedFailed,false);
+});
+test('local composite reports conflicts across independent extras but completes other domains; strict provider remains unchanged',async()=>{
+ const h=harness({domainConflicts:2});Object.assign(h.selection,{preferences:true,listening:true,systemVoices:true,toc:true,shelfSort:true});
+ const pre=await h.ops.preview(archive,h.selection,h.active,true);assert.equal(pre.listening.conflicts,2);assert.equal(pre.systemVoiceConflicts,2);assert.equal(pre.tocConflicts,2);assert.equal(pre.shelfSortConflicts,2);
+ const result=await h.ops.restoreLocal(archive,h.selection,h.active,true);assert.equal(result.complete,true);assert.equal(result.systemVoiceConflicts,2);assert.equal(result.tocConflicts,2);assert.equal(result.shelfSortConflicts,2);assert.equal(result.listening.conflicts,2);
+ const strict=await h.ops.preview(archive,h.selection,h.active);assert.equal(strict.systemVoiceConflicts,0);
+ const technical=harness({fail:'preview:toc'});Object.assign(technical.selection,{toc:true});await assert.rejects(technical.ops.preview(archive,technical.selection,technical.active,true),/local-preview-toc/);
 });

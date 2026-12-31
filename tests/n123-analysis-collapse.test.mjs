@@ -122,8 +122,8 @@ test('N133: form controls, loading/error branches and touch contracts remain int
     assert.ok(editor.includes("id('" + id + "')"), id + ' must live in the shared editor');
   }
   assert.ok(editor.includes('enabled(!this.busy)'));
-  assert.ok(analysis.includes('AnalysisClient.test(this.profile(), key)'));
-  assert.ok(analysis.includes('AnalysisClient.models(this.profile(), key)'));
+  assert.ok(analysis.includes('AnalysisClient.test(p,key,current)'));
+  assert.ok(analysis.includes('AnalysisClient.models(p,key,current)'));
   assert.ok(!analysis.includes('AnalysisClient.test(this.profile(), this.credential)'));
   assert.ok(!analysis.includes('AnalysisClient.models(this.profile(), this.credential)'));
   assert.ok(!editor.includes('console.'));

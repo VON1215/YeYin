@@ -4,7 +4,7 @@ import { BookTasks } from './BookTasks';
 import { Book } from '../model/Books';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { ListeningDataV3Archive, ListeningDataV3Record, ListeningDataV3Event, ListeningDataV3Anchor,
-  parseListeningDataV3, canonicalListeningDataV3, mergeListeningDataV3, migrateLegacyListeningRecord,
+  parseListeningDataV3, canonicalListeningDataV3, mergeListeningDataV3, mergeLocalListeningDataV3, migrateLegacyListeningRecord,
   advanceListeningDataV3, clearListeningDataV3, projectListeningDataV3 } from '../model/ListeningDataV3';
 
 export const LISTENING_DATA_V3_KEY: string = 'latestListeningDataV3';
@@ -12,7 +12,7 @@ class ListeningDataV3State {
   raw: string = ''; archive: ListeningDataV3Archive = new ListeningDataV3Archive();
 }
 export class ListeningDataV3Preview {
-  changed: boolean = false; pending: boolean = false; anchorAvailable: boolean = false;
+  conflicts: number = 0; changed: boolean = false; pending: boolean = false; anchorAvailable: boolean = false;
 }
 export class ListeningDataV3RestoreResult extends ListeningDataV3Preview {}
 class ListeningDataV3Probe {
@@ -139,23 +139,25 @@ export class ListeningDataV3Store {
       return advanceListeningDataV3(state.archive,copy,revision,util.generateRandomUUID(true).toLowerCase());
     });
   }
-  static preview(archive: ListeningDataV3Archive, guard: () => boolean): Promise<ListeningDataV3Preview> {
+  static preview(archive: ListeningDataV3Archive, guard: () => boolean, explicitLocal: boolean = false): Promise<ListeningDataV3Preview> {
     const incoming = parseListeningDataV3(JSON.stringify(archive)); const current = ListeningDataV3Store.guarded(guard);
     return ListeningDataV3Store.enqueue(async (): Promise<ListeningDataV3Preview> => {
       ListeningDataV3Store.assertActive(current); const state = await ListeningDataV3Store.read();
-      const next = mergeListeningDataV3(state.archive,incoming); const probe = await ListeningDataV3Store.probe(next,current);
+      const local=explicitLocal?mergeLocalListeningDataV3(state.archive,incoming):undefined;
+      const next = local?local.archive:mergeListeningDataV3(state.archive,incoming); const probe = await ListeningDataV3Store.probe(next,current);
       ListeningDataV3Store.assertActive(current);
       const result = new ListeningDataV3Preview(); result.changed = canonicalListeningDataV3(state.archive) !== canonicalListeningDataV3(next);
-      result.pending = probe.pending; result.anchorAvailable = probe.anchorAvailable; return result;
+      result.conflicts=local?.conflicts||0; result.pending = probe.pending; result.anchorAvailable = probe.anchorAvailable; return result;
     });
   }
-  static restore(archive: ListeningDataV3Archive, guard: () => boolean): Promise<ListeningDataV3RestoreResult> {
+  static restore(archive: ListeningDataV3Archive, guard: () => boolean, explicitLocal: boolean = false): Promise<ListeningDataV3RestoreResult> {
     const incoming = parseListeningDataV3(JSON.stringify(archive)); const current = ListeningDataV3Store.guarded(guard);
     return ListeningDataV3Store.enqueue(async (): Promise<ListeningDataV3RestoreResult> => {
       ListeningDataV3Store.assertActive(current); const state = await ListeningDataV3Store.read();
-      const next = mergeListeningDataV3(state.archive,incoming); const probe = await ListeningDataV3Store.probe(next,current);
+      const local=explicitLocal?mergeLocalListeningDataV3(state.archive,incoming):undefined;
+      const next = local?local.archive:mergeListeningDataV3(state.archive,incoming); const probe = await ListeningDataV3Store.probe(next,current);
       const result = new ListeningDataV3RestoreResult(); result.changed = canonicalListeningDataV3(state.archive) !== canonicalListeningDataV3(next);
-      result.pending = probe.pending; result.anchorAvailable = probe.anchorAvailable;
+      result.conflicts=local?.conflicts||0; result.pending = probe.pending; result.anchorAvailable = probe.anchorAvailable;
       if (result.changed) {
         ListeningDataV3Store.assertActive(current);
         if (next.latest?.revision.counter) { await ReadingDataRevisionJournal.observeRevision(Library.db(),next.latest.revision); }
@@ -167,6 +169,12 @@ export class ListeningDataV3Store {
       return result;
     });
   }
+  static previewLocal(archive: ListeningDataV3Archive, guard: () => boolean): Promise<ListeningDataV3Preview> {
+    return ListeningDataV3Store.preview(archive,guard,true);
+  }
+  static restoreLocal(archive: ListeningDataV3Archive, guard: () => boolean): Promise<ListeningDataV3RestoreResult> {
+    return ListeningDataV3Store.restore(archive,guard,true);
+  }
   /** Only an explicitly confirmed future independent clear calls this.
    * The existing delete-reading-progress checkbox does not clear listening. */
   static clear(guard: () => boolean): Promise<void> {
@@ -177,6 +185,21 @@ export class ListeningDataV3Store {
       if (state.archive.latest.revision.counter) { await ReadingDataRevisionJournal.observeRevision(Library.db(),state.archive.latest.revision); }
       const revision = await ReadingDataRevisionJournal.reserveRevision(Library.db());
       await ListeningDataV3Store.persist(state,clearListeningDataV3(revision),current);
+    });
+  }
+  /** Only a still-current hidden identity is eligible. Read and compare in
+   * the same listening queue; the ordinary global latest slot is never
+   * cleared merely because another hidden book exists. */
+  static clearOrphan(eligible: (id:string)=>Promise<boolean>, guard: ()=>boolean): Promise<boolean> {
+    const current=ListeningDataV3Store.guarded(guard);
+    return ListeningDataV3Store.enqueue(async ():Promise<boolean> => {
+      ListeningDataV3Store.assertActive(current);const state=await ListeningDataV3Store.read();const row=state.archive.latest;
+      if(!row||row.deleted||!(await eligible(row.bookId))){return false;}
+      ListeningDataV3Store.assertActive(current);
+      if(row.revision.counter){await ReadingDataRevisionJournal.observeRevision(Library.db(),row.revision);}
+      const revision=await ReadingDataRevisionJournal.reserveRevision(Library.db(),row.lastAt);
+      ListeningDataV3Store.assertActive(current);if(!(await eligible(row.bookId))){return false;}
+      await ListeningDataV3Store.persist(state,clearListeningDataV3(revision),current);return true;
     });
   }
   /** Reader status display: no mutations. Real-source availability is checked

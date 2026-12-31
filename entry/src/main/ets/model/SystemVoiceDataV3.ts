@@ -87,6 +87,30 @@ export function mergeSystemVoiceDataV3(local: SystemVoiceDataV3Archive,remote: S
   }
   return parseSystemVoiceDataV3(JSON.stringify(a));
 }
+export class SystemVoiceLocalMerge {
+  archive: SystemVoiceDataV3Archive = new SystemVoiceDataV3Archive();
+  conflicts: number = 0;
+}
+function localVoiceRevisionConflict(a:ReadingDataRevision,b:ReadingDataRevision,same:boolean):boolean {
+  if(a.writer&&a.writer===b.writer&&a.counter===b.counter&&a.time!==b.time){return true;}
+  return !same&&a.time===b.time&&(a.writer!==b.writer||a.counter===b.counter);
+}
+/** Explicit local file import: filter only real ambiguous registers; strict
+ * format and merge validation remain, and unrelated valid profiles continue. */
+export function mergeLocalSystemVoiceDataV3(local:SystemVoiceDataV3Archive,incoming:SystemVoiceDataV3Archive):SystemVoiceLocalMerge {
+  const a=parseSystemVoiceDataV3(JSON.stringify(local)),b=parseSystemVoiceDataV3(JSON.stringify(incoming));
+  const clean=new SystemVoiceDataV3Archive();const out=new SystemVoiceLocalMerge();
+  for(const row of b.profiles){
+    const old=a.profiles.find((p:SystemVoiceProfileV3):boolean=>p.id===row.id);
+    if(old&&localVoiceRevisionConflict(old.revision,row.revision,sameVoiceProfileV3(old,row))){out.conflicts++;continue;}
+    clean.profiles.push(row);
+  }
+  if(b.order){
+    if(a.order&&localVoiceRevisionConflict(a.order.revision,b.order.revision,sameVoiceOrderV3(a.order,b.order))){out.conflicts++;}
+    else{clean.order=b.order;}
+  }
+  out.archive=mergeSystemVoiceDataV3(a,clean);return out;
+}
 export function voiceProfileProjectionV3(profile: VoiceProfile): SystemVoiceProfileV3 | undefined {
   if (!systemVoiceIdV3(profile.id) || typeof profile.speed !== 'number' || !Number.isFinite(profile.speed) || profile.speed < 0.5 || profile.speed > 2) { return undefined; }
   const p=new SystemVoiceProfileV3();p.id=profile.id;p.speed=profile.speed;p.enabled=profile.enabled!==false;p.hidden=profile.hidden===true;

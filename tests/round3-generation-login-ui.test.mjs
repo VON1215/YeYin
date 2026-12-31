@@ -51,11 +51,11 @@ test('logout, route exit, or rejected native account never let an old confirmati
  const invalid=helperFixture({gateValid:false});const accepted=invalid.request();await tick();invalid.decide(1);assert.equal(await accepted,false);assert.equal(invalid.logins,1);assert.equal(invalid.feedback.length,1);assert.equal(invalid.refreshes,0);
  const ended=helperFixture({delayedLogin:true});active=true;const pending=ended.request(()=>active);await tick();ended.decide(1);await tick();active=false;ended.finishLogin({phase:'authorized'});assert.equal(await pending,false);assert.equal(ended.feedback.length,0);
 });
-test('ordinary reader/player narration no longer prompts Huawei login; independent preview and analysis retain it',()=>{
+test('ordinary narration and user-owned analysis never prompt Huawei login; independent voice previews retain it',()=>{
  const reader=read('pages/Reader'),player=read('pages/Player'),panel=read('components/ListeningPanel'),old=read('pages/Listening'),manager=read('pages/VoiceManager'),settings=read('pages/AnalysisSettings');
  for(const [source,name] of [[reader,'private async toggleSpeech()'],[reader,'private async startSpeechAndOpenPlayer()'],[reader,'private async listenFromPage()'],[reader,'private async skipFloatingSentence('],[player,'private async playSentence('],[player,'private async retryBlockedPluginVoice()'],[player,'private async togglePlayback()']]) assert.doesNotMatch(block(source,name),/GenerationLogin\(/,name);
- for(const [source,name] of [[panel,'private async analyzeCurrentChapter()'],[panel,'private async previewVoice('],[old,'private async analyzeCurrentChapter()'],[old,'private async previewVoice('],[manager,'private async preview('],[settings,'private async runTest()']]) assert.match(block(source,name),/await requestGenerationLogin\(/,name);
- for(const [source,name] of [[panel,'private async saveRole()'],[old,'private async saveRole()'],[settings,'private async save()'],[settings,'private async refresh()']]) assert.doesNotMatch(block(source,name),/GenerationLogin\(/,name);
+ for(const [source,name] of [[panel,'private async previewVoice('],[old,'private async previewVoice('],[manager,'private async preview(']]) assert.match(block(source,name),/await requestGenerationLogin\(/,name);
+ for(const [source,name] of [[panel,'private async analyzeCurrentChapter()'],[old,'private async analyzeCurrentChapter()'],[settings,'private async runTest()'],[panel,'private async saveRole()'],[old,'private async saveRole()'],[settings,'private async save()'],[settings,'private async refresh()']]) assert.doesNotMatch(block(source,name),/GenerationLogin\(/,name);
  assert.match(block(player,'private async togglePlayback()'),/Speech\.pause\(\)[\s\S]*?if \(!active\(\)\)/);
 });
 

@@ -28,4 +28,4 @@ test('anomalous concurrent V3 and old grants revoke V3 first; failure leaves com
  const f=fixture({[OLD2]:'old',[V3]:'stale-v3'},V3);assert.equal(await f.p.retireLegacyWebDavConsent(),'failed');assert.deepEqual(f.calls,[[V3,'']]);assert.equal(f.data.get(OLD2),'old');assert.equal(f.data.get(V3),'stale-v3');
 });
 
-test('visible WebDAV copy includes unresolved history but no protocol version or legacy migration messaging',()=>{assert.match(page,/未定位历史标注/);assert.doesNotMatch(page,/['"][^'"\n]*(?:V[234] 阅读数据|V[234] 备份|旧版自动同步|舊版自動同步|旧授权不自动升级)[^'"\n]*['"]/);});
+test('visible WebDAV copy retains full scope and privacy without routine unresolved history or legacy migration messaging',()=>{assert.doesNotMatch(page,/未定位历史标注|新增未定位标注/);assert.match(page,/未定位标注未合并，保留本机数据。/);assert.match(page,/书架、阅读与听书记录、书签、笔记及设置。/);assert.match(page,/服务器备份未加密。/);assert.doesNotMatch(page,/['"][^'"\n]*(?:V[234] 阅读数据|V[234] 备份|旧版自动同步|舊版自動同步|旧授权不自动升级)[^'"\n]*['"]/);});

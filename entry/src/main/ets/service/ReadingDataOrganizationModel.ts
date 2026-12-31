@@ -1,4 +1,4 @@
-import { ReadingDataArchive, ReadingDataGroup, ReadingDataMembership, ReadingDataRevision, parseReadingDataArchive, mergeReadingDataArchives, projectReadingDataGroups } from '../model/ReadingDataArchive';
+import { ReadingDataArchive, ReadingDataGroup, ReadingDataMembership, ReadingDataRevision, parseReadingDataArchive, mergeReadingDataArchives, ReadingDataLocalMergeConflicts, projectReadingDataGroups } from '../model/ReadingDataArchive';
 import { BookGroup, normalizeGroupName } from './BookGroups';
 
 export class OrganizationBinding {
@@ -85,7 +85,7 @@ export function mutateOrganization(j: OrganizationJournal,previous: BookGroup[],
   }
   j.archive=organizationOnly(j.archive);
 }
-export function mergeOrganization(j: OrganizationJournal,input: ReadingDataArchive): void { j.archive=mergeReadingDataArchives(j.archive,organizationOnly(input)); }
+export function mergeOrganization(j: OrganizationJournal,input: ReadingDataArchive,local?: ReadingDataLocalMergeConflicts): void { j.archive=mergeReadingDataArchives(j.archive,organizationOnly(input),local); }
 /** Pending rows remain in journal; only real visible IDs form virtual shelf cards.
  * Mapped physical groups remain actual local directories, never OS mutations. */
 export function projectOrganization(j: OrganizationJournal,visible: string[]): BookGroup[] {

@@ -511,11 +511,20 @@ export class HuaweiAccount {
     }).catch(() => {});
     return job;
   }
+  /** Only a route that owns an explicit login may resume this unconsumed step. */
+  static profileAfterLoginPending(generation: number): boolean {
+    return generation === HuaweiAccount.generation && HuaweiAccount.current.phase === 'authorized' &&
+      !HuaweiAccount.restoreBlocked && HuaweiAccount.profileLoginGeneration !== generation &&
+      (HuaweiAccount.profileNeedsGrant || HuaweiAccount.current.profilePhase === 'unrequested' || HuaweiAccount.current.profilePhase === 'requesting');
+  }
   private static async finishLoginProfile(context: common.UIAbilityContext, generation: number, active: () => boolean): Promise<HuaweiAccountStatus> {
     await HuaweiAccount.profile(context, false);
-    if (generation !== HuaweiAccount.generation || HuaweiAccount.current.phase !== 'authorized' || !active() || !HuaweiAccount.profileNeedsGrant) {
+    if (generation !== HuaweiAccount.generation || HuaweiAccount.current.phase !== 'authorized' || !HuaweiAccount.profileNeedsGrant) {
       return HuaweiAccount.status();
     }
+    // A native UI may temporarily hide the route before the callback. No
+    // authorization while hidden; the original route may continue once shown.
+    if (!active()) { HuaweiAccount.profileLoginGeneration = -1; return HuaweiAccount.status(); }
     // Native AccountKit owns the actual consent. Do not ask through another
     // app dialog, and never infer a grant from an app-local indicator.
     HuaweiAccount.profileNeedsGrant = false;

@@ -8,7 +8,7 @@ import { PendingReadingDataV2 } from './PendingReadingDataV2';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { ReadingDataArchive, ReadingDataBook, ReadingDataMetadata, ReadingDataProgress, ReadingDataAnnotation,
   READING_DATA_MAX_BOOKS, READING_DATA_MAX_ANNOTATIONS, readingDataBookIdValid, parseReadingDataArchive, ReadingDataProjectedAnnotations,
-  mergeReadingDataArchives, mergeReadingDataArchiveTriple, readingDataMetadataProjection, projectReadingDataAnnotations } from '../model/ReadingDataArchive';
+  mergeReadingDataArchives, mergeReadingDataArchiveTriple, ReadingDataLocalMergeConflicts, readingDataMetadataProjection, projectReadingDataAnnotations } from '../model/ReadingDataArchive';
 
 class LocalDataBook {
   record: ReadingDataBook = new ReadingDataBook();
@@ -23,9 +23,10 @@ class BookMergePlan {
   projected: ReadingDataProjectedAnnotations = new ReadingDataProjectedAnnotations();
   root?: string;
   verifiedSource?: Book;
+  localImport: boolean = false;
 }
 export class ReadingDataBookStoreSummary {
-  books: number = 0; matched: number = 0; pendingBooks: number = 0;
+  books: number = 0; matched: number = 0; pendingBooks: number = 0; conflicts: number = 0;
   progress: number = 0; addedMarks: number = 0; addedNotes: number = 0; updatedAnnotations: number = 0; removedAnnotations: number = 0; metadataChanges: number = 0;
 }
 class AnnotationAdditions {
@@ -230,7 +231,7 @@ export class ReadingDataArchiveStore {
     const incoming=plan.incoming, local=plan.local, next=plan.next, projected=plan.projected, source=local.source;
     if (!anchorsOkay || !guard()) {
       await ReadingDataArchiveStore.mergeDuration(transaction,local,incoming,summary,write,guard);
-      ReadingDataArchiveStore.assertActive(guard); pending.books.push(incoming); summary.pendingBooks++; summary.matched--; return;
+      ReadingDataArchiveStore.assertActive(guard); pending.books.push(plan.localImport ? next : incoming); summary.pendingBooks++; summary.matched--; return;
     }
     if (next.metadata && source && next.metadata.format === source.format && next.metadata.visible &&
         (next.metadata.title !== source.title || next.metadata.author !== (source.author || '') ||
@@ -259,6 +260,14 @@ export class ReadingDataArchiveStore {
       let anchor = incoming.progress;
       if (incoming.progressReset && (!anchor || anchor.lastRead <= incoming.progressReset.time)) {
         anchor = new ReadingDataProgress(); anchor.lastRead = incoming.progressReset.time;
+      }
+      if (plan.localImport) {
+        // Do not transfer the conflicting same-time position/reset to an account
+        // ledger after the local merge has explicitly retained the local anchor.
+        if (incoming.progressReset && JSON.stringify(incoming.progressReset) !== JSON.stringify(next.progressReset)) { anchor = undefined; }
+        if (anchor && next.progress && anchor.lastRead === next.progress.lastRead &&
+            (anchor.chapter !== next.progress.chapter || anchor.paragraph !== next.progress.paragraph ||
+              anchor.character !== next.progress.character || anchor.progressBp !== next.progress.progressBp)) { anchor = undefined; }
       }
       await Library.accountReadingImported(transaction,incoming.id,incoming.parserVersion,incoming.progress?.readMs || 0,anchor);
     }
@@ -292,8 +301,9 @@ export class ReadingDataArchiveStore {
     }
   }
   private static async mergeBooks(transaction: relationalStore.Transaction, clean: ReadingDataArchive, write: boolean,
-    guard: () => boolean, completeLocalValidation: boolean = false): Promise<ReadingDataBookStoreSummary> {
+    guard: () => boolean, completeLocalValidation: boolean = false,localImport: boolean = false): Promise<ReadingDataBookStoreSummary> {
     const summary = new ReadingDataBookStoreSummary(); summary.books = clean.books.length;
+    const conflicts = localImport ? new ReadingDataLocalMergeConflicts() : undefined;
     const pending = new ReadingDataArchive();
     const plans: BookMergePlan[] = [];
     for (const incoming of clean.books) {
@@ -301,9 +311,9 @@ export class ReadingDataArchiveStore {
       const local = await ReadingDataArchiveStore.find(transaction,incoming.id);
       ReadingDataArchiveStore.assertActive(guard);
       if (!local || local.record.parserVersion !== incoming.parserVersion || !local.chapterCount ||
-          (incoming.progress !== undefined && incoming.progress.chapter >= local.chapterCount) ||
+          (!localImport && ((incoming.progress !== undefined && incoming.progress.chapter >= local.chapterCount) ||
           incoming.marks.some((a: ReadingDataAnnotation): boolean => !a.deleted && a.chapter >= local.chapterCount) ||
-          incoming.notes.some((a: ReadingDataAnnotation): boolean => !a.deleted && a.chapter >= local.chapterCount)) {
+          incoming.notes.some((a: ReadingDataAnnotation): boolean => !a.deleted && a.chapter >= local.chapterCount)))) {
         if (local) { await ReadingDataArchiveStore.mergeDuration(transaction,local,incoming,summary,write,guard); }
         pending.books.push(incoming); summary.pendingBooks++; continue;
       }
@@ -311,7 +321,7 @@ export class ReadingDataArchiveStore {
       local.record.marks = await ReadingDataArchiveStore.annotations(transaction,incoming.id,false);
       local.record.notes = await ReadingDataArchiveStore.annotations(transaction,incoming.id,true);
       const known = await ReadingDataRevisionJournal.snapshotBook(transaction,incoming.id);
-      const merged = mergeReadingDataArchiveTriple(ReadingDataArchiveStore.single(local.record),known,ReadingDataArchiveStore.single(incoming));
+      const merged = mergeReadingDataArchiveTriple(ReadingDataArchiveStore.single(local.record),known,ReadingDataArchiveStore.single(incoming),conflicts);
       const next = merged.books.find((book: ReadingDataBook): boolean => book.id === incoming.id && book.parserVersion === incoming.parserVersion);
       if (!next) { throw new Error('Missing merged book'); }
       // Revalidate final projected anchors, including journal aliases.
@@ -319,9 +329,9 @@ export class ReadingDataArchiveStore {
       if (projected.marks.some((a: ReadingDataAnnotation): boolean => a.chapter >= local.chapterCount) ||
           projected.notes.some((a: ReadingDataAnnotation): boolean => a.chapter >= local.chapterCount)) {
         await ReadingDataArchiveStore.mergeDuration(transaction,local,incoming,summary,write,guard);
-        pending.books.push(incoming); summary.pendingBooks++; summary.matched--; continue;
+        pending.books.push(localImport ? next : incoming); summary.pendingBooks++; summary.matched--; continue;
       }
-      const plan=new BookMergePlan();plan.incoming=incoming;plan.local=local;plan.next=next;plan.projected=projected;
+      const plan=new BookMergePlan();plan.incoming=incoming;plan.local=local;plan.next=next;plan.projected=projected;plan.localImport=localImport;
       if (local.source && ReadingDataArchiveStore.hasLiveAnchors(next)) {
         plan.root=await ReadingDataArchiveStore.validationRoot(transaction,local.source,guard);
         ReadingDataArchiveStore.assertActive(guard);
@@ -338,26 +348,30 @@ export class ReadingDataArchiveStore {
     if (plans.length) { await ReadingDataArchiveStore.validateBatch(transaction,plans,pending,summary,guard,completeLocalValidation,write); }
     if (pending.books.length) {
       // Preview also proves pending archive compatibility, without writing.
-      mergeReadingDataArchives(await PendingReadingDataV2.snapshot(transaction),pending);
-      ReadingDataArchiveStore.assertActive(guard);
-      if (write) { await PendingReadingDataV2.stage(transaction,pending); }
+      if (conflicts) { await PendingReadingDataV2.stage(transaction,pending,conflicts,write); }
+      else {
+        mergeReadingDataArchives(await PendingReadingDataV2.snapshot(transaction),pending);
+        ReadingDataArchiveStore.assertActive(guard);
+        if (write) { await PendingReadingDataV2.stage(transaction,pending); }
+      }
     }
+    if (conflicts) { summary.conflicts = conflicts.conflicts; }
     ReadingDataArchiveStore.assertActive(guard); return summary;
   }
 
-  static async previewBooks(archive: ReadingDataArchive, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false): Promise<ReadingDataBookStoreSummary> {
+  static async previewBooks(archive: ReadingDataArchive, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false,localImport: boolean = false): Promise<ReadingDataBookStoreSummary> {
     const clean = ReadingDataArchiveStore.bookOnly(archive); ReadingDataArchiveStore.assertActive(guard);
     await PendingReadingDataV2.initialize(Library.db()); await ReadingDataRevisionJournal.initialize(Library.db());
     const transaction = await Library.db().createTransaction({ transactionType: relationalStore.TransactionType.DEFERRED });
-    try { const result = await ReadingDataArchiveStore.mergeBooks(transaction,clean,false,guard,completeLocalValidation); ReadingDataArchiveStore.assertActive(guard); await transaction.commit(); return result; }
+    try { const result = await ReadingDataArchiveStore.mergeBooks(transaction,clean,false,guard,completeLocalValidation,localImport); ReadingDataArchiveStore.assertActive(guard); await transaction.commit(); return result; }
     catch (e) { try { await transaction.rollback(); } catch (_) {} throw new Error((e as Error).message); }
   }
-  static async restoreBooks(archive: ReadingDataArchive, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false): Promise<ReadingDataBookStoreSummary> {
+  static async restoreBooks(archive: ReadingDataArchive, guard: () => boolean = (): boolean => true, completeLocalValidation: boolean = false,localImport: boolean = false): Promise<ReadingDataBookStoreSummary> {
     const clean = ReadingDataArchiveStore.bookOnly(archive); ReadingDataArchiveStore.assertActive(guard);
     await Library.totalReadingMs(); ReadingDataArchiveStore.assertActive(guard);
     await PendingReadingDataV2.initialize(Library.db()); await ReadingDataRevisionJournal.initialize(Library.db());
     const transaction = await Library.db().createTransaction({ transactionType: relationalStore.TransactionType.IMMEDIATE });
-    try { const result = await ReadingDataArchiveStore.mergeBooks(transaction,clean,true,guard,completeLocalValidation); ReadingDataArchiveStore.assertActive(guard); await transaction.commit(); return result; }
+    try { const result = await ReadingDataArchiveStore.mergeBooks(transaction,clean,true,guard,completeLocalValidation,localImport); ReadingDataArchiveStore.assertActive(guard); await transaction.commit(); return result; }
     catch (e) { try { await transaction.rollback(); } catch (_) {} throw new Error((e as Error).message); }
   }
 }

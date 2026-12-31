@@ -142,9 +142,9 @@ export struct ListeningBody {
     const id=this.book.id;const chapter=this.book.chapter;const generation=this.voiceLoadGeneration;
     const active=():boolean=>this.pageShown&&this.book.id===id&&this.book.chapter===chapter&&this.voiceLoadGeneration===generation;
     try {
-      if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => { this.status = message; })) { return; }
+      if (!active()) { return; }
       const cast=await Speech.analyzeWithConsent(this.book,(text: string): void=>{if(active()){this.status=text;}},
-        (message: string): Promise<boolean>=>active()?this.confirmRemoteSpeech(message):Promise.resolve(false));
+        (message: string): Promise<boolean>=>active()?this.confirmRemoteSpeech(message):Promise.resolve(false),active);
       if (!cast || !active()) { return; }
       this.cast=cast;if (!this.status) { this.status='本章角色分析完成，可逐个分配音色'; }
     } catch (e) { if (active()) { this.status=listeningActionError(e as Error,'analysis'); } }

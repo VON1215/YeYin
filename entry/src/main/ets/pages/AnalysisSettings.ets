@@ -1,8 +1,7 @@
-import { AnalysisProfile, ANALYSIS_THINKING_DEFAULT, analysisThinkingOrDefault } from '../model/Analysis';
+import { AnalysisProfile, ANALYSIS_THINKING_DEFAULT, analysisThinkingOrDefault, analysisRequestHeaders } from '../model/Analysis';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { AnalysisClient } from '../service/AnalysisClient';
 import { listeningActionError } from '../model/ListeningActionError';
-import { requestGenerationLogin } from '../components/GenerationLoginAction';
 import { SecureStore } from '../service/SecureStore';
 import { Library } from '../service/Library';
 import { WindowStyle } from '../service/WindowStyle';
@@ -187,8 +186,15 @@ export struct AnalysisSettingsContent {
   private async refresh(): Promise<void> {
     if (this.busy || this.saving) { return; }
     this.busy = true; this.status = ''; this.statusError = false;
-    try { const key = this.resolveCredential(); this.models = await AnalysisClient.models(this.profile(), key); this.status = '已获取 ' + this.models.length + ' 个模型'; }
-    catch (e) { this.statusError = true; this.status = (e as Error).message; }
+    const generation = this.selectionGeneration; const loginEpoch = this.generationLoginEpoch;
+    const active = (): boolean => this.pageShown && !this.disposed && generation === this.selectionGeneration && loginEpoch === this.generationLoginEpoch;
+    try {
+      const key = this.resolveCredential(); const p = this.profile();
+      const current = (): boolean => active() && this.base === p.baseUrl && this.provider === p.provider && this.resolveCredential() === key;
+      const models = await AnalysisClient.models(p,key,current);
+      if (current()) { this.models = models; this.status = '已获取 ' + this.models.length + ' 个模型'; }
+    }
+    catch (e) { if (active()) { this.statusError = true; this.status = (e as Error).message; } }
     finally { this.busy = false; }
   }
   private async runTest(): Promise<void> {
@@ -197,9 +203,11 @@ export struct AnalysisSettingsContent {
     const generation = this.selectionGeneration; const loginEpoch = this.generationLoginEpoch;
     const active = (): boolean => this.pageShown && !this.disposed && generation === this.selectionGeneration && loginEpoch === this.generationLoginEpoch;
     try {
-      if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => { this.statusError = true; this.status = message; })) { return; }
-      const key = this.resolveCredential(); const result = await AnalysisClient.test(this.profile(), key);
-      if (active()) { this.status = result; }
+      if (!active()) { return; }
+      const key = this.resolveCredential(); const p = this.profile();
+      const current = (): boolean => active() && this.base === p.baseUrl && this.provider === p.provider && this.model === p.model && this.thinking === p.thinking && this.resolveCredential() === key;
+      const result = await AnalysisClient.test(p,key,current);
+      if (current()) { this.status = result; }
     }
     catch (e) { if (active()) { this.statusError = true; this.status = listeningActionError(e as Error, 'analysis'); } }
     finally { this.busy = false; }
@@ -210,6 +218,7 @@ export struct AnalysisSettingsContent {
     try {
       const key = this.resolveCredential();
       const p = this.profile();
+      analysisRequestHeaders(AnalysisClient.endpoint(p.baseUrl,'models'),key);
       const activate = this.creating;
       await AnalysisClient.save(p, key, activate);
       this.profileId = p.id; if (activate) { this.activeId = p.id; } this.creating = false; this.editingId = '';
@@ -237,7 +246,7 @@ export struct AnalysisSettingsContent {
       TextInput({ text: this.base, placeholder: 'https://api.example.com/v1' }).id('analysisBase').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => { if (this.base !== v) { this.base = v; this.model = ''; this.models = []; this.detachKey(); } })
       this.field('API Key')
       Row() {
-        TextInput({ text: this.credential, placeholder: this.keyPlaceholder() }).id('analysisKey').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).layoutWeight(1).type(this.creating && this.keyVisible ? InputType.Normal : InputType.Password).showPasswordIcon(false).onChange((v: string) => this.credential = v)
+        TextInput({ text: this.credential, placeholder: this.keyPlaceholder() }).id('analysisKey').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).layoutWeight(1).type(this.creating && this.keyVisible ? InputType.Normal : InputType.Password).showPasswordIcon(false).enabled(!this.busy).onChange((v: string) => this.credential = v)
         if (this.creating) { Button({ type: ButtonType.Circle }) { AppIcon({ name: this.keyVisible ? 'eye-off' : 'eye', iconSize: 18 }) }.id('analysisKeyVisibility').width(44).height(44).backgroundColor(Color.Transparent).accessibilityText(this.keyVisible ? '隐藏 API Key' : '显示 API Key').onClick(() => this.keyVisible = !this.keyVisible) }
       }.backgroundColor(this.tv().field).borderRadius(14).width('100%')
       if (!this.creating && this.keyDetached && this.keyStored) { Text(this.keyChangeMessage()).id('analysisKeyHint').fontSize(12).fontColor(this.tv().dangerText).lineHeight(20).width('100%') }

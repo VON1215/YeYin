@@ -3,6 +3,7 @@ import { Library } from './Library';
 import { UnresolvedAnnotationArchive, UNRESOLVED_ANNOTATION_MAX_BYTES,
   UNRESOLVED_ANNOTATION_MAX_RECORD_BYTES, UNRESOLVED_ANNOTATION_MAX_RECORDS } from '../model/UnresolvedAnnotations';
 import { ReadingDataValidationTasks } from './ReadingDataValidationTasks';
+import { UnresolvedLocalMergeResult } from '../model/ReadingDataValidationTypes';
 
 /** Durable local orphan history only. No book rows, file grants, anchors,
  * cloud synchronization, or external reads. Omission never deletes history. */
@@ -69,7 +70,7 @@ export class UnresolvedAnnotationStore {
     } catch (e) { try { await transaction.rollback(); } catch (_) {} throw new Error((e as Error).message); }
   }
   /** Preview/restore return new records only (not total history count). */
-  private static async apply(incoming: UnresolvedAnnotationArchive,guard: ()=>boolean,write: boolean): Promise<number> {
+  private static async apply(incoming: UnresolvedAnnotationArchive,guard: ()=>boolean,write: boolean,localImport: boolean=false): Promise<UnresolvedLocalMergeResult> {
     UnresolvedAnnotationStore.active(guard);
     const clean=await ReadingDataValidationTasks.unresolved(incoming);
     UnresolvedAnnotationStore.active(guard);
@@ -80,7 +81,7 @@ export class UnresolvedAnnotationStore {
       UnresolvedAnnotationStore.active(guard);
       const prior = await UnresolvedAnnotationStore.read(transaction,guard,false);
       // Validate entire union and reject any stable-ID conflict before writes.
-      const plan=await ReadingDataValidationTasks.unresolvedMerge(prior,clean,write);
+      const plan=await ReadingDataValidationTasks.unresolvedMerge(prior,clean,write,localImport);
       UnresolvedAnnotationStore.active(guard);
       if (write) {
         let written=0;
@@ -94,15 +95,28 @@ export class UnresolvedAnnotationStore {
             UnresolvedAnnotationStore.active(guard);
           }
         }
+        for (const row of plan.updated) {
+          UnresolvedAnnotationStore.active(guard);
+          await transaction.execute('UPDATE unresolved_annotations_v1 SET payload=? WHERE legacy_identity=?',[JSON.stringify(row),row.legacyIdentity]);
+          UnresolvedAnnotationStore.active(guard);
+          written++;
+          if(written%128===0){await new Promise<void>((done:()=>void):void=>{setTimeout(done,0);});UnresolvedAnnotationStore.active(guard);}
+        }
       }
       UnresolvedAnnotationStore.active(guard);
-      await transaction.commit(); return plan.count;
+      await transaction.commit(); const out=new UnresolvedLocalMergeResult();out.added=plan.count;out.updated=plan.updateCount;out.conflicts=plan.conflicts;return out;
     } catch (e) { try { await transaction.rollback(); } catch (_) {} throw new Error((e as Error).message); }
   }
   static async preview(incoming: UnresolvedAnnotationArchive,guard: ()=>boolean = ()=>true): Promise<number> {
-    return UnresolvedAnnotationStore.apply(incoming,guard,false);
+    return (await UnresolvedAnnotationStore.apply(incoming,guard,false)).added;
   }
   static async restore(incoming: UnresolvedAnnotationArchive,guard: ()=>boolean = ()=>true): Promise<number> {
-    return UnresolvedAnnotationStore.apply(incoming,guard,true);
+    return (await UnresolvedAnnotationStore.apply(incoming,guard,true)).added;
+  }
+  static async previewLocal(incoming: UnresolvedAnnotationArchive,guard: ()=>boolean = ()=>true): Promise<UnresolvedLocalMergeResult> {
+    return UnresolvedAnnotationStore.apply(incoming,guard,false,true);
+  }
+  static async restoreLocal(incoming: UnresolvedAnnotationArchive,guard: ()=>boolean = ()=>true): Promise<UnresolvedLocalMergeResult> {
+    return UnresolvedAnnotationStore.apply(incoming,guard,true,true);
   }
 }

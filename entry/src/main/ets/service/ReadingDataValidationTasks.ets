@@ -2,7 +2,7 @@ import { taskpool } from '@kit.ArkTS';
 import { ReadingDataCompositeV3, parseReadingDataCompositeV3 } from '../model/ReadingDataCompositeV3';
 import { ReadingDataArchive, ReadingDataArchiveSummary, parseReadingDataArchive, summarizeReadingDataArchive, mergeReadingDataArchives } from '../model/ReadingDataArchive';
 import { UnresolvedAnnotationRecord, UnresolvedAnnotationArchive, parseUnresolvedAnnotationRecord,
-  parseUnresolvedAnnotationArchive, mergeUnresolvedAnnotationArchives } from '../model/UnresolvedAnnotations';
+  parseUnresolvedAnnotationArchive, mergeUnresolvedAnnotationArchives, mergeLocalUnresolvedHistory } from '../model/UnresolvedAnnotations';
 
 import { ReadingDataPreparedDomains, UnresolvedMergePlan } from '../model/ReadingDataValidationTypes';
 @Concurrent
@@ -62,13 +62,20 @@ function validateUnresolvedRowsWorker(ids: string[], payloads: string[]): Unreso
   return out;
 }
 @Concurrent
-function mergeUnresolvedWorker(prior:UnresolvedAnnotationArchive, incoming:UnresolvedAnnotationArchive, write:boolean):UnresolvedMergePlan {
-  const merged=mergeUnresolvedAnnotationArchives(prior,incoming);
+function mergeUnresolvedWorker(prior:UnresolvedAnnotationArchive, incoming:UnresolvedAnnotationArchive, write:boolean, localImport:boolean=false):UnresolvedMergePlan {
   const out=new UnresolvedMergePlan();
+  const local=localImport?mergeLocalUnresolvedHistory(prior,incoming):undefined;
+  const merged=local?local.archive:mergeUnresolvedAnnotationArchives(prior,incoming);
   out.count=merged.records.length-prior.records.length;
-  if(write){
-    const previous=new Set<string>(prior.records.map((r:UnresolvedAnnotationRecord):string=>r.legacyIdentity));
-    out.added=merged.records.filter((r:UnresolvedAnnotationRecord):boolean=>!previous.has(r.legacyIdentity));
+  out.conflicts=local?.conflicts||0;
+  if(write||localImport){
+    const previous=new Map<string,string>();
+    for(const row of prior.records){previous.set(row.legacyIdentity,JSON.stringify(row));}
+    for(const row of merged.records){
+      const old=previous.get(row.legacyIdentity);
+      if(old===undefined){if(write){out.added.push(row);}}
+      else if(localImport&&old!==JSON.stringify(row)){out.updateCount++;if(write){out.updated.push(row);}}
+    }
   }
   return out;
 }
@@ -90,7 +97,7 @@ export class ReadingDataValidationTasks {
   static async unresolvedRows(ids:string[],payloads:string[]):Promise<UnresolvedAnnotationRecord[]>{
     return await taskpool.execute(new taskpool.Task(validateUnresolvedRowsWorker,ids,payloads)) as UnresolvedAnnotationRecord[];
   }
-  static async unresolvedMerge(prior:UnresolvedAnnotationArchive,incoming:UnresolvedAnnotationArchive,write:boolean):Promise<UnresolvedMergePlan>{
-    return await taskpool.execute(new taskpool.Task(mergeUnresolvedWorker,prior,incoming,write)) as UnresolvedMergePlan;
+  static async unresolvedMerge(prior:UnresolvedAnnotationArchive,incoming:UnresolvedAnnotationArchive,write:boolean,localImport:boolean=false):Promise<UnresolvedMergePlan>{
+    return await taskpool.execute(new taskpool.Task(mergeUnresolvedWorker,prior,incoming,write,localImport)) as UnresolvedMergePlan;
   }
 }

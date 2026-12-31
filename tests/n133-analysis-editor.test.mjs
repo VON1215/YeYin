@@ -119,11 +119,11 @@ test('N133: save resolves the effective key, guards repeat taps and locks both s
   const runTest = methodBlock(analysis, 'private async runTest()', 'private async save()');
   assert.ok(runTest.includes('if (this.busy || this.saving) { return; }'));
   assert.ok(runTest.includes('const key = this.resolveCredential();'));
-  assert.ok(runTest.includes('await AnalysisClient.test(this.profile(), key)'));
+  assert.ok(runTest.includes('await AnalysisClient.test(p,key,current)'));
   const refresh = methodBlock(analysis, 'private async refresh()', 'private async runTest()');
   assert.ok(refresh.includes('if (this.busy || this.saving) { return; }'));
   assert.ok(refresh.includes('const key = this.resolveCredential();'));
-  assert.ok(refresh.includes('await AnalysisClient.models(this.profile(), key)'));
+  assert.ok(refresh.includes('await AnalysisClient.models(p,key,current)'));
 });
 
 test('N133: AnalysisClient.save preserves an existing key when the input is blank and the target is unchanged', () => {

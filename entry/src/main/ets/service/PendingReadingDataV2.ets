@@ -10,7 +10,7 @@ import { BackupBook, READING_BACKUP_FORMAT } from '../model/ReadingBackup';
 import {
   ReadingDataArchive, ReadingDataBook, ReadingDataProgress, ReadingDataAnnotation, ReadingDataEntityFragment, READING_DATA_MAX_BYTES, READING_DATA_MAX_BOOKS, READING_DATA_MAX_ANNOTATIONS,
   READING_DATA_MAX_ENTITY_COUNT, READING_DATA_MAX_FRAGMENT_BYTES, parseReadingDataArchive,
-  readingDataEntityFragments, assembleReadingDataEntityFragments, mergeReadingDataArchives, migrateReadingBackupV1,
+  readingDataEntityFragments, assembleReadingDataEntityFragments, mergeReadingDataArchives, ReadingDataLocalMergeConflicts, migrateReadingBackupV1,
   readingDataBookIdValid, readingDataMetadataProjection, readingDataBoundedText, projectReadingDataAnnotations
 } from '../model/ReadingDataArchive';
 
@@ -66,13 +66,18 @@ export class PendingReadingDataV2 {
   }
   /** Validate+merge all pending input before any write; identical repetitions
    * do not rewrite rows, conflicting baselines do not overwrite either side. */
-  static async stage(transaction: relationalStore.Transaction, incoming: ReadingDataArchive): Promise<void> {
+  static async stage(transaction: relationalStore.Transaction, incoming: ReadingDataArchive, local?: ReadingDataLocalMergeConflicts, write: boolean = true): Promise<void> {
     const clean = parseReadingDataArchive(JSON.stringify(incoming));
     const prior = await PendingReadingDataV2.fragments(transaction);
-    const merged = mergeReadingDataArchives(assembleReadingDataEntityFragments(prior),clean);
+    const current = assembleReadingDataEntityFragments(prior);
+    const legacy = await PendingReadingDataV2.legacy(transaction);
+    // Resolve only incoming local-file conflicts against already retained data.
+    // Keep legacy rows intact and prove their strict compatibility after staging.
+    const merged = local ? mergeReadingDataArchives(mergeReadingDataArchives(current,legacy),clean,local) : mergeReadingDataArchives(current,clean);
     // Also prove the newly staged archive will export with retained legacy
     // pending data; do not introduce a hidden incompatible baseline.
-    mergeReadingDataArchives(merged,await PendingReadingDataV2.legacy(transaction));
+    mergeReadingDataArchives(merged,legacy);
+    if (!write) { return; }
     const before = new Map<string,string>();
     for (const row of prior) { before.set(row.key,row.payload); }
     const next = readingDataEntityFragments(merged);

@@ -7,9 +7,9 @@ for(const name of pages){
   const s=source(name),web=name==='WebDavSettings';const c={};
   vm.runInNewContext(stripTypeScriptTypes('class H{'+['aboutToAppear()','aboutToDisappear()','private activeChanged()','private consumeBack()','private back()'].map(n=>method(s,n)).join('\n')+'};globalThis.H=H;'),c);
   const calls=[];const gate={handle:()=>false};
-  const h=Object.assign(new c.H(),{active:false,pageShown:false,shown:false,busy:false,password:'fixture-secret',generation:7,backGate:gate,onExit:()=>calls.push('exit'),load:()=>calls.push('load'),loadLanguage:()=>calls.push('language'),updateNavigationInset:()=>calls.push('inset'),refreshNavigationInset:()=>calls.push('refresh'),uiThemeChanged:()=>calls.push('palette'),refreshUnresolvedCount:()=>calls.push('unresolved')});
+  const h=Object.assign(new c.H(),{active:false,pageShown:false,shown:false,busy:false,password:'fixture-secret',generation:7,backGate:gate,onExit:()=>calls.push('exit'),load:()=>calls.push('load'),loadLanguage:()=>calls.push('language'),updateNavigationInset:()=>calls.push('inset'),refreshNavigationInset:()=>calls.push('refresh'),uiThemeChanged:()=>calls.push('palette')});
   h.aboutToAppear();assert.deepEqual(calls,web?['inset','load']:['inset']);assert.equal(gate.handle(),false);
-  h.active=true;h.activeChanged();h.activeChanged();assert.deepEqual(calls.slice(web?-3:-4),web?['palette','refresh','language']:['palette','refresh','language','unresolved']);
+  h.active=true;h.activeChanged();h.activeChanged();assert.deepEqual(calls.slice(-3),['palette','refresh','language']);
   h.busy=true;assert.equal(gate.handle(),true);h.back();assert.equal(calls.includes('exit'),false);h.active=false;h.activeChanged();assert.equal(h.generation,7);assert.equal(h.password,'fixture-secret');
   h.active=true;h.busy=false;h.activeChanged();h.back();assert.equal(calls.at(-1),'exit');if(web)assert.equal(h.password,'');
   h.password='fixture-secret';h.aboutToDisappear();assert.equal(h.generation,8);assert.equal(gate.handle(),false);if(web)assert.equal(h.password,'');

@@ -31,7 +31,7 @@ test('long authorization state grows vertically inside weighted column; spinner 
 test('synthetic authorized, signed-out and long error states preserve real messages, not fixed display text',()=>{
  function method(name,next){const a=s.indexOf('  private '+name),b=s.indexOf('  private '+next,a+1);return s.slice(a,b).trim().replace(/^private \w+\(/,'function(');}
  const title=vm.runInNewContext(stripTypeScriptTypes('('+method('huaweiAccountTitle()','huaweiAccountSubtitle()')+')'),{});
- const sub=vm.runInNewContext(stripTypeScriptTypes('('+method('huaweiAccountSubtitle()','async openHuaweiAccount()')+')'),{});
+ const sub=vm.runInNewContext(stripTypeScriptTypes('('+method('huaweiAccountSubtitle()','cancelProfileLoginContinuation()')+')'),{});
  for(const phase of ['signedOut','authorized','error']){const ui={t:v=>v,huaweiAccountBusy:false,huaweiAccountStatus:{phase,message:'actual status '+('long message '.repeat(30))}};
  assert.equal(sub.call(ui),ui.huaweiAccountStatus.message);assert.notEqual(title.call(ui),'');}
 });

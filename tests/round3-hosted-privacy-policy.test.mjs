@@ -20,7 +20,7 @@ test('the official privacy manager returns only the hosted HTTPS privacy stateme
     AppPrivacyLinkType: { PRIVACY_STATEMENT_LINK: 1 },
     getAppPrivacyMgmtInfo() { calls++; if (failure) throw Error('not available'); return {type, privacyInfo: links}; }
   };
-  const resolve = fn('private hostedPrivacyUrl(', 'private async openHostedPrivacyPolicy(', /^private hostedPrivacyUrl\(/, {privacyManager, canIUse: () => supported});
+  const resolve = fn('private hostedPrivacyUrl(', 'private async openCommunityGithub(', /^private hostedPrivacyUrl\(/, {privacyManager, canIUse: () => supported});
   links = [{type: 2, url: updated}, {type: 1, url: updated}];
   assert.equal(resolve(), updated);
   links = [{type: 2, url: updated}]; assert.equal(resolve(), fallback);
