@@ -30,7 +30,7 @@ async function confirmedContext(token: string): Promise<common.UIAbilityContext>
   // user permission for this isolated network test. Token itself does not
   // represent consent. Never include in the default full ohosTest suite.
   const args = abilityDelegatorRegistry.getArguments();
-  if (args.bundleName !== 'com.yueting.reader' || args.parameters['cloudFixtureConsent'] !== token) {
+  if (args.bundleName !== 'com.yeyin.reader' || args.parameters['cloudFixtureConsent'] !== token) {
     throw new Error('Explicit synthetic fixture test authorization parameter required; no cloud operation performed');
   }
   const info = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);

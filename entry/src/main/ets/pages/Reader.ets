@@ -21,7 +21,6 @@ import { WindowStyle } from '../service/WindowStyle';
 import { PunctuationModifier } from '../service/PunctuationModifier';
 import { AppIcon } from '../components/AppIcon';
 import { ListeningPanel } from '../components/ListeningPanel';
-import { requestGenerationLogin } from '../components/GenerationLoginAction';
 import { ReaderPageCurl } from '../components/ReaderPageCurl';
 import { image } from '@kit.ImageKit';
 import { LengthMetrics, KeyboardAvoidMode as PageKeyboardAvoidMode } from '@kit.ArkUI';
@@ -345,7 +344,6 @@ export struct ReaderBody {
   private screenTimeout: number = SCREEN_TIMEOUT_DEFAULT;
   private followingSpeech: boolean = true;
   private speechFollowWriteHold: ReaderSpeechAnchor | undefined = undefined;
-  private generationLoginPending: boolean = false;
   private readerSpeechAnchor: ReaderSpeechAnchor | undefined = undefined;
   private fromShelfPlayerReturn: boolean = false;
   private volumeKeys: VolumeKeys = new VolumeKeys();
@@ -1019,23 +1017,9 @@ export struct ReaderBody {
       }, this.screenTimeout * 1000);
     }
   }
-  private async readerGenerationLogin(): Promise<boolean> {
-    const epoch = this.readerPreferenceEpoch;
-    const id = this.book.id; const chapter = this.book.chapter;
-    const paragraph = this.book.paragraph; const character = this.book.character;
-    const speechId = Speech.activeBookId; const speechSession = Speech.sessionId();
-    const active = (): boolean => this.pageVisible && !this.readerDisposed && !this.exitingReaderRoute &&
-      epoch === this.readerPreferenceEpoch && id === this.book.id && chapter === this.book.chapter &&
-      paragraph === this.book.paragraph && character === this.book.character && speechId === Speech.activeBookId && (!speechId || speechSession === Speech.sessionId());
-    if (this.generationLoginPending || !active()) { return false; }
-    this.generationLoginPending = true;
-    try { return await requestGenerationLogin(this.getUIContext(), active, (message: string): void => this.toast(message)); }
-    catch (_) { return false; }
-    finally { this.generationLoginPending = false; }
-  }
   private async toggleSpeech(): Promise<void> {
     // Stopping/pausing an existing session must always remain possible.
-    if (!(Speech.playing && Speech.activeBookId) && !await this.readerGenerationLogin()) { return; }
+    if (!this.pageVisible || this.readerDisposed || this.exitingReaderRoute) { return; }
     await this.toggleAuthorizedSpeech();
   }
   private async toggleAuthorizedSpeech(): Promise<void> {
@@ -1061,7 +1045,7 @@ export struct ReaderBody {
   // resolves only when the whole narration ends.
   private async startSpeechAndOpenPlayer(): Promise<void> {
     if (this.speechOpening || this.openingPlayer || Speech.pausing) { return; }
-    if (!(Speech.playing && Speech.activeBookId) && !await this.readerGenerationLogin()) { return; }
+    if (!this.pageVisible || this.readerDisposed || this.exitingReaderRoute) { return; }
     if (!this.pageVisible || this.readerDisposed || this.speechOpening || this.openingPlayer || Speech.pausing) { return; }
     // N144: the single circular entry always returns to Player. A playing session
     // is left untouched; a paused session is resumed first so the click both enters
@@ -1234,7 +1218,7 @@ export struct ReaderBody {
   }
   private async skipFloatingSentence(direction: number): Promise<void> {
     // A paused seek only moves the anchor. Playing seek regenerates speech.
-    if (Speech.playing && !await this.readerGenerationLogin()) { return; }
+    if (this.exitingReaderRoute) { return; }
     if (!this.pageVisible || this.readerDisposed) { return; }
     const session = this.isSpeechSession() ? Speech.sessionBook() : undefined;
     const source = session && session.id !== this.book.id ? session : this.book;
@@ -1272,7 +1256,7 @@ export struct ReaderBody {
     await this.open(Speech.position.chapter, Speech.position.paragraph, Speech.position.character, false, false, -1, true);
   }
   private async listenFromPage(): Promise<void> {
-    if (!await this.readerGenerationLogin()) { return; }
+    if (!this.pageVisible || this.readerDisposed || this.exitingReaderRoute) { return; }
     this.speechFollowWriteHold=undefined;
     const source = JSON.parse(JSON.stringify(this.book)) as Book; Library.copyAccountReadingOwner(this.book, source); this.followingSpeech = true; this.controls = false;
     try { await Speech.start(source,true); } catch (e) { this.toast((e as Error).message); }

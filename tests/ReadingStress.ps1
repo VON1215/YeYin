@@ -7,9 +7,9 @@ if($Turns -lt 1 -or $Turns -gt 50){throw 'Turns must be 1..50'}
 $fixture=Join-Path $PSScriptRoot 'fixtures\长篇测试.txt'
 $bookId='book_'+(Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
 New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null
-& hdc -t $Device file send -b com.yueting.reader $fixture /data/storage/el2/base/files/long.txt
-& hdc -t $Device shell aa force-stop com.yueting.reader
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U /data/storage/el2/base/files/long.txt
+& hdc -t $Device file send -b com.yeyin.reader $fixture /data/storage/el2/base/files/long.txt
+& hdc -t $Device shell aa force-stop com.yeyin.reader
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U /data/storage/el2/base/files/long.txt
 Start-Sleep -Seconds 3
 # The shelf can be larger than one screen after many fixture imports; search
 # for the long.txt filename used by -U so the target card is on screen.
@@ -42,7 +42,7 @@ $right=[int]($surface.bounds[0]+($surface.bounds[2]-$surface.bounds[0])*5/6)
 $left=[int]($surface.bounds[0]+($surface.bounds[2]-$surface.bounds[0])/6)
 $middle=[int](($surface.bounds[0]+$surface.bounds[2])/2)
 $y=[int](($surface.bounds[1]+$surface.bounds[3])/2)
-$pidText=(& hdc -t $Device shell pidof com.yueting.reader|Out-String).Trim()
+$pidText=(& hdc -t $Device shell pidof com.yeyin.reader|Out-String).Trim()
 if($pidText -notmatch '^\d+$'){throw 'App PID unavailable'}
 $sequence=(1..$Turns)-join ' '
 & hdc -t $Device shell hitrace --trace_begin -b 32768 ace app graphic sched animation multimodalinput

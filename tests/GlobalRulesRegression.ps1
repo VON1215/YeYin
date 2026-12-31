@@ -4,8 +4,8 @@ New-Item -ItemType Directory -Path $ReportDirectory -Force | Out-Null
 
 . (Join-Path $PSScriptRoot 'DeviceUi.ps1')
 function Open-Book([string]$Name) {
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
     Wait-UiNode $Device shelfMenu|Out-Null
     & devecocli ui click --device $Device --id shelfSearch|Out-Null
     Start-Sleep -Milliseconds 300

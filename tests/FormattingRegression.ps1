@@ -21,8 +21,8 @@ foreach($kind in 0..5) {
 & devecocli ui click --device $Device --id readingStyleBack
 & devecocli ui click --device $Device --id readingPlus_0
 $expected=[double]$values[0]+1
-& hdc -t $Device shell aa force-stop com.yueting.reader
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader
+& hdc -t $Device shell aa force-stop com.yeyin.reader
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader
 $bookId='book_'+(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'fixtures\空白开头.txt') -Algorithm SHA256).Hash.ToLowerInvariant()
 Click-UiNode $Device (Get-UiNodes $Device|Where-Object id -eq $bookId|Select-Object -First 1)
 Start-Sleep -Milliseconds 800

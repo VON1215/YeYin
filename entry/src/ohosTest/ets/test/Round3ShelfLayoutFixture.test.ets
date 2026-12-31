@@ -74,7 +74,7 @@ export default function round3ShelfLayoutFixture(): void {
       const m: abilityDelegatorRegistry.AbilityMonitor = { abilityName: 'EntryAbility' };
       await d.addAbilityMonitor(m);
       try {
-        await d.startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' });
+        await d.startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' });
         const ability = await d.waitAbilityMonitor(m, 10000);
         await Library.init(ability.context);
       } finally { await d.removeAbilityMonitor(m); }

@@ -8,7 +8,7 @@ async function confirmedFixtureContext(): Promise<common.Context> {
   const args = abilityDelegatorRegistry.getArguments();
   // The coordinator supplies this token only after explicit permission for
   // one isolated synthetic WebDAV file operation; token is not user consent.
-  if (args.bundleName !== 'com.yueting.reader' || (args.parameters['webDavFixtureConsent'] !== 'approved-webdav-synthetic-v1' && args.parameters['-s webDavFixtureConsent'] !== 'approved-webdav-synthetic-v1')) {
+  if (args.bundleName !== 'com.yeyin.reader' || (args.parameters['webDavFixtureConsent'] !== 'approved-webdav-synthetic-v1' && args.parameters['-s webDavFixtureConsent'] !== 'approved-webdav-synthetic-v1')) {
     throw new Error('Explicit WebDAV synthetic fixture authorization parameter required');
   }
   const info = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);

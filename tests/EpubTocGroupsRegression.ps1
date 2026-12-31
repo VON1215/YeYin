@@ -119,13 +119,13 @@ function Scroll-TocTop {
 }
 
 # Install the public synthetic fixture, then restart on a clean shelf.
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-& hdc -t $Device file send -b com.yueting.reader $fixture $remote | Out-Null
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+& hdc -t $Device file send -b com.yeyin.reader $fixture $remote | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote | Out-Null
 Start-Sleep -Seconds 3
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 700
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 1200
 $bookId = Open-FixtureBook $Device $title
 if ($bookId -ne 'e45240c9842f02a20cc14ba75ce54950b9633791b5db88ec136ccb1fe3e4b714') { throw "Unexpected fixture book id: $bookId" }
@@ -231,9 +231,9 @@ $null = Wait-TocRows $full 'expanded before leaving a collapsed group for restar
 Click-Id 'tocToggle_toc_5'
 $null = Wait-TocRows $topCollapsed 'collapse top group before restart'
 Start-Sleep -Milliseconds 1000
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 700
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 1200
 $null = Open-FixtureBook $Device $title
 Start-Sleep -Milliseconds 1100

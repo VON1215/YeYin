@@ -13,7 +13,7 @@ export default function stateRegressionTest(): void {
     beforeAll(async () => {
       if (Library.context) { await Library.init(Library.context); return; }
       const delegator = abilityDelegatorRegistry.getAbilityDelegator(); const monitor: abilityDelegatorRegistry.AbilityMonitor = { abilityName: 'EntryAbility' };
-      await delegator.addAbilityMonitor(monitor); await delegator.startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' });
+      await delegator.addAbilityMonitor(monitor); await delegator.startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' });
       const ability = await delegator.waitAbilityMonitor(monitor, 10000); await Library.init(ability.context); await delegator.removeAbilityMonitor(monitor);
     });
     it('fastVoiceChangesKeepBothSavedProfiles', 0, async () => {

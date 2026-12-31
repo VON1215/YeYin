@@ -15,8 +15,8 @@ $nodes=Get-UiNodes $Device
 $panel=$nodes|Where-Object id -eq readingStylePanel|Select-Object -First 1
 if(-not ($nodes|Where-Object id -eq readerTapSurface|Select-Object -First 1)){
     # This legacy check starts from any state; establish its own clean reader page.
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
     $deadline=[DateTime]::UtcNow.AddSeconds(20)
     do { Start-Sleep -Milliseconds 500; $nodes=Get-UiNodes $Device; $recent=$nodes|Where-Object {$_.id -like 'recentBook_*'}|Select-Object -First 1 } while(-not $recent -and [DateTime]::UtcNow -lt $deadline)
     if(-not $recent){throw 'Compact typography needs a recent book'}

@@ -13,7 +13,7 @@ export default function readerBottomAlignFixture(): void {
         const delegator = abilityDelegatorRegistry.getAbilityDelegator();
         const monitor: abilityDelegatorRegistry.AbilityMonitor = { abilityName: 'EntryAbility' };
         await delegator.addAbilityMonitor(monitor);
-        await delegator.startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' });
+        await delegator.startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' });
         const ability = await delegator.waitAbilityMonitor(monitor, 10000);
         context = ability.context;
         await Library.init(context);

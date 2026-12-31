@@ -471,17 +471,21 @@ export class Plugins {
   static async synthesize(id: string, voice: string, text: string, active: () => boolean = (): boolean => true): Promise<AudioResult> {
     return await Plugins.synthesisJob(id,voice,text,active,false);
   }
+  // Ordinary private narration carries its own live playback ownership, not a Huawei account.
+  static async synthesizeNarration(id:string,voice:string,text:string,active:()=>boolean):Promise<AudioResult> {
+    return await Plugins.synthesisJob(id,voice,text,active,false,true);
+  }
   static async previewSample(id:string,voice:string,active:()=>boolean):Promise<AudioResult> {
     return await Plugins.synthesisJob(id,voice,VOICE_PREVIEW_SAMPLE,active,true);
   }
-  private static async synthesisJob(id:string,voice:string,text:string,active:()=>boolean,samplePreview:boolean):Promise<AudioResult> {
-    const accountLease = await GeneratedServiceGate.require();
-    const generationActive = (): boolean => GeneratedServiceGate.current(accountLease) && active();
+  private static async synthesisJob(id:string,voice:string,text:string,active:()=>boolean,samplePreview:boolean,narration:boolean=false):Promise<AudioResult> {
+    const accountLease = narration ? undefined : await GeneratedServiceGate.require();
+    const generationActive = (): boolean => active() && (narration || (accountLease!==undefined&&GeneratedServiceGate.current(accountLease)));
     // A runtime uses one __audio slot. Keep synthesis and byte extraction atomic across lookahead requests.
     const before = Plugins.synthesisQueue; let unlock: () => void = (): void => {};
     Plugins.synthesisQueue = new Promise<void>((done) => { unlock = done; });
     await before;
-    try { if (!active()) { throw new Error('朗读已停止'); } GeneratedServiceGate.assert(accountLease); return await Plugins.synthesizeLocked(id, voice, text, generationActive, samplePreview); }
+    try { if (!generationActive()) { throw new Error('朗读已停止'); } if(accountLease!==undefined){GeneratedServiceGate.assert(accountLease);} return await Plugins.synthesizeLocked(id, voice, text, generationActive, samplePreview); }
     catch (error) { if (active()) { Plugins.release(); } throw new Error((error as Error).message); }
     finally { unlock(); }
   }

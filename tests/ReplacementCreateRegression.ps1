@@ -65,8 +65,8 @@ if (-not ($nodes | Where-Object { $_.id -like 'paragraph_*' -and $_.text -like '
 
 # Cold restart: the manually created rule must be saved with the book, and the
 # reader must show the replaced text without reopening the rules panel first.
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 $null = Wait-UiNode $Device 'shelfSearch' 15
 Start-Sleep -Milliseconds 700
 $nodes = Get-UiNodes $Device

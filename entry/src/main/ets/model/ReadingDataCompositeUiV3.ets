@@ -2,7 +2,7 @@ import { ReadingDataCompositeV3 } from './ReadingDataCompositeV3';
 import { CompositeRestorePreviewV3, CompositeRestoreResultV3, CompositeRestoreBlock } from '../service/ReadingDataCompositeOperationsV3';
 import { ReadingDataApplyStatus } from '../service/ReadingDataArchiveService';
 import { readingDataCounts, readingDataLabel, readingDataNonzero, readingDataDomainNames,
-  readingDataDomainStates, readingDataChanges, readingDataPending, readingDataResultHeadline, readingDataStatusDetails } from './ReadingDataUi';
+  readingDataDomainStates, readingDataChanges, readingDataResultHeadline, readingDataStatusDetails, readingDataMergeReadyText } from './ReadingDataUi';
 
 export function compositeV3Scope(language:string):string {
   return readingDataLabel(language,
@@ -31,9 +31,10 @@ export function compositeV3PreviewText(p:CompositeRestorePreviewV3,language:stri
     p.listening?.changed?readingDataLabel(language,'听书记录','聽書記錄','Listening record'):'',
     compositeV3Changes(p.systemVoiceChanges,p.tocChanges,p.shelfSortChanges,language)].filter((item:string):boolean=>!!item).join(' · ');
   if(changes){lines.push(readingDataLabel(language,'变更（含待匹配）：','變更（含待匹配）：','Changes (including pending): ')+changes);}
-  const pending=[readingDataPending(p.reading,language),p.listening?.pending?readingDataLabel(language,'保留待匹配听书记录','保留待匹配聽書記錄','Retain pending listening record'):''].filter((item:string):boolean=>!!item).join(' · ');
+  const pending=[p.listening?.pending?readingDataLabel(language,'保留待匹配听书记录','保留待匹配聽書記錄','Retain pending listening record'):''].filter((item:string):boolean=>!!item).join(' · ');
   if(pending){lines.push(pending);}
-  if(!changes&&!pending){lines.push(readingDataLabel(language,'无待合并数据','無待合併資料','No data to merge'));}
+  if(!lines.length&&p.reading.scope.tombstones>0){lines.push(readingDataMergeReadyText(language));}
+  if(!changes&&!pending&&!(p.reading.scope.tombstones>0)&&!((p.reading.books?.pendingBooks||0)>0)){lines.push(readingDataLabel(language,'无待合并数据','無待合併資料','No data to merge'));}
   return lines.join('\n');
 }
 export function compositeV3ResultText(s:CompositeRestoreResultV3,language:string):string {
@@ -49,8 +50,7 @@ export function compositeV3ResultText(s:CompositeRestoreResultV3,language:string
     s.listening?.changed?readingDataLabel(language,'听书记录已合并','聽書記錄已合併','Listening record merged'):'',
     compositeV3Changes(s.systemVoiceChanges,s.tocChanges,s.shelfSortChanges,language)].filter((item:string):boolean=>!!item).join(' · ');
   if(changes){lines.push(changes);}
-  const pending=[s.reading?readingDataPending(s.reading,language):'',
-    s.listening?.pending?readingDataLabel(language,'已保留待匹配听书记录','已保留待匹配聽書記錄','Pending listening record retained'):''].filter((item:string):boolean=>!!item).join(' · ');
+  const pending=[s.listening?.pending?readingDataLabel(language,'已保留待匹配听书记录','已保留待匹配聽書記錄','Pending listening record retained'):''].filter((item:string):boolean=>!!item).join(' · ');
   if(pending){lines.push(pending);}
   return lines.join('\n');
 }

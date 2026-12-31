@@ -64,11 +64,15 @@ export class Speech {
     if (!Speech.generationSubscribed) {
       Speech.generationSubscribed = true;
       GeneratedServiceGate.subscribe((): void => {
-        Speech.stop('account-revoked').catch(() => {});
+        // Ordinary narration is not an account session. Only the standalone preview is gated.
+        if (!Speech.activeBookId && Speech.previewOwner) { Speech.stop('account-revoked').catch(() => {}); }
         Speech.stopPreview().catch(() => {});
       });
     }
     return await GeneratedServiceGate.require();
+  }
+  private static narrationCurrent(token:number): boolean {
+    return token===Speech.token&&!!Speech.activeBookId&&Speech.activeBook?.id===Speech.activeBookId;
   }
   private static engine?: textToSpeech.TextToSpeechEngine;
   private static person: number = -1;
@@ -447,10 +451,9 @@ export class Speech {
   }
   private static async approveSelectedImportedVoice(voice:Voice,active:()=>boolean):Promise<boolean>{
     if(!isImportedVoice(voice)||!RemoteSpeechConsent.origin(voice.endpoint)||!active())return false;
-    const account=await Speech.generationLease();
     const identity=importedSampleIdentity(voice),catalog=VoiceLibrary.importedFailureLease(),revision=RemoteSpeechConsent.generation();
     await RemoteSpeechConsent.requireNetworkEnabled();
-    const live=():boolean=>active()&&GeneratedServiceGate.current(account)&&RemoteSpeechConsent.current(revision)&&VoiceLibrary.importedFailureLease()===catalog;
+    const live=():boolean=>active()&&RemoteSpeechConsent.current(revision)&&VoiceLibrary.importedFailureLease()===catalog;
     const matches=async():Promise<boolean>=>{
       const rows=await Speech.importedVoiceCatalogForManagement();
       const found=rows.filter((row:Voice):boolean=>row.id===voice.id&&row.hidden!==true&&row.enabled!==false&&row.autoDisabled!==true);
@@ -781,7 +784,7 @@ export class Speech {
   private static async resumeInterrupted(): Promise<boolean> {
     const resume = Speech.interruptionResume;
     if (!resume) { return false; }
-    try { await Speech.generationLease(); } catch (_) { return false; }
+    // The retained resume closure checks its original playback ownership.
     const resumed = await resume();
     if (!resumed) { console.info('JYSPEECH resume failed session=' + Speech.token); }
     return resumed;
@@ -948,11 +951,11 @@ export class Speech {
       }
     });
   }
-  private static async system(text: string, voice: Voice, speed: number, token: number): Promise<void> {
+  private static async system(text: string, voice: Voice, speed: number, token: number, narration:boolean=false): Promise<void> {
     const requested = await Speech.prepareSystemVoice(voice, token);
     if (token !== Speech.token) { return; }
     try {
-      await Speech.speakOfficial(text, requested, speed, token);
+      await Speech.speakOfficial(text, requested, speed, token, narration);
     } catch (error) {
       if (token !== Speech.token) { return; }
       // A07: an unexpected system onStop is an interruption, not a synthesis failure.
@@ -968,11 +971,13 @@ export class Speech {
       Speech.playbackFailures.remember(requested, token, (error as Error).message);
       console.info('JYSPEECH builtin fallback from=' + requested + ' to=' + fallback + ' session=' + token + ' reason=playback');
       Speech.update('正在朗读 · ' + (Speech.position.role || '旁白') + '（内置男声暂不可用，已用女声）', true);
-      await Speech.speakOfficial(text, fallback, speed, token);
+      await Speech.speakOfficial(text, fallback, speed, token, narration);
     }
   }
-  private static async speakOfficial(text: string, person: number, speed: number, token: number): Promise<void> {
-    const accountLease = await Speech.generationLease();
+  private static async speakOfficial(text: string, person: number, speed: number, token: number, narration:boolean=false): Promise<void> {
+    const accountLease = narration ? undefined : await Speech.generationLease();
+    const playbackCurrent=():boolean=>narration?Speech.narrationCurrent(token):(accountLease!==undefined&&GeneratedServiceGate.current(accountLease));
+    if(!playbackCurrent()){throw new Error('朗读已停止');}
     if (token !== Speech.token) { return; }
     if (Speech.systemDrain) { await Speech.systemDrain; }
     if (token !== Speech.token) { return; }
@@ -1039,7 +1044,7 @@ export class Speech {
             fail('系统朗读暂不可用（' + code + '），请检查系统音色是否已下载');
           }
         });
-        GeneratedServiceGate.assert(accountLease);
+        if(!playbackCurrent()){throw new Error('朗读已停止');}
         engine.speak(text, { requestId: id, extraParams: { speed: speed, volume: 1, pitch: 1, queueMode: 0, soundChannel: 1, playType: 1, isBackStage: true, name: 'jianyeNarration' } });
       } catch (error) { if ((Speech.engine === engine) && current()) { Speech.systemNeedsReset = true; } fail((error as Error).message); }
     });
@@ -1050,8 +1055,10 @@ export class Speech {
     view.setUint32(4, bytes.length + 36, true); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
     view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); view.setUint32(40, bytes.length, true); output.set(bytes, 44); return output;
   }
-  private static async fileAudio(result: AudioResult, speed: number, token: number): Promise<void> {
-    const accountLease = await Speech.generationLease();
+  private static async fileAudio(result: AudioResult, speed: number, token: number, narration:boolean=false): Promise<void> {
+    const accountLease = narration ? undefined : await Speech.generationLease();
+    const playbackCurrent=():boolean=>narration?Speech.narrationCurrent(token):(accountLease!==undefined&&GeneratedServiceGate.current(accountLease));
+    if(!playbackCurrent()){return;}
     if (token !== Speech.token) { return; }
     if (result.bytes.length > 5242880 || !result.bytes.length) { throw new Error('音频大小无效'); }
     const bytes = result.outputFormat === 'pcm16le' ? Speech.wav(result.bytes, result.sampleRate) : result.bytes;
@@ -1097,7 +1104,7 @@ export class Speech {
           interrupted = true;
           if (!resumeTask) {
             resumeTask = async (): Promise<boolean> => {
-              if (!GeneratedServiceGate.current(accountLease) || token !== Speech.token || !interrupted) { return false; }
+              if (!playbackCurrent() || token !== Speech.token || !interrupted) { return false; }
               if (resumePromise) { return await resumePromise; }
               resumePromise = new Promise<boolean>((done) => {
                 let settled = false;
@@ -1108,7 +1115,7 @@ export class Speech {
                 };
                 resumeWaiter = finish;
                 Speech.focus(token).then((): Promise<boolean> => !settled && owns() && interrupted ? AudioBackground.prepareResume() : Promise.resolve(false)).then((ready: boolean): void => {
-                  if (!GeneratedServiceGate.current(accountLease) || settled || !ready || !owns() || !interrupted) { finish(false); return; }
+                  if (!playbackCurrent() || settled || !ready || !owns() || !interrupted) { finish(false); return; }
                   current.play().catch(() => finish(false));
                 }).catch(() => finish(false));
                 setTimeout(() => finish(owns() && current.state === 'playing'), 1500);
@@ -1140,7 +1147,7 @@ export class Speech {
         current.on('stateChange', (state: string, reason: number): void => {
           if (!owns()) { done(); return; }
           if (state === 'initialized') { current.audioRendererInfo = { usage: audio.StreamUsage.STREAM_USAGE_AUDIOBOOK, rendererFlags: 0 }; current.prepare().catch(() => fail('音频解码失败')); }
-          else if (state === 'prepared') { if (!GeneratedServiceGate.current(accountLease)) { done(); return; } current.setPlaybackRate(speed); current.play().catch(() => fail('音频播放失败')); }
+          else if (state === 'prepared') { if (!playbackCurrent()) { done(); return; } current.setPlaybackRate(speed); current.play().catch(() => fail('音频播放失败')); }
           else if (state === 'playing') {
             if (resumeWaiter) { const done = resumeWaiter; resumeWaiter = undefined; done(true); }
             else if (interrupted) { markResumed(); }
@@ -1163,11 +1170,12 @@ export class Speech {
     if (voice.provider === 'system') { await Speech.system(text, voice, speed, token); return; }
     await Speech.fileAudio(await Speech.synthesize(text, voice, token, 0, Speech.audioGeneration, true), speed, token);
   }
-  private static async synthesize(text: string, voice: Voice, token: number, previewGen: number = 0, audioGen: number = Speech.audioGeneration, samplePreview:boolean=false, work?:VoiceWorkLease, sampleScope?:ImportedPreviewScope): Promise<AudioResult> {
-    const accountLease = await Speech.generationLease();
+  private static async synthesize(text: string, voice: Voice, token: number, previewGen: number = 0, audioGen: number = Speech.audioGeneration, samplePreview:boolean=false, work?:VoiceWorkLease, sampleScope?:ImportedPreviewScope,narration:boolean=false): Promise<AudioResult> {
+    const accountLease = narration ? undefined : await Speech.generationLease();
+    const playbackCurrent=():boolean=>narration?Speech.narrationCurrent(token):(accountLease!==undefined&&GeneratedServiceGate.current(accountLease));
     // N113: the concurrent preview channel validates its own generation so narration moving to the next
     // sentence (which advances Speech.token) cannot cancel an in-flight preview synthesis.
-    const stillValid = (): boolean => (!sampleScope||sampleScope.current()) && (!work || work.current()) && GeneratedServiceGate.current(accountLease) && (previewGen > 0 ? previewGen === Speech.previewGeneration : token === Speech.token && audioGen === Speech.audioGeneration);
+    const stillValid = (): boolean => (!sampleScope||sampleScope.current()) && (!work || work.current()) && playbackCurrent() && (previewGen > 0 ? previewGen === Speech.previewGeneration : token === Speech.token && audioGen === Speech.audioGeneration);
     if (!stillValid()) { throw new Error('朗读已停止'); }
     if(sampleScope){
       const endpoint=voice.provider==='openai'&&!hasNativeVoiceMarker(voice)?Speech.url(voice.endpoint,'audio/speech'):voice.endpoint;
@@ -1176,7 +1184,7 @@ export class Speech {
     const clients = previewGen > 0 ? Speech.previewClients : Speech.clients;
     let result: AudioResult;
     if (voice.provider === 'local') { result = await LocalVoices.synthesize(voice, text, previewGen > 0 ? 'preview' : 'narration'); }
-    else if (voice.provider === 'plugin') { result = (previewGen > 0 || samplePreview) && text === VOICE_PREVIEW_SAMPLE ? await Plugins.previewSample(voice.pluginId, voice.voiceId, stillValid) : await Plugins.synthesize(voice.pluginId, voice.voiceId, text, stillValid); }
+    else if (voice.provider === 'plugin') { result = (previewGen > 0 || samplePreview) && text === VOICE_PREVIEW_SAMPLE ? await Plugins.previewSample(voice.pluginId, voice.voiceId, stillValid) : (narration?await Plugins.synthesizeNarration(voice.pluginId, voice.voiceId, text, stillValid):await Plugins.synthesize(voice.pluginId, voice.voiceId, text, stillValid)); }
     else if (voice.provider === 'legacy-tts' && (voice.endpoint||'').startsWith('http://')) {
       const lease=VoiceLibrary.importedFailureLease();
       result=await requestHttpVoice(voice,text,stillValid,clients,async (valid:()=>boolean):Promise<boolean>=>await Speech.disableFailedImport(voice,lease,valid),work);
@@ -1522,15 +1530,10 @@ export class Speech {
     if(!readingSessionGate.current(lease,book.id)){throw new Error('Reading session owner changed');}
     const requested = JSON.parse(JSON.stringify(book)) as Book;
     readingSessionGate.attach(requested,lease);
-    const generationAccount = await Speech.generationLease();
-    const unwatchGeneration = GeneratedServiceGate.watch();
-    try {
-      GeneratedServiceGate.assert(generationAccount);
     if(!readingSessionGate.current(lease,requested.id)){return;}
-    const token = await Speech.stop('start'); GeneratedServiceGate.assert(generationAccount); if (token !== Speech.token) { return; }
+    const token = await Speech.stop('start'); if (token !== Speech.token) { return; }
     if(!readingSessionGate.current(lease,requested.id)){return;}
     await Library.bindAccountReadingSession(book, requested);
-    GeneratedServiceGate.assert(generationAccount);
     if (token !== Speech.token) { return; }
     if(!readingSessionGate.current(lease,requested.id)){return;}
     Speech.activeBookId = requested.id; Speech.activeBook = requested;
@@ -1542,7 +1545,7 @@ export class Speech {
       if(explicitImportedUse){
         const selected=await Speech.cast(requested.id);
         const pendingVoices=Speech.voicePromise;if(!pendingVoices)return;const voices=await pendingVoices;
-        const active=():boolean=>token===Speech.token&&GeneratedServiceGate.current(generationAccount)&&readingSessionGate.current(lease,requested.id);
+        const active=():boolean=>token===Speech.token&&readingSessionGate.current(lease,requested.id);
         for(const voice of voices){
           if(!active())return;
           if(voice.enabled!==false&&voice.autoDisabled!==true&&selected.roles.some((role:Role):boolean=>role.voice===voice.id&&(role.voiceSelection==='manual'||role.voiceSelection==='legacy'))){
@@ -1562,7 +1565,6 @@ export class Speech {
       Speech.activeBook = undefined; Speech.interruptionResume = undefined; Speech.activeBookId = ''; Speech.update('', false); await AudioBackground.stop(); await Speech.releaseFocus(token);
       if (token !== Speech.token) { return; } throw new Error((e as Error).message);
     }
-    } finally { unwatchGeneration(); }
   }
   private static async parts(book: Book, chapter: number, voices: Voice[], replacements: ReplacementRule[], startChapter: number, startParagraph: number, startCharacter: number): Promise<NarrationPart[]> {
     let cast = await Speech.cast(book.id); const segments = speechSegments(await BookTasks.chapter(book, chapter)); let turns: SpeechSegment[] = []; let recognized = false;
@@ -1616,7 +1618,7 @@ export class Speech {
     const started = Date.now();
     for (let attempt = 0; attempt < 3 && token === Speech.token && audioGen === Speech.audioGeneration && (!work || work.current()); attempt++) {
       try {
-        const result = await Speech.synthesize(part.display, part.voice, token, 0, audioGen, false, work);
+        const result = await Speech.synthesize(part.display, part.voice, token, 0, audioGen, false, work, undefined, true);
         console.info('JYBUFFER ready token=' + token + ' segment=' + part.turn.id + ' elapsedMs=' + (Date.now() - started)); return result;
       } catch (error) {
         if (token !== Speech.token || audioGen !== Speech.audioGeneration || (work && !work.current()) || part.voice.provider === 'local' || part.voice.nativeAdapter!==undefined || part.voice.nativeAuthentication!==undefined || (error as Error).message.endsWith('，已自动停用') || ((part.voice.provider==='legacy-tts'||part.voice.provider==='openai')&&voiceFailureStopsRetry((error as Error).message)) || (part.voice.provider === 'plugin' && pluginPermissionFailure((error as Error).message)) || attempt === 2) { throw new Error((error as Error).message); }
@@ -1702,8 +1704,8 @@ export class Speech {
             if (token !== Speech.token) { return; }
             console.info('JYSPEECH play session=' + token + ' chapter=' + chapter + ' segment=' + part.turn.id + ' voice=' + (part.voice.provider === 'system' ? part.voice.id : part.voice.provider) + ' rate=' + (part.role.speed || 1));
             book.lastRead = Date.now(); Library.progress(book).catch(() => {});
-            if (audioResult) { await Speech.fileAudio(audioResult, part.role.speed || 1, token); }
-            else { await Speech.system(part.display, part.voice, part.role.speed || 1, token); }
+            if (audioResult) { await Speech.fileAudio(audioResult, part.role.speed || 1, token, true); }
+            else { await Speech.system(part.display, part.voice, part.role.speed || 1, token, true); }
           } catch (error) {
             if (token !== Speech.token) { return; }
             console.info('JYSPEECH segment-failed session=' + token + ' chapter=' + chapter + ' segment=' + part.turn.id);

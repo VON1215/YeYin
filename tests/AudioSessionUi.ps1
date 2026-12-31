@@ -77,7 +77,7 @@ function Set-ReaderControls([string]$Device, [bool]$Visible) {
     throw "Reader controls did not become visible=$Visible"
 }
 function Start-ReaderApp([string]$Device) {
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 1200
 }
 function Find-LayoutNode($Roots, [string]$Id) {

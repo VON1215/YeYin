@@ -214,5 +214,5 @@ test('N118 device script covers four pushed personal-settings pages and the Read
   assert.ok(script.includes('$afterCounter -ne $beforeCounter'));
   assert.ok(script.includes('Wait-UiGone \'readerMore\' 8'), 'Reader script must verify the more sheet actually closed');
   assert.ok(script.includes('Wait-UiGone \'shelfStyleConfirm\' 8'));
-  assert.equal(script.includes('force-stop com.yueting.reader') || script.includes('force-stop com.yueting.reader'), true);
+  assert.equal(script.includes('force-stop com.yeyin.reader') || script.includes('force-stop com.yeyin.reader'), true);
 });

@@ -51,9 +51,9 @@ function Assert-Content($Actual,$Expected,[string]$Label) {
     }
 }
 function Restart-Reader {
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
     Start-Sleep -Milliseconds 400
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
     Start-Sleep -Seconds 3
     $nodes=Nodes
     if(-not ($nodes|Where-Object id -eq readerTapSurface)){
@@ -70,9 +70,9 @@ function Save-Screenshot([string]$Name) {
 
 # Use a long public fixture with a full chapter page; short fixture pages may
 # be intentionally kept top-aligned when they are the final page of a chapter.
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 700
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 $null=Wait-UiNode $Device 'shelfSearch' 15
 $null=Open-FixtureBook $Device 'punctuation-layout' 0
 Start-Sleep -Seconds 2

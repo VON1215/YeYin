@@ -96,7 +96,7 @@ function Wait-AppLanguageEntry([string]$Title, [string]$Summary, [int]$Seconds =
 }
 
 function Open-PersonalSettings {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-ReaderApp $Device | Out-Null
     $null = Wait-UiNode $Device 'shelfMenu' 20
     Click-UiNode $Device (Wait-UiNode $Device 'shelfMenu' 8) | Out-Null

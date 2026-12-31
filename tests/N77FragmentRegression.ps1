@@ -132,13 +132,13 @@ function Wait-ReaderMarker([string]$Needle, [string]$Label, [int]$Seconds = 15) 
 }
 
 # Install the synthetic fixture and restart on the existing simulator shelf.
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-& hdc -t $Device file send -b com.yueting.reader $fixture $remote | Out-Null
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+& hdc -t $Device file send -b com.yeyin.reader $fixture $remote | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote | Out-Null
 Start-Sleep -Seconds 3
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 700
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 1200
 $bookId = Open-FixtureBook $Device $title
 if (-not $bookId) { throw "Failed to open fragment fixture: $title" }

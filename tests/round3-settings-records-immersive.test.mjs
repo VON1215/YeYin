@@ -13,7 +13,11 @@ test('three pages extend actual layout at bottom only, compensate measured inset
   assert.match(src,page==='Settings'?/WindowStyle\.apply\('#00000000', t\.statusInk, '#00000000', t\.statusInk, true, this\.pageBacking\(\)\)/:/WindowStyle\.apply\('#00000000', t\.statusInk, '#00000000', t\.statusInk, true, t\.bg\)/,page);
   assert.match(src,/height\(WindowStyle.fullWindowLayout\(\) \? '100%' : \(this.navigationInset >= 0 \? LayoutPolicy.matchParent : '100%'\)\)/,page);
   assert.match(src,/ignoreLayoutSafeArea\(!WindowStyle.fullWindowLayout\(\) && this.navigationInset >= 0 \? \[LayoutSafeAreaType.SYSTEM\] : \[\], !WindowStyle.fullWindowLayout\(\) && this.navigationInset >= 0 \? \[LayoutSafeAreaEdge.BOTTOM\] : \[\]\)/,page);
-  assert.match(src,/bottom: Math.max\(0, this.navigationInset\)/,page);
+  if(page==='ReadingRecords'){
+    assert.match(src,/id\('readingRecordsList'\)[^\n]*\.contentEndOffset\(Math.max\(0, this.navigationInset\)\)/);
+    assert.doesNotMatch(src,/id\('readingRecordsPage'\)[^\n]*bottom:/);
+    assert.doesNotMatch(src,/Text\('阅读时长仅统计本机阅读页处于前台的时间'\)/);
+  }else{assert.match(src,/bottom: Math.max\(0, this.navigationInset\)/,page);}
   assert.match(src,/WindowStyle.cachedStatusBottomInset\(\)[\s\S]*?this.getUIContext\(\).px2vp\(inset\)/,page);
   assert.doesNotMatch(src,/setWindowLayoutFullScreen\(/,page);
  }

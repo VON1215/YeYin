@@ -11,9 +11,9 @@ function Save-ReadingShot([string]$Name) {
     & hdc -t $Device file recv "/data/local/tmp/$Name.jpeg" (Join-Path $ReportDirectory "$Name.jpeg") | Out-Null
 }
 function Start-ReaderApp() {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 700
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     $null=Wait-UiNode $Device 'shelfMenu' 20
 }
 function Scroll-RecordsTop() {
@@ -100,7 +100,7 @@ $null=Wait-UiNode $Device 'readerTapSurface' 15
 Start-Sleep -Seconds 5
 & hdc -t $Device shell uitest uiInput keyEvent Home | Out-Null
 Start-Sleep -Seconds 20
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 $null=Wait-UiNode $Device 'readerTapSurface' 15
 Start-Sleep -Seconds 2
 & hdc -t $Device shell uitest uiInput keyEvent Back | Out-Null

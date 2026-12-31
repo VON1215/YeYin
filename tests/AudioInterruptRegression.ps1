@@ -99,7 +99,7 @@ $nodeProcess = $null
 $rportAdded = $false
 try {
     & hdc -t $Device shell aa force-stop com.huawei.hmos.browser | Out-Null
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     $node = (Get-Command node -ErrorAction Stop).Source
     $nodeProcess = Start-Process -FilePath $node -ArgumentList @("`"$server`"", $Port) -PassThru -WindowStyle Hidden
     Start-Sleep -Milliseconds 800
@@ -109,7 +109,7 @@ try {
     $rportAdded = $true
 
     & hdc -t $Device shell hilog -r | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 1200
     $nodes = Get-UiNodes $Device
     $search = $nodes | Where-Object id -eq 'shelfSearch' | Select-Object -First 1
@@ -176,7 +176,7 @@ try {
         $log = Start-FocusInterrupt '/short' 'START SHORT TONE' $token
         if ($log -notmatch "JYSPEECH playerInterrupt token=$token event=1 force=0 hint=3") { throw 'Expected forced audio-focus STOP event was not logged' }
         Wait-BrowserButton 'TONE DONE' 8 | Out-Null
-        & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+        & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
         $log = Wait-JsPattern "JYSPEECH foreground session=$token interrupted=1 otherMedia=0" 12
         $log = Wait-JsPattern "JYSPEECH resumed session=$token time=" 8
         $log = Wait-ContinueAfterResume $token 12
@@ -190,7 +190,7 @@ try {
 
     & hdc -t $Device shell aa force-stop com.huawei.hmos.browser | Out-Null
     $log = Start-FocusInterrupt '/' 'START FOCUS TONE' $token
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     $log = Wait-JsPattern "JYSPEECH foreground session=$token interrupted=1 otherMedia=1" 12
     Start-Sleep -Milliseconds 1200
     $log = Get-JsLog
@@ -218,7 +218,7 @@ try {
     & hdc -t $Device shell hilog -r | Out-Null
     & hdc -t $Device shell aa start -a com.huawei.hmos.settings.MainAbility -b com.huawei.hmos.settings | Out-Null
     Start-Sleep -Milliseconds 800
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 1200
     $pausedLog = Get-JsLog
     if ($pausedLog -match 'JYSPEECH (resumed|audio bytes)|JYBUFFER consume|JYSPEECH playerInterrupt') { throw 'Manual pause was auto-resumed after returning to the app' }

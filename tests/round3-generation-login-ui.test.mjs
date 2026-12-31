@@ -51,39 +51,32 @@ test('logout, route exit, or rejected native account never let an old confirmati
  const invalid=helperFixture({gateValid:false});const accepted=invalid.request();await tick();invalid.decide(1);assert.equal(await accepted,false);assert.equal(invalid.logins,1);assert.equal(invalid.feedback.length,1);assert.equal(invalid.refreshes,0);
  const ended=helperFixture({delayedLogin:true});active=true;const pending=ended.request(()=>active);await tick();ended.decide(1);await tick();active=false;ended.finishLogin({phase:'authorized'});assert.equal(await pending,false);assert.equal(ended.feedback.length,0);
 });
-test('every reachable narration/preview/analysis/test UI entry gates generation and keeps edits/read-only operations ungated',()=>{
+test('ordinary reader/player narration no longer prompts Huawei login; independent preview and analysis retain it',()=>{
  const reader=read('pages/Reader'),player=read('pages/Player'),panel=read('components/ListeningPanel'),old=read('pages/Listening'),manager=read('pages/VoiceManager'),settings=read('pages/AnalysisSettings');
- for(const [source,name] of [[reader,'private async toggleSpeech()'],[reader,'private async startSpeechAndOpenPlayer()'],[reader,'private async listenFromPage()'],[reader,'private async skipFloatingSentence('],[player,'private async playSentence('],[player,'private async retryBlockedPluginVoice()'],[player,'private async togglePlayback()'],[panel,'private async analyzeCurrentChapter()'],[panel,'private async previewVoice('],[old,'private async analyzeCurrentChapter()'],[old,'private async previewVoice('],[manager,'private async preview('],[settings,'private async runTest()']]){
-  assert.match(block(source,name),/await (?:this\.(?:readerGenerationLogin|playerGenerationLogin)|requestGenerationLogin)\(/,name);
- }
+ for(const [source,name] of [[reader,'private async toggleSpeech()'],[reader,'private async startSpeechAndOpenPlayer()'],[reader,'private async listenFromPage()'],[reader,'private async skipFloatingSentence('],[player,'private async playSentence('],[player,'private async retryBlockedPluginVoice()'],[player,'private async togglePlayback()']]) assert.doesNotMatch(block(source,name),/GenerationLogin\(/,name);
+ for(const [source,name] of [[panel,'private async analyzeCurrentChapter()'],[panel,'private async previewVoice('],[old,'private async analyzeCurrentChapter()'],[old,'private async previewVoice('],[manager,'private async preview('],[settings,'private async runTest()']]) assert.match(block(source,name),/await requestGenerationLogin\(/,name);
  for(const [source,name] of [[panel,'private async saveRole()'],[old,'private async saveRole()'],[settings,'private async save()'],[settings,'private async refresh()']]) assert.doesNotMatch(block(source,name),/GenerationLogin\(/,name);
- assert.match(block(player,'private async togglePlayback()'),/Speech\.pause\(\)[\s\S]*?await this\.playerGenerationLogin\(/,'pause need not log in');
+ assert.match(block(player,'private async togglePlayback()'),/Speech\.pause\(\)[\s\S]*?if \(!active\(\)\)/);
 });
 
 function classFixture(source,names,context){
  vm.runInNewContext(stripTypeScriptTypes('class Fixture{'+names.map(n=>block(source,n)).join('\n')+'}\nglobalThis.Fixture=Fixture;'),context);
  return new context.Fixture();
 }
-test('actual Reader start-from-page request is single-flight and discards late login after route/position changes',async()=>{
- let finish,starts=0,prompts=0;
- const speech={activeBookId:'',sessionId:()=>1,async start(){starts++}};
- const requestGenerationLogin=async(_context,active)=>{prompts++;return await new Promise(r=>finish=r)&&active()};
- const ui=classFixture(read('pages/Reader'),['private async readerGenerationLogin()','private async listenFromPage()'],{Speech:speech,Library:{copyAccountReadingOwner(){}},requestGenerationLogin});
- Object.assign(ui,{pageVisible:true,readerDisposed:false,exitingReaderRoute:false,readerPreferenceEpoch:1,book:{id:'fixture',chapter:2,paragraph:3,character:0},generationLoginPending:false,controls:true,getUIContext:()=>({getHostContext:()=>({id:'fixture'})}),toast(){}});
- const p=ui.listenFromPage();await ui.listenFromPage();assert.equal(prompts,1);assert.equal(starts,0);
- ui.book.character=5;finish(true);await p;assert.equal(starts,0);assert.equal(ui.controls,true);
- const canceled=ui.listenFromPage();finish(false);await canceled;assert.equal(starts,0);
- const allowed=ui.listenFromPage();finish(true);await allowed;assert.equal(starts,1);assert.equal(ui.controls,false);
+test('actual Reader start-from-page works without Huawei login and respects route exit',async()=>{
+ let starts=[];const speech={async start(book,explicit){starts.push([book,explicit])}};
+ const ui=classFixture(read('pages/Reader'),['private async listenFromPage()'],{Speech:speech,Library:{copyAccountReadingOwner(){}},requestGenerationLogin:()=>{throw Error('must not request login')}});
+ Object.assign(ui,{pageVisible:true,readerDisposed:false,exitingReaderRoute:false,book:{id:'fixture',chapter:2,paragraph:3,character:5},controls:true,toast(){}});
+ await ui.listenFromPage();assert.equal(starts.length,1);assert.equal(starts[0][0].character,5);assert.equal(starts[0][1],true);assert.equal(ui.controls,false);
+ ui.exitingReaderRoute=true;await ui.listenFromPage();assert.equal(starts.length,1);
+ ui.exitingReaderRoute=false;ui.pageVisible=false;await ui.listenFromPage();assert.equal(starts.length,1);
 });
-test('actual Player sentence playback cannot start after user leaves or selects a different chapter while login is shown',async()=>{
- let finish,starts=[],prompts=0;
- const requestGenerationLogin=async(_context,active)=>{prompts++;return await new Promise(r=>finish=r)&&active()};
- const ui=classFixture(read('pages/Player'),['private async playerGenerationLogin(','private async playSentence('],{requestGenerationLogin,Speech:{async start(book){starts.push(book)}},Library:{copyAccountReadingOwner(){}}});
- Object.assign(ui,{loading:false,routeRetryPending:false,generationLoginPending:false,appAppearanceVisible:true,pageReady:true,returningToReader:false,book:{id:'fixture'},chapter:2,loadGeneration:3,sentences:[{paragraph:4,start:12}],getUIContext:()=>({getHostContext:()=>({})}),scrollToActive(){}});
- const p=ui.playSentence(0);await ui.playSentence(0);assert.equal(prompts,1);
- ui.loadGeneration++;finish(true);await p;assert.equal(starts.length,0);
- const denied=ui.playSentence(0);finish(false);await denied;assert.equal(starts.length,0);
- const accepted=ui.playSentence(0);finish(true);await accepted;assert.equal(starts.length,1);assert.equal(starts[0].chapter,2);assert.equal(starts[0].character,12);
+test('actual Player sentence playback works without Huawei login and refuses stale or hidden page',async()=>{
+ let starts=[];const ui=classFixture(read('pages/Player'),['private async playSentence('],{requestGenerationLogin:()=>{throw Error('must not request login')},Speech:{async start(book,explicit){starts.push([book,explicit])}},Library:{copyAccountReadingOwner(){}}});
+ Object.assign(ui,{loading:false,routeRetryPending:false,appAppearanceVisible:true,pageReady:true,returningToReader:false,book:{id:'fixture'},chapter:2,loadGeneration:3,sentences:[{paragraph:4,start:12}],scrollToActive(){}});
+ await ui.playSentence(0);assert.equal(starts.length,1);assert.equal(starts[0][0].chapter,2);assert.equal(starts[0][0].character,12);assert.equal(starts[0][1],true);
+ ui.appAppearanceVisible=false;await ui.playSentence(0);assert.equal(starts.length,1);
+ ui.appAppearanceVisible=true;ui.loading=true;await ui.playSentence(0);assert.equal(starts.length,1);
 });
 
 test('explicit account login surfaces native unavailability/errors without cancellation or stale-page feedback',async()=>{

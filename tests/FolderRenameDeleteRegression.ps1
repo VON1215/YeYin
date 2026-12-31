@@ -20,12 +20,12 @@ $KeepFilesLabel=Join-CodePoints @(0x539F,0x6587,0x4EF6,0x4ECD,0x4FDD,0x7559,0x57
 $ForbiddenLocalDeleteLabel=Join-CodePoints @(0x5220,0x9664,0x672C,0x5730,0x6587,0x4EF6) # delete local files
 $InvalidLongLabel=Join-CodePoints @(0x6587,0x4EF6,0x5939,0x540D,0x79F0,0x987B,0x4E3A,0x0020,0x0031,0xFF5E,0x0034,0x0030,0x0020,0x4E2A,0x5B57,0x7B26) # 1..40 characters
 function Fixture([string]$Case) {
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    $result=(& hdc -t $Device shell aa test -b com.yueting.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    $result=(& hdc -t $Device shell aa test -b com.yeyin.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
     $result|Set-Content (Join-Path $ReportDirectory "$Case.log")
     if($result -notmatch 'Tests run: 1, Failure: 0, Error: 0, Pass: 1'){throw "Folder rename/delete fixture failed: $Case"}
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
     Wait-UiNode $Device shelfMenu|Out-Null
 }
 function Snapshot([string]$Name) {

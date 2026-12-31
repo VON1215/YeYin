@@ -19,7 +19,7 @@ function Find-Text([string]$Text) {
     return @(Get-UiNodes $Device) | Where-Object { $_.text -eq $Text } | Select-Object -First 1
 }
 
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-ReaderApp $Device | Out-Null
 Start-Sleep -Milliseconds 1200
 $recent = $null

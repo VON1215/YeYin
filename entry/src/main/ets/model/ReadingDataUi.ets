@@ -18,10 +18,10 @@ export function readingDataNonzero(labels: string[], values: number[]): string {
   return parts.join(' · ');
 }
 export function readingDataCounts(s: ReadingDataArchiveSummary, language: string): string {
-  const labels = language === 'en' ? ['Books','Groups','Bookmarks','Notes','Rules','Preferences','Progress','Memberships','Rule switches','Deletion/reset records'] :
-    language === 'zh-Hant' ? ['書籍','分組','書籤','筆記','規則','偏好','進度','分組關聯','規則開關','刪除/重設記錄'] :
-      ['书籍','分组','书签','笔记','规则','偏好','进度','分组关联','规则开关','删除/重置记录'];
-  return readingDataNonzero(labels,[s.books,s.groups,s.marks,s.notes,s.rules,s.preferences,s.books?0:s.progress,s.groups?0:s.memberships,s.rules?0:s.ruleFlags,s.tombstones]);
+  const labels = language === 'en' ? ['Books','Groups','Bookmarks','Notes','Rules','Preferences','Progress','Memberships','Rule switches'] :
+    language === 'zh-Hant' ? ['書籍','分組','書籤','筆記','規則','偏好','進度','分組關聯','規則開關'] :
+      ['书籍','分组','书签','笔记','规则','偏好','进度','分组关联','规则开关'];
+  return readingDataNonzero(labels,[s.books,s.groups,s.marks,s.notes,s.rules,s.preferences,s.books?0:s.progress,s.groups?0:s.memberships,s.rules?0:s.ruleFlags]);
 }
 export function readingDataChanges(p: ReadingDataRestorePreview | ReadingDataRestoreResult, language: string): string {
   const b = p.books;
@@ -30,20 +30,16 @@ export function readingDataChanges(p: ReadingDataRestorePreview | ReadingDataRes
       ['进度','新增书签','新增笔记','更新标注','删除标注','书籍变更','分组变更','规则变更','偏好变更'];
   return readingDataNonzero(labels,[b?.progress||0,b?.addedMarks||0,b?.addedNotes||0,b?.updatedAnnotations||0,b?.removedAnnotations||0,b?.metadataChanges||0,p.organizationChanges,p.ruleChanges,p.preferenceChanges]);
 }
-export function readingDataPending(p: ReadingDataRestorePreview | ReadingDataRestoreResult, language: string): string {
-  const count = p.books?.pendingBooks || 0;
-  if (!count) { return ''; }
-  return readingDataLabel(language,'待匹配书籍 ','待匹配書籍 ','Pending books ')+count+
-    readingDataLabel(language,'（待原书）','（待原書）',' (source needed)');
+export function readingDataMergeReadyText(language: string): string {
+  return readingDataLabel(language,'可以合并','可以合併','Ready to merge');
 }
 export function readingDataPreviewText(p: ReadingDataRestorePreview, language: string): string {
   const lines: string[] = [];
   const counts = readingDataCounts(p.scope,language);
   const changes = readingDataChanges(p,language);
-  const pending = readingDataPending(p,language);
   if (counts) { lines.push(readingDataLabel(language,'备份：','備份：','Backup: ')+counts); }
   if (changes) { lines.push(readingDataLabel(language,'预计变更：','預計變更：','Planned changes: ')+changes); }
-  if (pending) { lines.push(pending); }
+  if (!lines.length && p.scope.tombstones > 0) { return readingDataMergeReadyText(language); }
   return lines.join('\n');
 }
 export function readingDataDomainNames(language: string): string[] {
@@ -75,8 +71,6 @@ export function readingDataResultText(s: ReadingDataRestoreResult, language: str
   const lines = [readingDataResultHeadline(s.complete,language)].concat(
     readingDataStatusDetails(readingDataDomainNames(language),readingDataDomainStates(s),s.complete,language));
   const changes = readingDataChanges(s,language);
-  const pending = readingDataPending(s,language);
   if (changes) { lines.push(changes); }
-  if (pending) { lines.push(pending); }
   return lines.join('\n');
 }

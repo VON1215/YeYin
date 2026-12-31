@@ -33,7 +33,7 @@ test('Player explicit retry waits for exact confirmation, starts preserved ancho
    const r=new ctx.Player();Object.assign(r,{routeRetryPending:false,appAppearanceVisible:true,pageReady:true,book:{id:'original'},loadGeneration:2,async playerGenerationLogin(active){return loginAllowed&&active()},getUIContext:()=>({getPromptAction:()=>({showDialog:({message})=>{prompts.push(message);return new Promise(res=>decision=res)}})})});
    return{r,starts,prompts,decide:index=>decision({index})};
  }
- const noAccount=make(false);await noAccount.r.retryBlockedPluginVoice();assert.equal(noAccount.prompts.length,0);assert.equal(noAccount.starts.length,0);
+ const noAccount=make(false);const accountIndependent=noAccount.r.retryBlockedPluginVoice();await new Promise(r=>setImmediate(r));assert.equal(noAccount.prompts.length,1);assert.equal(noAccount.starts.length,0);noAccount.decide(0);await accountIndependent;assert.equal(noAccount.starts.length,0);
  const f=make();const first=f.r.retryBlockedPluginVoice();await new Promise(r=>setImmediate(r));await f.r.retryBlockedPluginVoice();assert.equal(f.prompts.length,1);assert.equal(f.starts.length,0);f.decide(1);await first;assert.equal(f.starts.length,1);assert.equal(f.starts[0].character,5);
  const g=make();const denied=g.r.retryBlockedPluginVoice();await new Promise(r=>setImmediate(r));g.decide(0);await denied;assert.equal(g.starts.length,0);
  const h=make();const late=h.r.retryBlockedPluginVoice();await new Promise(r=>setImmediate(r));h.r.appAppearanceVisible=false;h.decide(1);await late;assert.equal(h.starts.length,0);

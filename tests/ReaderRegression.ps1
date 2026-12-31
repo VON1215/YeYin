@@ -11,14 +11,14 @@ function Get-Layout {
 }
 $fixture = Join-Path $PSScriptRoot 'fixtures\空白开头.txt'
 $id = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
-& hdc -t $Device file send -b com.yueting.reader $fixture /data/storage/el2/base/files/blank-prefix.txt
-& hdc -t $Device shell aa force-stop com.yueting.reader
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U /data/storage/el2/base/files/blank-prefix.txt
+& hdc -t $Device file send -b com.yeyin.reader $fixture /data/storage/el2/base/files/blank-prefix.txt
+& hdc -t $Device shell aa force-stop com.yeyin.reader
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U /data/storage/el2/base/files/blank-prefix.txt
 $deadline = [DateTime]::UtcNow.AddSeconds(15)
 do { $nodes = Get-Layout; if($nodes | Where-Object { $_.text -eq '已处理 1 本' }) { break } } while([DateTime]::UtcNow -lt $deadline)
 if(-not ($nodes | Where-Object { $_.text -eq '已处理 1 本' })) { throw 'Import did not finish successfully.' }
-& hdc -t $Device shell aa force-stop com.yueting.reader
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader
+& hdc -t $Device shell aa force-stop com.yeyin.reader
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader
 $deadline = [DateTime]::UtcNow.AddSeconds(12)
 do { $nodes = Get-Layout; if($nodes | Where-Object { $_.id -eq ('book_' + $id) }) { break } } while([DateTime]::UtcNow -lt $deadline)
 & devecocli ui click --device $Device --id ('book_' + $id)

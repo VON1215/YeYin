@@ -10,7 +10,7 @@ function load(){
  const src=fs.readFileSync(path,'utf8').replace(/^import\s+[\s\S]*?;\s*/gm,'').replace(/^export\s+/gm,'');
  const ctx={parseReadingBackup,parseProgressSync};
  vm.createContext(ctx);
- vm.runInContext(stripTypeScriptTypes(src)+'\nglobalThis.api={ReadingDataArchive,parseReadingDataArchive,canonicalReadingDataArchive,mergeReadingDataArchives,migrateReadingBackupV1,migrateProgressSyncV1,projectReadingDataGroups,projectReadingDataAnnotations,readingDataEntityFragments,assembleReadingDataEntityFragments};',ctx);
+ vm.runInContext(stripTypeScriptTypes(src)+'\nglobalThis.api={ReadingDataArchive,parseReadingDataArchive,canonicalReadingDataArchive,mergeReadingDataArchives,migrateReadingBackupV1,migrateProgressSyncV1,projectReadingDataGroups,projectReadingDataAnnotations,summarizeReadingDataArchive,readingDataEntityFragments,assembleReadingDataEntityFragments};',ctx);
  return ctx.api;
 }
 const A='a'.repeat(64),B='b'.repeat(64),C='c'.repeat(64);
@@ -122,4 +122,40 @@ test('explicit revisioned progress reset blocks stale anchors, preserves max lif
 test('v2 preserves fractional source offset produced by literal replacement anchors',()=>{
  const api=load();const source=archive({books:[book(A,4,{progress:progress({character:2.75}),marks:[mark(A+':1:2:2.75',{character:2.75})],notes:[note(A+':n',{character:1.25})]})]});
  const b=api.parseReadingDataArchive(JSON.stringify(source)).books[0];assert.equal(b.progress.character,2.75);assert.equal(b.marks[0].character,2.75);assert.equal(b.notes[0].character,1.25);
+});
+
+test('archive summary counts projected unique annotations without changing retained identities or tombstones',()=>{
+ const api=load(),deleted={deleted:true,chapter:0,paragraph:0,character:0,quote:'',text:'',revision:rev(2)};
+ const input=archive({books:[book(A,4,{marks:[mark(A+':m1'),mark(A+':m2'),mark(A+':m3',{character:4}),mark(A+':md',deleted)],notes:[note(A+':n1'),note(A+':n2'),note(A+':n3',{text:'different note'}),note(A+':nd',deleted)]}),book(A,5,{marks:[mark(A+':m4')]}),book(B,4,{marks:[mark(B+':m1')]})]});
+ const before=api.canonicalReadingDataArchive(input),summary=api.summarizeReadingDataArchive(input);
+ assert.equal(summary.marks,4);assert.equal(summary.notes,2);assert.equal(summary.tombstones,2);assert.equal(summary.books,3);
+ assert.equal(api.canonicalReadingDataArchive(input),before);
+});
+test('legacy snapshot createdAt never promotes stale progress or annotations over actual newer revisions; missing data supplements only',()=>{
+ const api=load();
+ const old={format:'yueting-reading-backup',version:1,createdAt:9999999,books:[
+  {id:A,parserVersion:4,...progress({lastRead:100,chapter:4,readMs:80}),marks:[{id:A+':mark1',chapter:1,paragraph:0,character:0,quote:'old'}],notes:[{id:A+':note1',chapter:1,paragraph:0,character:0,quote:'old',text:'stale'}]},
+  {id:B,parserVersion:4,...progress({lastRead:80}),marks:[],notes:[]}]};
+ const newest=archive({books:[book(A,4,{progress:progress({lastRead:200,chapter:0,readMs:60}),marks:[mark(A+':mark1',{chapter:0,paragraph:0,character:0,quote:'',revision:rev(3,writer1,300),deleted:true})],notes:[note(A+':note1',{text:'latest edit',revision:rev(2,writer1,200)})]})]});
+ const migrated=api.migrateReadingBackupV1(JSON.stringify(old));
+ for(const [left,right] of [[newest,migrated],[migrated,newest]]){
+  const result=plain(api.mergeReadingDataArchives(left,right));const a=result.books.find(b=>b.id===A);
+  assert.equal(a.progress.lastRead,200);assert.equal(a.progress.chapter,0);assert.equal(a.progress.readMs,80);
+  assert.equal(a.marks[0].deleted,true);assert.equal(a.notes[0].text,'latest edit');
+  assert.ok(result.books.some(b=>b.id===B),'omitted independent older book survives as supplement');
+ }
+});
+
+test('tombstone-only archive survives canonical export/parse and suppresses older groups, memberships and rules in either merge direction',()=>{
+ const api=load();
+ const stale=archive({groups:[group('g',{revision:rev(1)})],memberships:[member(A,'g',{revision:rev(1)})],rules:[rule('','x',{revision:rev(1)})]});
+ const deleted=archive({groups:[group('g',{deleted:true,name:'',revision:rev(2)})],memberships:[member(A,'',{deleted:true,revision:rev(2)})],rules:[rule('','x',{deleted:true,to:'',position:0,revision:rev(2)})]});
+ const restored=api.parseReadingDataArchive(api.canonicalReadingDataArchive(deleted));
+ const summary=api.summarizeReadingDataArchive(restored);
+ assert.equal(summary.tombstones,3);assert.equal(summary.books,0);assert.equal(summary.groups,0);assert.equal(summary.memberships,0);assert.equal(summary.rules,0);
+ for(const [left,right] of [[restored,stale],[stale,restored]]){
+  const result=api.mergeReadingDataArchives(left,right);
+  assert.equal(result.groups[0].deleted,true);assert.equal(result.memberships[0].deleted,true);assert.equal(result.rules[0].deleted,true);
+  assert.equal(api.projectReadingDataGroups(result).length,0);
+ }
 });

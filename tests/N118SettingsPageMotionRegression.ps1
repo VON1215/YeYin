@@ -54,7 +54,7 @@ function Assert-SettingsPushPage([string]$TargetId, [string]$Label) {
 function Open-PersonalSettings() {
     $nodes = @(Get-UiNodes $Device)
     if (-not ($nodes | Where-Object { [string]$_.id -eq 'shelfMenu' } | Select-Object -First 1)) {
-        & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+        & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
         Start-Sleep -Milliseconds 700
         Start-ReaderApp $Device
         $null = Wait-UiNode $Device 'shelfMenu' 20
@@ -68,7 +68,7 @@ function Open-PersonalSettings() {
 }
 
 # Cold start on the shelf, then open personal settings.
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 700
 Start-ReaderApp $Device
 $null = Wait-UiNode $Device 'shelfMenu' 20

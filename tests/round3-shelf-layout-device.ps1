@@ -17,11 +17,11 @@ $rich='06fb65c2dc7d5fbdab620c44158a29314cc91ed7312b822e04ea215b788dc864'
 $allowedBooks=@($manifest.all)+@($rich)
 $allowedCards=@($allowedBooks|ForEach-Object {'book_'+$_})+@($manifest.groups|ForEach-Object {'book_folder:group:'+$_})
 function Run-ExactFixture([string]$Case){
-  & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-  $output=(& hdc -t $Device shell aa test -b com.yueting.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class ('Round3ShelfLayoutFixture#'+$Case) -s timeout 120000 -w 130|Out-String)
+  & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+  $output=(& hdc -t $Device shell aa test -b com.yeyin.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class ('Round3ShelfLayoutFixture#'+$Case) -s timeout 120000 -w 130|Out-String)
   if($output -notmatch 'Tests run: 1, Failure: 0, Error: 0, Pass: 1'){throw 'Synthetic shelf fixture failed; see exact on-device test status.'}
-  & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-  & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+  & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+  & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
   Write-Output "Exact fixture passed: $Case"
 }
 if($Action -eq 'Prepare'){Run-ExactFixture 'prepareFiveRecentAndFolders';return}

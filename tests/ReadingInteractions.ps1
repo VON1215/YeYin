@@ -4,9 +4,9 @@ if ($env:YUETING_DISPOSABLE_EMULATOR -ne '1' -or $Device -notmatch '^(127\.0\.0\
 . (Join-Path $PSScriptRoot 'AudioSessionUi.ps1')
 $fixture = Join-Path $PSScriptRoot 'fixtures\山间来信.txt'
 $remote = '/data/storage/el2/base/files/reading-interactions.txt'
-& hdc -t $Device file send -b com.yueting.reader $fixture $remote | Out-Null
-& hdc -t $Device shell aa force-stop com.yueting.reader
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote
+& hdc -t $Device file send -b com.yeyin.reader $fixture $remote | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote
 $bookId = Open-FixtureBook $Device 'reading-interactions'
 Show-ReaderChrome $Device
 & devecocli ui click --device $Device --id readerCatalog

@@ -12,7 +12,7 @@ export default function narrationRegressionTest(): void {
     beforeAll(async () => {
       if (Library.context) { return; }
       const delegator = abilityDelegatorRegistry.getAbilityDelegator(); const monitor: abilityDelegatorRegistry.AbilityMonitor = { abilityName: 'EntryAbility' };
-      await delegator.addAbilityMonitor(monitor); await delegator.startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' });
+      await delegator.addAbilityMonitor(monitor); await delegator.startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' });
       const ability = await delegator.waitAbilityMonitor(monitor, 10000); await Library.init(ability.context); await delegator.removeAbilityMonitor(monitor);
     });
     it('startingMidSentenceReportsTheRequestedCharacterAnchor', 0, async () => {
@@ -44,7 +44,7 @@ export default function narrationRegressionTest(): void {
         const after = Speech.position.chapter * 10000 + Speech.position.paragraph * 100 + Speech.position.character;
         expect(failure).assertEqual(''); expect(Speech.playing).assertTrue(); expect(after > before).assertTrue();
         console.info('JYNARRATION background continued from=' + before + ' to=' + after);
-      } finally { await Speech.stop(); await pending; await abilityDelegatorRegistry.getAbilityDelegator().startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' }); }
+      } finally { await Speech.stop(); await pending; await abilityDelegatorRegistry.getAbilityDelegator().startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' }); }
     });
     it('previewOwnerIsIndependentOfSharedVoiceAndAllPluginProfilesHaveMetadata', 0, async () => {
       const voices = await Speech.voices(); const plugin = voices.filter((v) => v.provider === 'plugin');
@@ -74,7 +74,7 @@ export default function narrationRegressionTest(): void {
         while (!first && !failure && Date.now() < deadline) { await new Promise<void>((done) => setTimeout(done, 100)); }
         expect(failure).assertEqual(''); expect(first).assertEqual(paused); await Speech.stop(); await resumed;
         console.info('JYNARRATION long dialogue elapsedMs=' + (Date.now() - started) + ' positions=' + positions.size + ' resume=ok');
-      } finally { Speech.onPosition = undefined; await Speech.stop(); await pending; await delegator.startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' }); }
+      } finally { Speech.onPosition = undefined; await Speech.stop(); await pending; await delegator.startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' }); }
     });
     it('systemNarrationContinuesWithScreenOffAndPauseCanResume', 0, async () => {
       const voice = (await Speech.voices()).find((v) => v.provider === 'system'); expect(!!voice).assertTrue(); if (!voice) { return; }
@@ -94,7 +94,7 @@ export default function narrationRegressionTest(): void {
         await Speech.pause(); expect(Speech.playing).assertFalse(); expect(Speech.activeBookId).assertEqual(book.id);
         const resumed = Speech.toggle(book).catch((e: Error) => { failure = e.message; }); await new Promise<void>((done) => setTimeout(done, 1000));
         expect(Speech.playing).assertTrue(); await Speech.stop(); await resumed; expect(failure).assertEqual('');
-      } finally { await Speech.stop(); await pending; if (screenOff) { await delegator.executeShellCommand('uitest uiInput keyEvent Power', 5000); } await delegator.startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' }); }
+      } finally { await Speech.stop(); await pending; if (screenOff) { await delegator.executeShellCommand('uitest uiInput keyEvent Power', 5000); } await delegator.startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' }); }
     });
   });
 }

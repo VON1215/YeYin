@@ -16,7 +16,7 @@ function Wait-OnPage {
     do {$nodes=Get-UiNodes $Device;if($nodes|Where-Object text -eq '本书人物'){throw 'Unexpected navigation to listening page'};if(-not($nodes|Where-Object id -eq readerReturnToSpeech)){return}}while([DateTime]::UtcNow -lt $deadline)
     throw 'Playback did not align with visible page'
 }
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 500
 Start-ReaderApp $Device
 Wait-UiNode $Device 'shelfMenu' 15 | Out-Null

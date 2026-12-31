@@ -3,7 +3,6 @@ import { AppRouteName, AppRouteParams, AppRoutePort, BoundAppRoute } from '../na
 import { Library } from '../service/Library';
 import { BookTasks } from '../service/BookTasks';
 import { Speech } from '../service/Speech';
-import { requestGenerationLogin } from '../components/GenerationLoginAction';
 import { PunctuationModifier } from '../service/PunctuationModifier';
 import { SpeechSegment, speechSegments } from '../service/SpeechSegments';
 import { ReplacementStore } from '../service/ReplacementStore';
@@ -77,7 +76,6 @@ export struct PlayerBody {
   private loadGeneration: number = 0;
   private pendingStartIndex: number = -1;
   private routeRetryPending: boolean = false;
-  private generationLoginPending: boolean = false;
   private chapterNavigation: PlayerChapterNavigation = new PlayerChapterNavigation();
   private scrollTimer: number = -1;
   private resumeFollowTimer: number = -1;
@@ -571,20 +569,13 @@ export struct PlayerBody {
     }
     if (index !== this.activeIndex) { this.activeIndex = index; this.scrollToActive(); }
   }
-  private async playerGenerationLogin(active: () => boolean): Promise<boolean> {
-    if (this.generationLoginPending || !active()) { return false; }
-    this.generationLoginPending = true;
-    try { return await requestGenerationLogin(this.getUIContext(), active, (message: string): void => { this.notice = message; }); }
-    catch (_) { return false; }
-    finally { this.generationLoginPending = false; }
-  }
   private async playSentence(index: number, fromChapterStart: boolean = false): Promise<void> {
     if (this.loading || index < 0 || index >= this.sentences.length || this.routeRetryPending) { return; }
     const sentence = this.sentences[index];
     const id = this.book.id; const chapter = this.chapter; const generation = this.loadGeneration;
     const active = (): boolean => this.appAppearanceVisible && this.pageReady && !this.loading && !this.returningToReader &&
       this.book.id === id && this.chapter === chapter && this.loadGeneration === generation && this.sentences[index] === sentence;
-    if (!await this.playerGenerationLogin(active)) { return; }
+    if (!active()) { return; }
     const target = JSON.parse(JSON.stringify(this.book)) as Book;
     Library.copyAccountReadingOwner(this.book, target);
     target.chapter = this.chapter; target.paragraph = fromChapterStart ? 0 : sentence.paragraph; target.character = fromChapterStart ? 0 : sentence.start; target.lastRead = Date.now();
@@ -621,7 +612,7 @@ export struct PlayerBody {
     const id = this.book.id; const generation = this.loadGeneration;
     const active = (): boolean => this.appAppearanceVisible && this.pageReady && !this.returningToReader && this.book.id === id && this.loadGeneration === generation;
     try {
-      if (!await this.playerGenerationLogin(active)) { return; }
+      if (!active()) { return; }
       const target = await Speech.requestBlockedVoiceConsent(id, async (message: string): Promise<boolean> => {
         if (!active()) { return false; }
         const result = await this.getUIContext().getPromptAction().showDialog({
@@ -650,7 +641,7 @@ export struct PlayerBody {
         const id = this.book.id; const generation = this.loadGeneration; const chapter = this.chapter;
         const active = (): boolean => this.appAppearanceVisible && this.pageReady && !this.loading && !this.returningToReader &&
           this.book.id === id && this.chapter === chapter && this.loadGeneration === generation && this.sessionActive && this.isSameBook();
-        if (!await this.playerGenerationLogin(active)) { return; }
+        if (!active()) { return; }
         await Speech.toggle(this.book); return;
       }
       this.playSentence(this.activeIndex >= 0 ? this.activeIndex : 0);

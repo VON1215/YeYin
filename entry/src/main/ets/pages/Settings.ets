@@ -3,6 +3,7 @@ import { ReplacementRulesBackGate } from './ReplacementRules';
 import { SettingsIslandDestination } from '../components/SettingsIslandDestination';
 import { SettingsIslandParams, settingsIslandParams, knownSettingsIslandRoute } from '../model/SettingsIslandRoute';
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { picker, fileIo as fs } from '@kit.CoreFileKit';
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
@@ -576,6 +577,19 @@ export struct SettingsContent {
     }
   }
   private toast(text: string): void { this.getUIContext().getPromptAction().showToast({ message: text }); }
+  private async openCommunityGithub(): Promise<void> {
+    try { await (this.getUIContext().getHostContext() as common.UIAbilityContext).openLink('https://github.com/VON1215/YeYin', { appLinkingOnly: false }); }
+    catch (_) { this.toast(this.t('暂时无法打开GitHub')); }
+  }
+  private async openCommunityQq(): Promise<void> {
+    // Owner-provided official group share URL; opens only on the explicit user action.
+    try { await (this.getUIContext().getHostContext() as common.UIAbilityContext).openLink('https://qun.qq.com/universal-share/share?ac=1&authKey=sKbl8h36AwVd41iHFxFJVrKJKFmV7KbvTzK1WGMpsJXzTXyNXLclJVXnEA2QkUpb&busi_data=eyJncm91cENvZGUiOiIxMDcyNjI3NzEwIiwidG9rZW4iOiIxaTJidUs2ZnQwWm1IM3J4RG5lTUxTSFo4UnB4aHkxTk5WblZvZWFGQzRKakFwUlVmMHM5TG1CNW5nT0VxbjZYIiwidWluIjoiMTUzMzMyMTAyNyJ9&data=Tcu8GS7PycZtjd4u-xWwffLLQ0RPL6kdWAOqleVb_38_pNXd_2eYbDBehBgG_0oYn9UIaKo8feV3ngebRb1f3g&svctype=4&tempid=h5_group_info', { appLinkingOnly: false }); }
+    catch (_) { this.toast(this.t('暂时无法打开QQ群，可复制群号手动搜索')); }
+  }
+  private async copyCommunityQq(): Promise<void> {
+    try { await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, '1072627710')); this.toast(this.t('群号已复制')); }
+    catch (_) { this.toast(this.t('复制失败，请重试')); }
+  }
   private loginChanged(): void {
     if (!this.loginRequest) { this.loginVisible = false; this.loginUrl = ''; this.loginClosing = false; this.controller = undefined; return; }
     // Settings pages share AppStorage. Only the instance whose plugin button
@@ -913,6 +927,20 @@ export struct SettingsContent {
       Column({ space: 4 }) { Text(this.t(title)).fontSize(16).fontColor(this.tv().text); Text(this.t(subtitle)).fontSize(12).fontColor(this.tv().muted).maxLines(2) }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
     }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 56 }).backgroundColor(this.tv().surface).borderRadius(16).stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(action)
+  }
+  @Builder communityLinks() {
+    Row() { this.row('book-open', 'GitHub 仓库', 'VON1215/YeYin', () => this.openCommunityGithub()) }.id('settingsCommunityGithub').width('100%')
+    Row({ space: 4 }) {
+      Row({ space: 12 }) {
+        Row() { AppIcon({ name: 'list', iconSize: 20, themeKey: this.themeKey }) }.width(36).height(36).justifyContent(FlexAlign.Center)
+        Column({ space: 4 }) {
+          Text(this.t('QQ交流群')).fontSize(16).fontColor(this.tv().text)
+          Text('1072627710').fontSize(12).fontColor(this.tv().muted)
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
+      }.layoutWeight(1).constraintSize({ minHeight: 56 }).padding({ left: 12, right: 4, top: 10, bottom: 10 }).id('settingsCommunityQqOpen').accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('打开QQ群') + ' 1072627710').onClick(() => this.openCommunityQq())
+      Button(this.t('复制'), { type: ButtonType.Normal }).id('settingsCommunityQqCopy').height(48).constraintSize({ minWidth: 48 }).fontColor(this.tv().text).fontSize(14).backgroundColor(Color.Transparent).borderRadius(8).accessibilityText(this.t('复制群号')).onClick(() => this.copyCommunityQq())
+    }.padding({ right: 8 }).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
   }
   @Builder previewBook(item: ShelfPreviewShape) {
     Row().width(item.width).height(item.height).borderRadius(2).backgroundColor(this.tv().muted)
@@ -1321,6 +1349,7 @@ export struct SettingsContent {
                   }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 56 }).backgroundColor(this.tv().surface).borderRadius(16).stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(() => { this.openLanguagePicker(); }).id('appLanguageEntry')
                   Row() { this.row('settings-2', '应用外观', this.appearanceLabel(this.appearanceMode), () => this.openAppearancePicker()) }.id('appearanceEntry').width('100%')
                   Row() { this.row('book-open', '关于', '应用信息、隐私与开源许可', () => this.showAbout()) }.id('settingsAbout').width('100%')
+                  this.communityLinks()
                 }.id('personalSettingsList').width('100%').alignItems(HorizontalAlign.Center)
               }
               if (this.status) { Text(this.status).fontSize(12).fontColor(this.statusError ? this.tv().dangerText : this.tv().muted).width('100%').lineHeight(22) }

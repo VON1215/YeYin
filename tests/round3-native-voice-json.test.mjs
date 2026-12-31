@@ -96,7 +96,7 @@ test('one shared bounded scheduling path sends lease through actual player loade
  assert.match(speech,/import\s+\{\s*VoicePlaybackScheduler as AudioBuffer,\s*VoiceWorkLease\s*\}\s+from '\.\/VoicePlaybackScheduler'/);
  assert.match(speech,/buffer\.prefetch\([^\r\n]*\(work: VoiceWorkLease\)[^\r\n]*Speech\.prepareAudio\(part, token, [^,]+, work\)/);
  assert.match(speech,/buffer\.take\([^\r\n]*\(work: VoiceWorkLease\)[^\r\n]*Speech\.prepareAudio\(part, token, [^,]+, work\)/);
- assert.match(speech,/Speech\.synthesize\(part\.display, part\.voice, token, 0, audioGen, false, work\)/);
+ assert.match(speech,/Speech\.synthesize\(part\.display, part\.voice, token, 0, audioGen, false, work, undefined, true\)/);
  assert.match(speech,/Speech\.synthesizeNativeVoice\(voice,text,stillValid,work,clients,sampleScope\)/);
  const prepare=speech.slice(speech.indexOf('private static async prepareAudio('),speech.indexOf('private static async run('));
  assert.match(prepare,/part\.voice\.nativeAdapter!==undefined/);

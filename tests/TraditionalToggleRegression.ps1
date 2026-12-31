@@ -34,8 +34,8 @@ function Snap([string]$name){
     & hdc -t $Device file recv "/data/local/tmp/$name.jpeg" (Join-Path $ReportDirectory ($name+'.jpeg')) | Out-Null
 }
 function Open-Fixture {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote | Out-Null
     Start-Sleep -Milliseconds 1000
     $deadline=[DateTime]::UtcNow.AddSeconds(20)
     $recentId='recentBook_'+$bookId.Substring('book_'.Length)
@@ -47,7 +47,7 @@ function Open-Fixture {
     if($counter -notmatch '^\d+ / \d+$'){throw 'Whole-book page count did not become available'}
 }
 
-& hdc -t $Device file send -b com.yueting.reader $fixture $remote | Out-Null
+& hdc -t $Device file send -b com.yeyin.reader $fixture $remote | Out-Null
 Open-Fixture
 if([double](Get-RawUiAttributes $Device readerTopToolbar).opacity -gt 0.5){Invoke-ReadingTap $Device Center}
 Open-StylePanel
@@ -132,5 +132,5 @@ Wait-BodyContains '山风与书页' | Out-Null
 Open-Fixture
 $finalBody=Wait-BodyContains '山风与书页'
 if($finalBody -match '山風與書頁'){throw 'Traditional setting did not persist disabled after restart'}
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Write-Output 'PASS: Traditional option sits left of the font indicator, toggles local body display while preserving source page anchor, shows active state in light/night panels, persists on restart, and restores simplified text when off.'

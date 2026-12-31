@@ -10,7 +10,8 @@ test('pending-only backup is an importable operation, preview/result distinguish
  assert.match(backupSummaryText(pending,'zh-Hant',true),/已保留/);
  assert.match(backupSummaryText(pending,'en',false),/will be retained on this device/);
  assert.match(backupSummaryText(pending,'en',true),/retained on this device/);
- assert.match(backupSummaryText(pending,'en',true),/3 book records, 4 bookmarks, 5 notes/);
+ assert.match(backupSummaryText(pending,'en',true),/4 bookmarks, 5 notes/);
+ assert.doesNotMatch(backupSummaryText(pending,'en',true),/book records/);
  assert.match(backupSummaryText(pending,'en',true),/No fictional books|No placeholder books/);
  assert.equal(hasBackupChanges({...pending,pendingBooks:0,pendingMarks:0,pendingNotes:0}),false);
 });

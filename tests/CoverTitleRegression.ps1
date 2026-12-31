@@ -7,9 +7,9 @@ $fixture=Join-Path $PSScriptRoot 'fixtures\封面长书名.txt'
 $title='在山风和星光之间慢慢读完这本名字很长的书并且确认完整书名能够显示而不会被省略号截断的公开测试故事'
 $bookId=(Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
 $remote='/data/storage/el2/base/files/'+$title+'.txt'
-& hdc -t $Device file send -b com.yueting.reader $fixture $remote
-& hdc -t $Device shell aa force-stop com.yueting.reader
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote
+& hdc -t $Device file send -b com.yeyin.reader $fixture $remote
+& hdc -t $Device shell aa force-stop com.yeyin.reader
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote
 $deadline=[DateTime]::UtcNow.AddSeconds(20)
 do {$nodes=Get-UiNodes $Device;$cell=$nodes|Where-Object id -eq ('book_'+$bookId)|Select-Object -First 1}while(-not $cell -and [DateTime]::UtcNow -lt $deadline)
 if(-not $cell){throw 'Long-title fixture was not imported'}

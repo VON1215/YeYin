@@ -16,9 +16,9 @@ test('YeYin brand matches system labels in supported locales and about/terms tra
  assert.match(read('docs/privacy-and-data.md'),/^# 页音隐私政策/);
  assert.match(read('README.md'),/^# 页音 · YeYin/);
 });
-test('brand changes preserve existing app identity, backup directory, plugin ABI and exact preview rule',()=>{
+test('current brand and app identity preserve compatibility, backup directory, plugin ABI and exact preview rule',()=>{
  const app=read('AppScope/app.json5');
- assert.match(app,/"bundleName": "com\.yueting\.reader"/);assert.match(app,/"versionCode": 205/);
+ assert.match(app,/"bundleName": "com\.yeyin\.reader"/);assert.match(app,/"versionCode": 205/);
  assert.match(app,/"versionName": "0\.2\.5"/);
  assert.match(read('entry/src/main/ets/model/LocalBackupLocation.ts'),/encodeURIComponent\('阅听'\)/);
  assert.match(read('entry/src/main/resources/rawfile/qy-host.js'),/appName:'阅听'/);

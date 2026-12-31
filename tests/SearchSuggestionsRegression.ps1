@@ -53,9 +53,9 @@ function Wait-SearchStatus([int]$Seconds = 25) {
 
 # Fresh shelf -> public fixture chapter 1 -> page 2. The suggestions must describe
 # the page the reader is looking at, not a book-wide role or chapter list.
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 600
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 Start-Sleep -Seconds 5
 Wait-UiNode $Device 'shelfSearch' 20 | Out-Null
 $bookId = Open-FixtureBook -Device $Device -BookTitle 'punctuation-layout' -ChapterIndex 0

@@ -17,8 +17,8 @@ function Capture([string]$Name) {
     & hdc -t $Device file recv "/data/local/tmp/$Name.jpeg" (Join-Path $ReportDirectory "$Name.jpeg") | Out-Null
 }
 function ReopenReader {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     Start-Sleep -Seconds 2
     $recent = Nodes | Where-Object id -like 'recentBook_*' | Select-Object -First 1
     if (-not $recent) { throw 'Recent book missing after cold start' }

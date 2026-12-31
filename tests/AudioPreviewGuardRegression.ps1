@@ -36,7 +36,7 @@ function Assert-NoBlockedHint([string]$Label) {
 }
 
 try {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     & hdc -t $Device shell hilog -r | Out-Null
     Start-ReaderApp $Device
     $bookId = Open-FixtureBook $Device $BookTitle 0
@@ -103,7 +103,7 @@ try {
     Write-Output 'VoiceManager preview played concurrently while narration continued on the same token'
 
     # N113 check 3: with no narration session, role preview still plays and can be toggled off.
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 800
     & hdc -t $Device shell hilog -r | Out-Null
     Start-ReaderApp $Device
@@ -128,5 +128,5 @@ try {
     Save-RegressionLog 'audio-preview-idle.log' (Get-JsLog $Device)
     Write-Output "PASS: session $token kept playing through concurrent previews in Listening and VoiceManager; idle preview still played and toggled off."
 } finally {
-    try { & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null } catch {}
+    try { & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null } catch {}
 }

@@ -37,7 +37,7 @@ function Wait-For([scriptblock]$Condition, [string]$Message, [int]$Seconds=10) {
     throw $Message
 }
 
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 500
 Start-ReaderApp $Device
 Wait-UiNode $Device 'shelfMenu' 15 | Out-Null

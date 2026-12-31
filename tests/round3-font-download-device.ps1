@@ -188,8 +188,8 @@ try {
         if($VerifyRestart){
             # Optional: on isolated emulator only. Restart clears the process's
             # font registration cache, requiring the installed file to restore.
-            & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-            & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+            & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+            & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
         }
         Open-Fixture
         Open-FontList

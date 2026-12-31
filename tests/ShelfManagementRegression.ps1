@@ -14,12 +14,12 @@ $FixtureFolderName=Join-CodePoints @(0x6392,0x5E8F,0x56DE,0x5F52,0x2D,0x6587,0x4
 $FixtureFolderPattern='book_folder:*'+$FixtureFolderName
 $QueryLabel=Join-CodePoints @(0x6392,0x5E8F,0x56DE,0x5F52) # "paixu huigui", search text that surfaces the sorting fixture
 function Fixture([string]$Case) {
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    $result=(& hdc -t $Device shell aa test -b com.yueting.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    $result=(& hdc -t $Device shell aa test -b com.yeyin.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
     $result|Set-Content (Join-Path $ReportDirectory "$Case.log")
     if($result -notmatch 'Tests run: 1, Failure: 0, Error: 0, Pass: 1'){throw "Shelf management fixture failed: $Case"}
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
 }
 function Get-ScreenTexts { return @(Get-UiNodes $Device|ForEach-Object {$_.text}|Where-Object {$_}) }
 function Get-NodeTexts($Node) { return @((@($Node.text)+@(Expand-UiNodes $Node.children|ForEach-Object {$_.text}))|Where-Object {$_}) }

@@ -107,7 +107,7 @@ $themeByBg = @{
 }
 
 try {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 500
     Start-ReaderApp $Device
     $null = Open-FixtureBook $Device 'punctuation-layout' 0
@@ -260,7 +260,7 @@ try {
 finally {
     if (-not $restored -and $originalTheme) {
         try {
-            & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+            & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
             Start-Sleep -Milliseconds 500
             Start-ReaderApp $Device
             $null = Open-FixtureBook $Device 'punctuation-layout' 0

@@ -52,7 +52,7 @@ function Test-ClosedTimeout([string]$Label) {
     }
 }
 function Open-ReaderFromShelf {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-ReaderApp $Device | Out-Null
     $recent = Wait-UiNodeLike $Device 'recentBook_*' 15
     Click-UiNode $Device $recent | Out-Null

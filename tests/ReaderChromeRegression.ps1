@@ -162,7 +162,7 @@ function Reset-ToFirstPage {
     throw "Could not return to the first page; counter is $($counter.text)"
 }
 
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 & hdc -t $Device shell hilog -r | Out-Null
 Start-ReaderApp $Device
 
@@ -254,7 +254,7 @@ $finalClean = Wait-CleanState 'paper theme restored clean'
 Assert-Clean $finalClean 'paper theme restored clean'
 Shot 'n72-regression-restored-clean'
 
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 500
 Start-ReaderApp $Device
 $recent = $null

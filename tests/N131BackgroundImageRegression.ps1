@@ -81,7 +81,7 @@ $checkMark = [char]0x2713
 $originalTheme = 'readingTheme_paper'
 
 try {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 500
     Start-ReaderApp $Device
     $null = Open-FixtureBook $Device 'punctuation-layout' 0
@@ -122,7 +122,7 @@ try {
     Save-Shot 'n131-03-photo-active'
 
     # A cold start must restore the copied photo from ReadingStyle/Library.style.
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 500
     Start-ReaderApp $Device
     $null = Open-FixtureBook $Device 'punctuation-layout' 0
@@ -152,5 +152,5 @@ try {
     Close-MoreBackgrounds
     Write-Output 'N131 photo background device regression completed.'
 } finally {
-    try { & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null } catch {}
+    try { & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null } catch {}
 }

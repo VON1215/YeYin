@@ -12,7 +12,7 @@ function Has-Node([string]$Id) {
 }
 
 try {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     & hdc -t $Device shell hilog -r | Out-Null
     Start-ReaderApp $Device
     Wait-UiNode $Device 'shelfMenu' 15 | Out-Null
@@ -102,5 +102,5 @@ try {
     if (-not (Has-Node 'readerPageCounter')) { throw 'Reader page was lost after closing Listening panel' }
     Write-Output 'PASS: N44 in-page Listening panel, compact tappable role card with inline metadata, voice descriptions, inline role editor and independent preview.'
 } finally {
-    try { & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null } catch {}
+    try { & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null } catch {}
 }

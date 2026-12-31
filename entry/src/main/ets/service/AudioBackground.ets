@@ -56,7 +56,7 @@ export class AudioBackground {
   private static async ensureTask(generation: number): Promise<boolean> {
     if (generation !== AudioBackground.generation || !AudioBackground.session) { return false; }
     if (AudioBackground.running) { return true; }
-    const agent = await wantAgent.getWantAgent({ wants: [{ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' }], operationType: wantAgent.OperationType.START_ABILITY, requestCode: 0, wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG] });
+    const agent = await wantAgent.getWantAgent({ wants: [{ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' }], operationType: wantAgent.OperationType.START_ABILITY, requestCode: 0, wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG] });
     if (generation !== AudioBackground.generation) { return false; }
     await backgroundTaskManager.startBackgroundRunning(Library.context, backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, agent);
     AudioBackground.running = true;

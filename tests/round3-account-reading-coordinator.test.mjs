@@ -31,7 +31,7 @@ test('cloud enrollment marker and signed environment must match before any accou
     const h=fixture(options);assert.equal((await h.sync.status()).available,false);await assert.rejects(h.sync.setEnabled(true));assert.ok(!h.events.includes('activate'));assert.ok(!h.events.includes('exchange'));
   }
   const module=readFileSync(new URL('../entry/src/main/module.json5',import.meta.url),'utf8');
-  assert.match(module,/"name"\s*:\s*"yuetingAccountReadingCloud"\s*,\s*"value"\s*:\s*"production-v2"/, 'only the release registration is armed after production deployment');
+  assert.match(module,/"name"\s*:\s*"yuetingAccountReadingCloud"\s*,\s*"value"\s*:\s*"production-v2"/, 'new app has its own authorized production deployment');
 });
 
 test('older grants, foreign accounts and WebDAV remain mutually exclusive; disable is explicit and clears old grants',async()=>{

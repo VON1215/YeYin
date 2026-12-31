@@ -22,11 +22,11 @@ function Save-Shot([string]$Name) {
     & hdc -t $Device file recv "/data/local/tmp/$Name" (Join-Path $ReportDirectory $Name) | Out-Null
 }
 function Stop-App {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 500
 }
 function Start-Shelf {
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     $null = Wait-UiNode $Device 'shelfSearch' 18
     Start-Sleep -Milliseconds 1300
 }
@@ -127,8 +127,8 @@ if (-not ($state.Titles | Where-Object text -eq 'author-public-sample')) {
     $source = Join-Path $PSScriptRoot 'fixtures\author-public-sample.txt'
     $remote = '/data/storage/el2/base/files/author-public-sample.txt'
     Stop-App
-    & hdc -t $Device file send -b com.yueting.reader $source $remote | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote | Out-Null
+    & hdc -t $Device file send -b com.yeyin.reader $source $remote | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote | Out-Null
     $null = Wait-UiNode $Device 'shelfSearch' 18
     Start-Sleep -Milliseconds 1500
 }

@@ -30,8 +30,8 @@ do {$nodes=Nodes;$counter=(Node $nodes readerPageCounter).text;if($counter -matc
 if($counter -notmatch '^\d+ / \d+$'){throw 'Whole-book count failed after margin changes'}
 & hdc -t $Device shell snapshot_display -f /data/local/tmp/edge-margins.jpeg|Out-Null
 & hdc -t $Device file recv /data/local/tmp/edge-margins.jpeg (Join-Path $ReportDirectory 'edge-margins.jpeg')|Out-Null
-& hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
 $recent=$null
 $deadline=[DateTime]::UtcNow.AddSeconds(10)
 do {$recent=Nodes|Where-Object id -like 'recentBook_*'|Select-Object -First 1}while(-not $recent -and [DateTime]::UtcNow -lt $deadline)

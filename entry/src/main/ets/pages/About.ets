@@ -192,7 +192,7 @@ export struct AboutContent {
             Text(this.t('插件及资源下载')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
             Text(this.t('网络插件可能向其声明并获准的服务发送请求，登录由相应第三方提供，取消登录不影响本地阅读。字体或模型下载会访问相应资源来源。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
             Text(this.t('华为账号通过系统服务授权；账号授权不代表开启同步。应用内不持久化保存登录凭据，仅保存主动授权后的本地恢复许可，以及系统直接返回账号标识时生成的不可逆摘要，用于验证是否同一账号。无法确认同一账号时，旧华为云自动同步许可不再使用。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
-            Text(this.t('使用朗读（含系统与离线音色）、试听及AI人物分析等生成合成功能前，需完成华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件，退出登录或授权失效后停止相关功能。基本阅读无需登录。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
+            Text(this.t('基本阅读和普通听书（含多角色朗读、系统、离线及用户已授权音色）无需华为账号登录。独立试听与AI人物分析仍需华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件。退出登录或授权失效停止需账号的功能。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('头像与昵称由系统单独授权，仅用于本次账号资料显示，不加入备份或同步；清除本地授权后立即不再显示。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('华为云空间阅读同步默认关闭。服务开通后，经独立授权并打开系统云空间同步开关，在同一华为账号的设备间同步书籍标识、解析版本、阅读位置、最近阅读时间、阅读时长、随机安装标识及去重键（含恢复的阅读数据）；不上传原书、正文、标注、设置、路径或凭据。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('WebDAV 默认手动同步。你自行配置服务器；完整同步含书架、阅读与听书数据、书签笔记及引文、规则和偏好。下载后需确认合并，设置另行选择恢复。JSON 备份未加密，本机文件路径、插件和认证凭据不作为备份内容。华为账号授权与WebDAV同步相互独立。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')

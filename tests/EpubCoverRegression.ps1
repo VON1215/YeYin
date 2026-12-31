@@ -6,14 +6,14 @@ New-Item -ItemType Directory -Path $ReportDirectory -Force | Out-Null
 $fixture=Join-Path $PSScriptRoot 'fixtures\封面测试.epub'
 $id='epubCover_'+(Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
 function Run-CoverFixture([string]$Case) {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    $result=(& hdc -t $Device shell aa test -b com.yueting.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    $result=(& hdc -t $Device shell aa test -b com.yeyin.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
     if($result -notmatch 'Tests run: 1, Failure: 0, Error: 0, Pass: 1'){throw "EPUB fixture failed: $Case"}
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 }
 try {
-    & hdc -t $Device file send -b com.yueting.reader $fixture /data/storage/el2/base/files/thumbnail-fixture.epub | Out-Null
+    & hdc -t $Device file send -b com.yeyin.reader $fixture /data/storage/el2/base/files/thumbnail-fixture.epub | Out-Null
     Run-CoverFixture 'prepareEpubCoverFolder'
     foreach($cycle in 1..5) {
         $folder=Get-UiNodes $Device|Where-Object id -like 'book_folder:*epub-cover-ui-regression'|Select-Object -First 1

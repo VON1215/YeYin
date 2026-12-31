@@ -28,6 +28,14 @@ export const APP_LANGUAGE_OPTIONS: AppLanguageOption[] = [
 ];
 
 const TRANSLATIONS: Record<string, Translation> = {
+  'GitHub 仓库': { zhHant: 'GitHub 儲存庫', en: 'GitHub repository' },
+  'QQ交流群': { zhHant: 'QQ 交流群', en: 'QQ community' },
+  '打开QQ群': { zhHant: '開啟 QQ 群組', en: 'Open QQ group' },
+  '复制群号': { zhHant: '複製群號', en: 'Copy group number' },
+  '群号已复制': { zhHant: '群號已複製', en: 'Group number copied' },
+  '暂时无法打开GitHub': { zhHant: '暫時無法開啟 GitHub', en: 'Unable to open GitHub' },
+  '暂时无法打开QQ群，可复制群号手动搜索': { zhHant: '暫時無法開啟 QQ 群組，可複製群號手動搜尋', en: 'Unable to open the QQ group. Copy the group number to search manually.' },
+  '复制失败，请重试': { zhHant: '複製失敗，請重試', en: 'Copy failed. Try again.' },
   "显示头像与昵称": { zhHant: "顯示頭像與暱稱", en: "Show avatar and nickname" },
   "是否显示华为账号头像与昵称？": { zhHant: "是否顯示華為帳號頭像與暱稱？", en: "Show your HUAWEI ID avatar and nickname?" },
   "经系统单独授权后，头像与昵称仅用于个人设置显示，不保存为备份，不影响登录或同步。": { zhHant: "經系統單獨授權後，頭像與暱稱僅用於個人設定顯示，不儲存為備份，不影響登入或同步。", en: "With separate system permission, the avatar and nickname are displayed only in Personal Settings. They are not backed up and do not affect sign-in or sync." },
@@ -116,7 +124,7 @@ const TRANSLATIONS: Record<string, Translation> = {
   '华为账号已变化，请重新登录': { zhHant: '華為帳號已變更，請重新登入', en: 'HUAWEI ID has changed. Please sign in again.' },
   '本地授权清除未保存，请重试': { zhHant: '本機授權清除未儲存，請重試', en: 'Local authorization clearing could not be saved. Please try again.' },
   '仅清除此应用内本地授权及恢复许可，并关闭华为自动同步，不退出系统华为账号，也不删除本地阅读数据。': { zhHant: '僅清除此應用程式的本機授權與恢復許可，並關閉華為自動同步；不登出系統華為帳號，也不刪除本機閱讀資料。', en: 'Clears this app’s local authorization and recovery permission and disables HUAWEI auto-sync. It does not sign out of your system HUAWEI ID or delete local reading data.' },
-  '使用朗读（含系统与离线音色）、试听及AI人物分析等生成合成功能前，需完成华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件，退出登录或授权失效后停止相关功能。基本阅读无需登录。': { zhHant: '使用朗讀（含系統與離線音色）、試聽及AI人物分析等生成合成功能前，需完成華為帳號登入。帳號狀態由系統查驗；頁音不單獨取得手機號碼或身分證件，登出或授權失效後停止相關功能。基本閱讀無需登入。', en: 'Sign in to your HUAWEI ID before using narration (including system and offline voices), voice previews, AI character analysis or other generative features. The system verifies account status. YeYin does not separately collect phone numbers or identity documents. Signing out or losing authorization stops those features. Basic reading does not require sign-in.' },
+  '基本阅读和普通听书（含多角色朗读、系统、离线及用户已授权音色）无需华为账号登录。独立试听与AI人物分析仍需华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件。退出登录或授权失效停止需账号的功能。': { zhHant: '基本閱讀和普通聽書（含多角色朗讀、系統、離線及使用者已授權音色）無需華為帳號登入。獨立試聽與AI人物分析仍需華為帳號登入。帳號狀態由系統查驗；頁音不單獨取得手機號碼或身分證件。登出或授權失效停止需帳號的功能。', en: 'Basic reading and ordinary narration, including multi-voice playback, system, offline and user-authorized voices, do not require a HUAWEI ID. Standalone voice previews and AI character analysis still require sign-in. The system verifies account status. YeYin does not separately collect phone numbers or identity documents. Signing out or losing authorization stops account-required features.' },
   '华为账号通过系统服务授权；账号授权不代表开启同步。应用内不持久化保存登录凭据，仅保存主动授权后的本地恢复许可，以及系统直接返回账号标识时生成的不可逆摘要，用于验证是否同一账号。无法确认同一账号时，旧华为云自动同步许可不再使用。': { zhHant: '華為帳號透過系統服務授權；帳號授權不代表開啟同步。應用程式不持久儲存登入憑證，僅儲存主動授權後的本機恢復許可，以及系統直接傳回帳號識別碼時產生的不可逆摘要，以確認是否為同一帳號。無法確認同一帳號時，不再使用原華為雲自動同步許可。', en: 'HUAWEI ID is authorized by the system service; authorization does not enable sync. The app does not persist sign-in credentials. It saves only the local recovery permission after explicit authorization and, when the system directly returns an account identifier, an irreversible digest to check whether it is the same account. If this cannot be confirmed, the previous HUAWEI cloud auto-sync permission is not reused.' },
   '华为账号': { zhHant: '華為帳號', en: 'HUAWEI ID' },
   '未登录华为账号': { zhHant: '未登入華為帳號', en: 'Not signed in with HUAWEI ID' },

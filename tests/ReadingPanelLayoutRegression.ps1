@@ -65,7 +65,7 @@ function Assert-IconOnlyAction([string]$Id, [string]$Label) {
     Write-Output "N46 ${Id}: icon-only, accessibleName=$Label (source binding verified), hit=${width}x${height}px"
 }
 
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-ReaderApp $Device
 $null = Open-FixtureBook $Device 'punctuation-layout' 0
 Set-ReaderControls $Device $true

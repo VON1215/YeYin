@@ -51,7 +51,7 @@ $nodeProcess = $null
 $rportAdded = $false
 try {
     & hdc -t $Device shell aa force-stop com.huawei.hmos.browser | Out-Null
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     $node = (Get-Command node -ErrorAction Stop).Source
     $nodeProcess = Start-Process -FilePath $node -ArgumentList @("`"$server`"", $Port) -PassThru -WindowStyle Hidden
     Start-Sleep -Milliseconds 800

@@ -4,12 +4,12 @@ New-Item -ItemType Directory -Path $ReportDirectory -Force | Out-Null
 
 . (Join-Path $PSScriptRoot 'DeviceUi.ps1')
 function Fixture([string]$Case) {
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    $result=(& hdc -t $Device shell aa test -b com.yueting.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    $result=(& hdc -t $Device shell aa test -b com.yeyin.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
     $result|Set-Content (Join-Path $ReportDirectory "$Case.log")
     if($result -notmatch 'Tests run: 1, Failure: 0, Error: 0, Pass: 1'){throw "Sorting fixture failed: $Case"}
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
 }
 function Sort-Mode([string]$Mode) {
     & devecocli ui click --device $Device --id shelfMenu|Out-Null
@@ -39,8 +39,8 @@ try {
     Click-UiNode $Device (Get-UiNodes $Device|Where-Object id -eq shelfBack|Select-Object -First 1)
     Search-Fixture
     Assert-Titles @('排序回归-第10册','排序回归-第2册','排序回归-文件夹')
-    & hdc -t $Device shell aa force-stop com.yueting.reader|Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader|Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader|Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader|Out-Null
     Search-Fixture
     Assert-Titles @('排序回归-第10册','排序回归-第2册','排序回归-文件夹')
     Enter-Folder

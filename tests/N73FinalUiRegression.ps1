@@ -243,7 +243,7 @@ function Click-Id([string]$Id) {
 }
 
 function Start-AtShelf {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 700
     Start-ReaderApp $Device | Out-Null
     $null = Wait-UiNode $Device 'shelfMenu' 20

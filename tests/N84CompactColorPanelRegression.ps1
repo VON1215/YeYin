@@ -104,7 +104,7 @@ function Pick-Brightness([double]$Y) {
     Start-Sleep -Milliseconds 350
 }
 
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 500
 Start-ReaderApp $Device
 Wait-UiNode $Device 'shelfMenu' 15 | Out-Null

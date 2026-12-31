@@ -7,8 +7,8 @@ $fixture=Join-Path $ReportDirectory 'chapter-benchmark.txt'
 $id='book_'+(Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
 $before=(Get-UiNodes $Device|Where-Object id -eq readerPageCounter|Select-Object -First 1).text
 if($before -notmatch '^\d+ / \d+$'){throw 'Open the completed chapter benchmark before testing restart'}
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     $nodes=Get-UiNodes $Device
     $deadline=[DateTime]::UtcNow.AddSeconds(15)
     do {
@@ -32,7 +32,7 @@ if($before -notmatch '^\d+ / \d+$'){throw 'Open the completed chapter benchmark 
 $deadline=[DateTime]::UtcNow.AddSeconds(12)
 do {$after=(Get-UiNodes $Device|Where-Object id -eq readerPageCounter|Select-Object -First 1).text}while($after -notmatch '^\d+ / \d+$' -and [DateTime]::UtcNow -lt $deadline)
 if($before -ne $after){throw "Whole-book counter changed after restart: $before -> $after"}
-$processId=(& hdc -t $Device shell pidof com.yueting.reader|Out-String).Trim()
+$processId=(& hdc -t $Device shell pidof com.yeyin.reader|Out-String).Trim()
 $trace=(& hdc -t $Device shell hilog -x|Select-String ('\b'+$processId+'\b.*JYPERF pagination-restored')|ForEach-Object Line)
 $trace|Set-Content (Join-Path $ReportDirectory 'page-counter-restore-trace.log')
 if(($trace -join '') -notmatch 'known=40 chapters=40'){throw 'Restart did not restore all forty cached chapter counts'}

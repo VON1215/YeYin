@@ -5,10 +5,10 @@ import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import * as location from '../entry/src/main/ets/model/LocalBackupLocation.ts';
 const service=fs.readFileSync(new URL('../entry/src/main/ets/service/LocalBackupLocationPicker.ets',import.meta.url),'utf8').replace(/^import[^;]+;/gm,'').replace(/^export /gm,'');
-const ctx={abilityInfo:{bundleName:'com.yueting.reader'}};
-const root='file://docs/storage/Users/currentUser/Download/com.yueting.reader';
+const ctx={abilityInfo:{bundleName:'com.yeyin.reader'}};
+const root='file://docs/storage/Users/currentUser/Download/com.yeyin.reader';
 const child=root+'/%E5%A4%87%E4%BB%BD';
-const path='/storage/Users/currentUser/Download/com.yueting.reader';
+const path='/storage/Users/currentUser/Download/com.yeyin.reader';
 const subpath=path+'/\u5907\u4efd';
 const error=code=>Object.assign(new Error('synthetic error'),{code});
 function fixture(download,standard,{existing='missing',rootType='directory',mkdirError,afterDownload=()=>{}}={}){
@@ -36,7 +36,7 @@ test('existing child directory reused; collision file/symbolic link/denied acces
  }
 });
 test('unexpected URI, malicious paths, wrong root type or multiple roots only use ordinary DEFAULT fallback',async()=>{
- for(const result of [[],[root,root],[root+'/extra'],[root+'?query=x'],[root+'#fragment'],[root.replace('com.yueting.reader','com.other.app')],[root.replace('com.yueting.reader','%2e%2e/other')],[root.replace('docs','else')],error(13900012)]){
+ for(const result of [[],[root,root],[root+'/extra'],[root+'?query=x'],[root+'#fragment'],[root.replace('com.yeyin.reader','com.other.app')],[root.replace('com.yeyin.reader','com.yueting.reader')],[root.replace('com.yeyin.reader','%2e%2e/other')],[root.replace('docs','else')],error(13900012)]){
   const h=fixture([result],[[]]);await h.api.save(ctx,options(),()=>true);assert.deepEqual(h.stats,[]);assert.deepEqual(h.created,[]);assert.equal(h.calls[1].defaultFilePathUri,location.DEFAULT_LOCAL_BACKUP_DIRECTORY);
  }
  for(const rootType of ['link','file','denied']){

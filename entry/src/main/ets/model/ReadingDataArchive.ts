@@ -360,8 +360,9 @@ export function summarizeReadingDataArchive(archive: ReadingDataArchive): Readin
   const a = parseReadingDataArchive(JSON.stringify(archive)); const s = new ReadingDataArchiveSummary();
   s.books = a.books.length; s.preferences = a.preferences.length; s.ruleFlags = a.globalRulesEnabled.length;
   for (const b of a.books) { if (b.metadata) { s.metadata++; } if (b.progress) { s.progress++; } if (b.progressReset) { s.tombstones++; }
-    for (const m of b.marks) { if (m.deleted) { s.tombstones++; } else { s.marks++; } }
-    for (const n of b.notes) { if (n.deleted) { s.tombstones++; } else { s.notes++; } } }
+    const projected = projectReadingDataAnnotations(b); s.marks += projected.marks.length; s.notes += projected.notes.length;
+    for (const m of b.marks) { if (m.deleted) { s.tombstones++; } }
+    for (const n of b.notes) { if (n.deleted) { s.tombstones++; } } }
   for (const g of a.groups) { if (g.deleted) { s.tombstones++; } else { s.groups++; } }
   for (const m of a.memberships) { if (m.deleted) { s.tombstones++; } else { s.memberships++; } }
   for (const r of a.rules) { if (r.deleted) { s.tombstones++; } else { s.rules++; } }

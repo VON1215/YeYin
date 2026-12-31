@@ -57,8 +57,8 @@ function Choose-Font([string]$id,[string]$label){
     Wait-UiNode $Device readingStylePanel | Out-Null
 }
 function Open-Fixture {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote | Out-Null
     Start-Sleep -Milliseconds 1000
     $deadline=[DateTime]::UtcNow.AddSeconds(20)
     $recentId='recentBook_'+$bookId.Substring('book_'.Length)
@@ -85,7 +85,7 @@ function Count-BodyDifference([string]$first,[string]$second){
 }
 
 if(-not (Test-Path -LiteralPath $ReportDirectory)){New-Item -ItemType Directory -Path $ReportDirectory | Out-Null}
-& hdc -t $Device file send -b com.yueting.reader $fixture $remote | Out-Null
+& hdc -t $Device file send -b com.yeyin.reader $fixture $remote | Out-Null
 Open-Fixture
 
 # Start from the system face so the run is repeatable even after a previous selection.
@@ -211,5 +211,5 @@ Open-FontList
 if((Get-RawUiAttributes $Device readerFontOption_system).backgroundColor -eq (Get-RawUiAttributes $Device readerFontOption_harmony-sc).backgroundColor){throw 'System font did not restore as active after restart'}
 if((Get-RawUiAttributes $Device readerFontOption_system).backgroundColor -ne $systemBg){throw 'Restored default surface differs from initial state'}
 & devecocli ui click --device $Device --id readingStyleClose | Out-Null
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Write-Output "PASS: N27 lists five installed fonts, selects every face with preserved text/page, visibly renders Noto JP body (${pixelDifference} sampled pixels changed), distinguishes light/night selection, restores system font, and persists both choices across restart."

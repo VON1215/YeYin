@@ -502,7 +502,7 @@ export struct ReadingRecordsBody {
       Stack() {
         List({ space: 8 }) {
           LazyForEach(this.recordSource, (record: ReadingRecord, index: number) => { ListItem() { this.recordCard(record, index) } }, (record: ReadingRecord, index: number) => record.book.id + ':' + index + ':' + record.readMs + ':' + record.progressBp + ':' + record.book.lastRead + ':' + record.marks + ':' + record.notes)
-        }.cachedCount(2).id('readingRecordsList').height('100%').width('100%').padding({ top: 8 }).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
+        }.cachedCount(2).id('readingRecordsList').height('100%').width('100%').padding({ top: 8 }).contentEndOffset(Math.max(0, this.navigationInset)).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
         if (this.loading && !this.records.length) {
           Column({ space: 8 }) { LoadingProgress().width(28).height(28).color(this.tv().accent); Text('正在读取历史记录').fontSize(13).fontColor(this.tv().muted) }.width('100%').height('100%').justifyContent(FlexAlign.Center)
         } else if (this.error) {
@@ -514,8 +514,7 @@ export struct ReadingRecordsBody {
           this.emptyView()
         }
       }.width('100%').layoutWeight(1)
-      Text('阅读时长仅统计本机阅读页处于前台的时间').fontSize(12).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center).padding({ top: 8, bottom: 8 })
-    }.id('readingRecordsPage').width('100%').height('100%').padding({ left: 16, right: 16, top: (WindowStyle.fullWindowLayout() ? this.getUIContext().px2vp(WindowStyle.cachedStatusTopInset()) : 0), bottom: Math.max(0, this.navigationInset) }).backgroundColor(this.tv().bg)
+    }.id('readingRecordsPage').width('100%').height('100%').padding({ left: 16, right: 16, top: (WindowStyle.fullWindowLayout() ? this.getUIContext().px2vp(WindowStyle.cachedStatusTopInset()) : 0) }).backgroundColor(this.tv().bg)
       .bindSheet($$this.showAnnotationSheet, this.annotationDetails(this.detailRecord, this.detailIndex), {
         height: '80%', showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
         maskColor: Color.Transparent, backgroundColor: Color.Transparent, mode: SheetMode.EMBEDDED,

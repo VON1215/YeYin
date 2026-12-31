@@ -5,10 +5,10 @@ New-Item -ItemType Directory -Path $ReportDirectory -Force | Out-Null
 . (Join-Path $PSScriptRoot 'AudioSessionUi.ps1')
 $fixture=Join-Path $PSScriptRoot 'fixtures\标点排版公开样本.txt'
 $remote='/data/storage/el2/base/files/punctuation-layout.txt'
-& hdc -t $Device file send -b com.yueting.reader $fixture $remote | Out-Null
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device file send -b com.yeyin.reader $fixture $remote | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 & hdc -t $Device shell hilog -r | Out-Null
-& hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader -U $remote | Out-Null
+& hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader -U $remote | Out-Null
 Start-Sleep -Seconds 2
 $bookId = Open-FixtureBook $Device 'punctuation-layout' 0
 $deadline=[DateTime]::UtcNow.AddSeconds(30)

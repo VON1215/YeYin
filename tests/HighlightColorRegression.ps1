@@ -38,7 +38,7 @@ function Open-ListeningPanel {
     Wait-Draft | Out-Null
     Start-Sleep -Milliseconds 350
 }
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 500
 Start-ReaderApp $Device
 Wait-UiNode $Device 'shelfMenu' 15 | Out-Null
@@ -67,7 +67,7 @@ Wait-UiNode $Device 'speechHighlightColor' 8 | Out-Null
 & devecocli ui click --device $Device --id speechHighlightColor|Out-Null
 Wait-Draft | Out-Null
 if((Read-Draft) -ne $saved){throw 'Top-left back button changed the saved color'}
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-ReaderApp $Device
 Wait-UiNode $Device 'shelfMenu' 15 | Out-Null
 $null = Open-FixtureBook $Device $BookTitle 0

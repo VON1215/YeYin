@@ -114,12 +114,13 @@ test('actual Speech start/stop preserves ordinary background session; revoking t
  releases[0].resolve();await active;assert.equal(S.activeBookId,book.id);
  releases[1].resolve();await resumed;
 });
-test('revocation while generated service admission is pending never stops or restarts a different active book',async()=>{
- const h=harness(),S=h.S,g=h.ctx.readingSessionGate;
- const admission=deferred();S.generationLease=()=>admission.promise;
- S.activeBookId='new-book';S.token=9;const pending=S.start({...book});
- g.revoke(book.id);admission.resolve(1);await pending;
- assert.equal(S.token,9);assert.equal(S.activeBookId,'new-book');
+test('removal while local reading-session binding is pending cannot restart a different active book',async()=>{
+ const h=harness({stopClearsResumeBook:()=>true}),S=h.S,g=h.ctx.readingSessionGate;const admission=deferred();let entered=false;
+ h.ctx.Library.bindAccountReadingSession=async()=>{entered=true;await admission.promise};
+ let runs=0;S.run=async()=>{runs++};
+ const pending=S.start({...book});await waitFor(()=>entered);
+ g.revoke(book.id);S.activeBookId='new-book';S.token++;const token=S.token;
+ admission.resolve();await pending;assert.equal(S.token,token);assert.equal(S.activeBookId,'new-book');assert.equal(runs,0);
 });
 test('actual removal stop closes the listening timer once; fresh same-content narration has an independent duration interval',async()=>{
  let now=1000,events=[];
@@ -131,4 +132,20 @@ test('actual removal stop closes the listening timer once; fresh same-content na
  g.revoke(book.id);await S.listeningWrites;assert.equal(events.length,1);assert.equal(events[0].elapsedMs,200);assert.equal(S.liveListeningMs(book.id),0);
  now=1500;await S.start({...book});now=1800;await S.stop('reader-stop');await S.listeningWrites;
  assert.equal(events.length,2);assert.equal(events[1].elapsedMs,300);assert.equal(events[1].lastAt,1800);
+});
+test('actual Speech.start admits local narration even with Huawei account denied; independent preview/analysis still reject',async()=>{
+ let accountChecks=0,runs=0;const gate={subscribe(){},async require(){accountChecks++;throw Error('Huawei account denied')},current(){return false},watch(){throw Error('must not watch account for narration')}};
+ const h=harness({GeneratedServiceGate:gate,stopClearsResumeBook:()=>true}),S=h.S;
+ S.run=async b=>{runs++;assert.equal(b.id,book.id);assert.equal(S.narrationCurrent(S.token),true)};
+ await S.start({...book});assert.equal(runs,1);assert.equal(accountChecks,0);
+ await assert.rejects(S.preview({id:'system:13'}),/Huawei account denied/);
+ await assert.rejects(S.analyze({...book},()=>{}),/Huawei account denied/);assert.equal(accountChecks,2);
+ await S.stop('reader-stop');assert.equal(S.narrationCurrent(S.token),false);
+});
+test('Huawei account revocation stops independent preview but not the ordinary narration session',async()=>{
+ let revoke,stopped=0,previews=0;const h=harness({GeneratedServiceGate:{subscribe(fn){revoke=fn},async require(){return 1}}}),S=h.S;
+ S.stop=async()=>{stopped++};S.stopPreview=async()=>{previews++};
+ await S.generationLease();S.activeBookId='ordinary-book';S.activeBook={id:'ordinary-book'};S.previewOwner='concurrent-preview';
+ revoke();assert.equal(stopped,0);assert.equal(previews,1);
+ S.activeBookId='';S.activeBook=undefined;S.previewOwner='standalone-preview';revoke();assert.equal(stopped,1);assert.equal(previews,2);
 });

@@ -4,15 +4,15 @@ New-Item -ItemType Directory -Path $ReportDirectory -Force | Out-Null
 
 . (Join-Path $PSScriptRoot 'DeviceUi.ps1')
 function Run-PreviewFixture([string]$Case) {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    $result=(& hdc -t $Device shell aa test -b com.yueting.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    $result=(& hdc -t $Device shell aa test -b com.yeyin.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class "FolderUiFixture#$Case" -s timeout 30000 -w 50|Out-String)
     $result|Set-Content (Join-Path $ReportDirectory "$Case.log")
     if($result -notmatch 'Tests run: 1, Failure: 0, Error: 0, Pass: 1'){throw "Four-cover fixture failed: $Case"}
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
 }
 try {
-    & hdc -t $Device file send -b com.yueting.reader (Join-Path $PSScriptRoot 'fixtures\封面测试.epub') /data/storage/el2/base/files/thumbnail-fixture.epub | Out-Null
+    & hdc -t $Device file send -b com.yeyin.reader (Join-Path $PSScriptRoot 'fixtures\封面测试.epub') /data/storage/el2/base/files/thumbnail-fixture.epub | Out-Null
     Run-PreviewFixture 'prepareFourCoverFolder'
     $nodes=Get-UiNodes $Device
     $folder=$nodes|Where-Object id -like 'book_folder:*四书封面回归'|Select-Object -First 1

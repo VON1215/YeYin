@@ -8,14 +8,14 @@ import {pluginRouteFixture as route} from './plugin-network-route-fixture.mjs';
 import {pluginHttpsHost,pluginSynthesisExpression,pluginActionExpression,validateLoginContract,loginCallbackMatches,loginContractResult} from '../entry/src/main/ets/service/PluginLoginContract.ts';
 const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/service/'+p+'.ets',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
 const VOICE='edge:e_mai_mei_f',TOKEN='https://dev.microsofttranslator.com/apps/endpoint?api-version=1.0';
-function harness(){
+function harness(account=true){
  let sampleScript='reviewed synthetic executable',region='original-region',text='An original, invented fixture sentence.',tokenBody='{}',active=true,tokenStatus=200,synthStatus=200,wireFailure=false;
  const record={manifest:{id:'io.shengqiao.tts',version:'1.1.94',domains:['dev.microsofttranslator.com','*.tts.speech.microsoft.com','oauth-login.cloud.huawei.com'],permissions:['tts','network'],actions:[{handler:'login'}],contributes:{tts:{handler:'synthesize',voices:[{id:VOICE},{id:'edge:other'}]}}},directory:'/fixture-package-v1'};
  const map=new Map(),requests=[],prompts=[],logs=[];
  const Library={context:{resourceManager:{async getRawFileContent(){return new Uint8Array()}}},async readSettingsPreference(k,d){return k==='plugins'?JSON.stringify([record]):map.get(k)??d},async saveSettingsPreference(k,v){map.set(k,v)},async setting(k,d){return k==='plugins'?JSON.stringify([record]):map.get(k)??d},async setSetting(k,v){map.set(k,v)}};
  const consentContext={Library,deviceInfo:{sdkApiVersion:23}};vm.createContext(consentContext);vm.runInContext(stripTypeScriptTypes(read('RemoteSpeechConsent'))+';globalThis.g=RemoteSpeechConsent;globalThis.Grant=RemoteSpeechGrant;',consentContext);
  const RemoteSpeechConsent=consentContext.g;
- const ctx={GeneratedServiceGate:{async require(){return 1},current(){return true},assert(){}},...route,DEBUG:false,console:{info:v=>logs.push(v)},TRUSTED_EDGE_SAMPLE_DIGEST:createHash('sha256').update(JSON.stringify([record.manifest,sampleScript])).digest('hex'),RemoteSpeechConsent,RemoteSpeechGrant:consentContext.Grant,Library,ArrayBuffer,Uint8Array,pluginHttpsHost,pluginSynthesisExpression,pluginActionExpression,validateLoginContract,loginCallbackMatches,loginContractResult,
+ const ctx={GeneratedServiceGate:{async require(){if(!account)throw Error('Huawei account denied');return 1},current(){return account},assert(){if(!account)throw Error('Huawei account denied')}},...route,DEBUG:false,console:{info:v=>logs.push(v)},TRUSTED_EDGE_SAMPLE_DIGEST:createHash('sha256').update(JSON.stringify([record.manifest,sampleScript])).digest('hex'),RemoteSpeechConsent,RemoteSpeechGrant:consentContext.Grant,Library,ArrayBuffer,Uint8Array,pluginHttpsHost,pluginSynthesisExpression,pluginActionExpression,validateLoginContract,loginCallbackMatches,loginContractResult,
  util:{TextEncoder:class{encodeInto(v){return new TextEncoder().encode(v)}},TextDecoder:{create:()=>({decodeToString:b=>new TextDecoder().decode(b)})},Base64Helper:class{encodeToStringSync(){return 'fixture'}},generateRandomUUID:()=> '11111111-1111-4111-8111-111111111111'},
  cryptoFramework:{createMd(){const h=createHash('sha256');return{async update({data}){h.update(data)},async digest(){return{data:h.digest()}}}}},
  http:{RequestMethod:{POST:'POST',GET:'GET'},HttpDataType:{ARRAY_BUFFER:1},createHttp(){return{async request(url,opts){requests.push({url,body:opts.extraData});if(wireFailure){throw new Error('fixture private endpoint material')}return{responseCode:url===TOKEN?tokenStatus:synthStatus,result:new ArrayBuffer(2),header:{}}},destroy(){}}}},
@@ -165,4 +165,12 @@ test('explicit plugin voice choice grants only declared fixed HTTPS route bound 
  assert.equal(h.requests.length,1);assert.equal(h.requests[0].body,'{}');
  assert.equal(await h.g.allowed('tts','https://original-region.tts.speech.microsoft.com',grants[0].binding),false);
  const stale=harness();await stale.g.networkEnabled();assert.equal(await stale.P.requestVoiceConsent(stale.record,VOICE,async()=>true,false,true,()=>false).catch(()=>false),false);assert.equal((await stale.g.currentGrants()).length,0);
+});
+test('private narration without Huawei login still requires exact plugin origins while preview stays gated',async()=>{
+ const h=harness(false);const synthesis=()=>h.P.synthesizeNarration(h.record.manifest.id,VOICE,'Original fixture text',()=>true);
+ await assert.rejects(h.preview(),/Huawei account denied/);assert.equal(h.requests.length,0);
+ await h.allow();await assert.rejects(synthesis(),e=>e.message===route.PLUGIN_ROUTE_PERMISSION_MESSAGE);assert.equal(h.requests.length,1);
+ await h.allow();assert.equal((await synthesis()).bytes.length,2);assert.equal(h.requests.length,3);
+ await assert.rejects(h.P.synthesizeNarration(h.record.manifest.id,VOICE,'Original fixture text',()=>false),/已停止/);assert.equal(h.requests.length,3);
+ await h.g.revokeAll();await assert.rejects(synthesis());assert.equal(h.requests.length,3);
 });

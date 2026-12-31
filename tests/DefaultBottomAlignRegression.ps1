@@ -13,7 +13,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'DeviceUi.ps1')
 . (Join-Path $PSScriptRoot 'AudioSessionUi.ps1')
 $ErrorActionPreference='Continue'
-$prefDevice='/data/app/el2/100/base/com.yueting.reader/haps/entry/preferences/reading'
+$prefDevice='/data/app/el2/100/base/com.yeyin.reader/haps/entry/preferences/reading'
 
 function Save-ReaderShot([string]$Name) {
     & hdc -t $Device shell snapshot_display -f "/data/local/tmp/$Name.jpeg" | Out-Null
@@ -21,9 +21,9 @@ function Save-ReaderShot([string]$Name) {
 }
 
 function Start-ReaderApp() {
-    & hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
     Start-Sleep -Milliseconds 700
-    & hdc -t $Device shell aa start -a EntryAbility -b com.yueting.reader | Out-Null
+    & hdc -t $Device shell aa start -a EntryAbility -b com.yeyin.reader | Out-Null
     $null=Wait-UiNode $Device 'shelfSearch' 15
 }
 
@@ -96,11 +96,11 @@ function Open-PublicFixture() {
 
 # Seed the exact preference shape written by older builds: bottomAlign=false
 # and no readerBottomAlignRevision key.
-$reset=(& hdc -t $Device shell aa test -b com.yueting.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class 'ReaderBottomAlignFixture#prepareLegacyOff' -s timeout 30000 -w 50 2>&1|Out-String)
+$reset=(& hdc -t $Device shell aa test -b com.yeyin.reader -m entry_test -s unittest OpenHarmonyTestRunner -s class 'ReaderBottomAlignFixture#prepareLegacyOff' -s timeout 30000 -w 50 2>&1|Out-String)
 if ($reset -notmatch 'Tests run:\s*1,\s*Failure:\s*0,\s*Error:\s*0,\s*Pass:\s*1') {
     throw "Legacy preference fixture did not pass: $reset"
 }
-& hdc -t $Device shell aa force-stop com.yueting.reader | Out-Null
+& hdc -t $Device shell aa force-stop com.yeyin.reader | Out-Null
 Start-Sleep -Milliseconds 800
 $legacy=Read-ReaderPreference
 Assert-Preference $legacy $false '' 'Legacy seed'

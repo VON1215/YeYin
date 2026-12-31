@@ -1,8 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import {stripTypeScriptTypes} from 'node:module';
 const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('app manifest is version 0.2.5/205 while bundle/developer/build identity stays unchanged',()=>{
+test('app manifest is version 0.2.5/205 while new package retains the maintenance version/developer/build values',()=>{
  const a=JSON.parse(read('AppScope/app.json5')).app;
- assert.equal(a.bundleName,'com.yueting.reader');assert.equal(a.versionName,'0.2.5');assert.equal(a.versionCode,205);assert.equal(a.buildVersion,'1');
+ assert.equal(a.bundleName,'com.yeyin.reader');assert.equal(a.versionName,'0.2.5');assert.equal(a.versionCode,205);assert.equal(a.buildVersion,'1');
  assert.equal(a.cloudStructuredDataSyncEnabled,true);
  assert.doesNotMatch(read('entry/src/main/ets/service/AppLanguage.ts'),/版本 0\.2\.4|Version 0\.2\.4/);
 });

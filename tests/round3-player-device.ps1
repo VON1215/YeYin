@@ -19,7 +19,7 @@ if (@($SpanOnly, $ShelfDockOnly, $FloatingControlsOnly | Where-Object { $_ }).Co
 . (Join-Path $PSScriptRoot 'Round3PlayerTapTarget.ps1')
 $targets=(& hdc list targets | Out-String)
 if ($targets -notmatch ('(?m)^\s*'+[regex]::Escape($Device)+'\s*$')) { throw 'Requested emulator is not connected' }
-$bundle='com.yueting.reader'
+$bundle='com.yeyin.reader'
 $script:ownedTag=''
 $script:appProcess=''
 $script:failure=''

@@ -10,6 +10,7 @@ const gateSource=pure('service/RemoteSpeechConsent.ets'),manager=read('pages/Voi
 const methods=(names)=>names.map(name=>{const a=manager.indexOf('  private '+name);assert.ok(a>=0,name);const b=manager.indexOf('\n  private ',a+3);return manager.slice(a,b)}).join('\n');
 function smethod(a,b){const start=speech.indexOf(a),end=speech.indexOf(b,start+a.length);assert.ok(start>=0&&end>start,a);return speech.slice(start,end);}
 const dispatch=smethod('  private static async synthesize(', '  private static async disableFailedImport(');
+const narrationCurrent=smethod('  private static narrationCurrent(', '  private static engine?');
 const preview=smethod('  static async previewImportedSample(', '  private static async previewSystem(');
 const bodyConsent=smethod('  private static async approveSelectedImportedVoice(', '  /** Existing consent only:');
 const voice={id:'custom:1aa00000-aaaa-aaaa-aaaa-aaaaaaaaaaaa',provider:'legacy-tts',endpoint:'https://speech.example.com/speech',voiceId:'legacy',model:'',enabled:false,speed:1};
@@ -32,7 +33,7 @@ function setup({initial=voice,login=true,key='',hook=()=>{},active=true,revokedA
   http:{RequestMethod:{GET:'GET',POST:'POST'},HttpDataType:{ARRAY_BUFFER:'arraybuffer'},createHttp(){return {async request(url,options){requests.push({url,options});if(revokedAtRequest)await gate.setNetworkEnabled(false);return {responseCode:200,result:new Uint8Array([255,251,144,100,0,0,0,0,0,0,0,0]).buffer,header:{'Content-Type':'audio/mpeg'}}},destroy(){events.push('destroy')}}}},
   Uint8Array,ArrayBuffer,requestGenerationLogin:async()=>{events.push('login');return account},listeningActionError:e=>e.message
  };
- vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(gateSource+'\nclass Speech{'+dispatch+preview+bodyConsent+'};globalThis.Speech=Speech;globalThis.Gate=RemoteSpeechConsent;class Manager{'+methods(['async preview(voice: Voice)'])+'};globalThis.Manager=Manager;'),ctx);
+ vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(gateSource+'\nclass Speech{'+narrationCurrent+dispatch+preview+bodyConsent+'};globalThis.Speech=Speech;globalThis.Gate=RemoteSpeechConsent;class Manager{'+methods(['async preview(voice: Voice)'])+'};globalThis.Manager=Manager;'),ctx);
  gate=ctx.Gate;Object.assign(ctx,{RemoteSpeechConsent:gate});
  Object.assign(ctx.Speech,{token:1,audioGeneration:1,previewGeneration:0,previewClients:new Set(),clients:new Set(),generationLease:async()=>{if(!account)throw Error('account denied');return 1},stopPreview:async()=>{ctx.Speech.previewGeneration++},url:(base,p)=>base.endsWith('/'+p)?base:base+'/'+p,importedVoiceCatalogForManagement:async()=>rows,disableFailedImport:async()=>false,previewFileAudio:async()=>events.push('play')});
  const managerObject=Object.assign(new ctx.Manager(),{pageShown:true,voiceLoadGeneration:1,previewSeq:0,previewConsentPending:false,getUIContext:()=>({}),toast:m=>events.push(m),confirmRemoteSpeech:async()=>{throw Error('unexpected separate consent page')}});
@@ -105,4 +106,19 @@ test('only explicit selected enabled imported HTTPS grants its precise body rout
  await h.gate.revokeAll();await assert.rejects(h.Speech.synthesize('must not transmit',selected,1),/授权/);assert.equal(h.requests.length,1);
  const unselected=setup({initial:selected});assert.equal(await unselected.Speech.requestVoiceConsent({...selected,endpoint:'https://wrong.example.com/speech'},()=>true,()=>true),false);assert.equal((await unselected.gate.currentGrants()).length,0);
  const disabled=setup();assert.equal(await disabled.Speech.requestVoiceConsent(voice,()=>true,()=>true),false);assert.equal((await disabled.gate.currentGrants()).length,0);
+});
+
+test('signed-out ordinary selected HTTPS narration sends body only with exact grant, and cancellation/key gates remain',async()=>{
+ const selected={...voice,enabled:true};const h=setup({initial:selected,login:false});
+ h.Speech.activeBookId='fixture';h.Speech.activeBook={id:'fixture'};
+ const args=['original private narration fixture',selected,1,0,1,false,undefined,undefined,true];
+ await assert.rejects(h.Speech.synthesize(...args),/授权/);assert.equal(h.requests.length,0);
+ assert.equal(await h.Speech.requestVoiceConsent(selected,()=>{throw Error('no extra confirmation')},()=>true),true);
+ assert.equal(h.requests.length,0);await h.Speech.synthesize(...args);assert.equal(h.requests.length,1);
+ assert.equal(new URL(h.requests[0].url).searchParams.get('t'),args[0]);
+ await h.r.preview(selected);assert.equal(h.requests.length,1,'independent preview still requires account');
+ h.Speech.activeBookId='';await assert.rejects(h.Speech.synthesize(...args),/已停止/);assert.equal(h.requests.length,1);
+ h.Speech.activeBookId='fixture';await h.gate.revokeAll();await assert.rejects(h.Speech.synthesize(...args),/授权/);assert.equal(h.requests.length,1);
+ const n=nativeFixture('bearer-key');n.enabled=true;const no=setup({initial:n,login:false});no.Speech.activeBookId='fixture';no.Speech.activeBook={id:'fixture'};
+ await assert.rejects(no.Speech.requestVoiceConsent(n,()=>true,()=>true));assert.equal(no.requests.length,0);
 });

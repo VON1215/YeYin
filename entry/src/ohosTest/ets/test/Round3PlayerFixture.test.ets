@@ -29,7 +29,7 @@ async function contextForFixture(): Promise<common.UIAbilityContext> {
   await delegator.addAbilityMonitor(monitor);
   let context: common.UIAbilityContext;
   try {
-    await delegator.startAbility({ bundleName: 'com.yueting.reader', abilityName: 'EntryAbility' });
+    await delegator.startAbility({ bundleName: 'com.yeyin.reader', abilityName: 'EntryAbility' });
     const ability = await delegator.waitAbilityMonitor(monitor, 10000);
     context = ability.context;
   } finally { await delegator.removeAbilityMonitor(monitor); }
