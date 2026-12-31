@@ -4,6 +4,10 @@ HarmonyOS 原生本地阅读与听书应用。本仓库为 0.2.5（版本号 205
 
 [下载页音 0.2.5（ARM64 HAP）](https://github.com/VON1215/YeYin/releases/tag/v0.2.5-yeyin.1) · 源码标签 `v0.2.5-yeyin.1`。应用包名 `com.yueting.reader`；正式手机包为 ARM64，调试构建支持 ARM64 / x86_64。
 
+## 交流与反馈
+
+QQ 交流群：[1072627710](https://qun.qq.com/universal-share/share?ac=1&authKey=sKbl8h36AwVd41iHFxFJVrKJKFmV7KbvTzK1WGMpsJXzTXyNXLclJVXnEA2QkUpb&busi_data=eyJncm91cENvZGUiOiIxMDcyNjI3NzEwIiwidG9rZW4iOiIxaTJidUs2ZnQwWm1IM3J4RG5lTUxTSFo4UnB4aHkxTk5WblZvZWFGQzRKakFwUlVmMHM5TG1CNW5nT0VxbjZYIiwidWluIjoiMTUzMzMyMTAyNyJ9&data=Tcu8GS7PycZtjd4u-xWwffLLQ0RPL6kdWAOqleVb_38_pNXd_2eYbDBehBgG_0oYn9UIaKo8feV3ngebRb1f3g&svctype=4&tempid=h5_group_info)（点击查看群名片）。
+
 ## 功能
 
 - 本地 TXT、EPUB、PDF、MOBI、AZW3、ZIP / CBZ 导入、阅读、分组管理与章节目录。受 DRM 保护或不兼容的文件不保证可读取。
