@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { SpeechConsentCard } from './SpeechConsentCard';
 import { listeningActionError } from '../model/ListeningActionError';
 import { Book } from '../model/Books';
@@ -59,6 +60,12 @@ export struct ListeningPanel {
   private disposed: boolean = false;
   private previewSeq: number = 0;
   private previewLease: number = 0;
+  private roleScroller: Scroller = new Scroller();
+  private roleListFirst: number = 0;
+  private roleReturnIndex: number = 0;
+  private roleReturnIdentity: string = '';
+  private roleReturnOffset: number = 0;
+  private roleRestorePending: boolean = false;
   private roleSource: VoiceListSource<ListeningListRow<Role>> = new VoiceListSource<ListeningListRow<Role>>();
   private voiceSourceRows: VoiceListSource<ListeningListRow<Voice>> = new VoiceListSource<ListeningListRow<Voice>>();
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
@@ -254,10 +261,60 @@ export struct ListeningPanel {
     return true;
   }
 
+  private roleListIdentity(index: number): string {
+    const row = this.roleSource.getData(index);
+    return row ? (row.kind === 'role' ? 'role:' + (row.value?.name || '') : row.kind) : '';
+  }
+
+  private captureRoleListPosition(): void {
+    if (this.view !== 'list' || this.roleRestorePending) { return; }
+    const index = Math.max(0, this.roleListFirst);
+    this.roleReturnIndex = index;
+    this.roleReturnIdentity = this.roleListIdentity(index);
+    this.roleReturnOffset = 0;
+    try {
+      const rect = this.roleScroller.getItemRect(index);
+      if (Number.isFinite(rect.y) && rect.height > 0) {
+        this.roleReturnOffset = Math.max(0, Math.min(rect.height, -rect.y));
+      }
+    } catch (_) {}
+    this.roleRestorePending = true;
+  }
+
+  private roleListInitialIndex(): number {
+    if (!this.roleReturnIdentity) { return 0; }
+    if (this.roleListIdentity(this.roleReturnIndex) === this.roleReturnIdentity) { return this.roleReturnIndex; }
+    for (let i = 0; i < this.roleSource.totalCount(); i++) {
+      if (this.roleListIdentity(i) === this.roleReturnIdentity) { return i; }
+    }
+    return Math.max(0, Math.min(this.roleReturnIndex, this.roleSource.totalCount() - 1));
+  }
+
+  private restoreRoleListPosition(): void {
+    if (this.disposed || this.view !== 'list' || !this.roleRestorePending || !this.roleSource.totalCount()) { return; }
+    const index = this.roleListInitialIndex();
+    try {
+      const rect = this.roleScroller.getItemRect(index);
+      if (!Number.isFinite(rect.y) || rect.height <= 0) { return; }
+      // Remount at the previous visible role, then restore its partial offset.
+      this.roleRestorePending = false;
+      this.roleScroller.scrollToIndex(index, false, ScrollAlign.START,
+        { extraOffset: LengthMetrics.vp(Math.min(this.roleReturnOffset, Math.max(0, rect.height - 1))) });
+    } catch (_) { this.roleRestorePending = true; }
+  }
+
+  private roleListScrollIndex(index: number): void {
+    if (this.view !== 'list' || this.disposed || index < 0) { return; }
+    this.roleListFirst = index;
+    if (this.roleRestorePending) { this.restoreRoleListPosition(); }
+  }
+
+
   private startEdit(identity: string, openVoice: boolean): void {
     if (this.disposed || this.view !== 'list' || this.analyzing || this.savingRole || this.consentResolve) { return; }
     const index = this.roleIndexByIdentity(identity);
     if (index < 0 || !this.loadDraft(index)) { return; }
+    this.captureRoleListPosition();
     this.stopPreviewIfNeeded();
     this.voiceBackToRole = false;
     this.view = openVoice ? 'voice' : 'role';
@@ -488,7 +545,7 @@ export struct ListeningPanel {
         .width(44)
         .height(44)
         .accessibilityText('自定义朗读高亮颜色')
-        .onClick(() => { this.stopPreviewIfNeeded(); this.editError = ''; this.view = 'color'; this.onColorPanel(true); })
+        .onClick(() => { this.captureRoleListPosition(); this.stopPreviewIfNeeded(); this.editError = ''; this.view = 'color'; this.onColorPanel(true); })
       }.width('100%').justifyContent(FlexAlign.SpaceBetween).alignItems(VerticalAlign.Center)
     }.id('speechHighlights').width('100%').padding({ left: 12, right: 10, top: LISTENING_HIGHLIGHT_CARD_VERTICAL_PADDING, bottom: LISTENING_HIGHLIGHT_CARD_VERTICAL_PADDING }).backgroundColor(this.nestedCardSurface()).borderRadius(14)
   }
@@ -539,7 +596,7 @@ export struct ListeningPanel {
     // than eager children in a Scroll; no nested scroll competes for gestures.
     Column({ space: 0 }) {
       this.panelHeader('听书与人物', this.book.title, '')
-      List({ space: 8 }) {
+      List({ space: 8, scroller: this.roleScroller, initialIndex: this.roleListInitialIndex() }) {
         LazyForEach(this.roleSource, (row: ListeningListRow<Role>) => {
           ListItem() {
             if (row.kind === 'header') {
@@ -585,6 +642,7 @@ export struct ListeningPanel {
           }
         }, (row: ListeningListRow<Role>) => row.key)
       }.layoutWeight(1).width('100%').cachedCount(2).scrollBar(BarState.Off).margin({ top: 4 })
+        .onAreaChange(() => this.restoreRoleListPosition()).onScrollIndex((start: number) => this.roleListScrollIndex(start))
     }.width('100%').height('100%').padding({ left: 16, right: 16, top: 4, bottom: 12 }).backgroundColor(this.panelSurface())
   }
 
@@ -625,7 +683,7 @@ export struct ListeningPanel {
       if (this.editError) {
         Text(this.editError).fontSize(13).fontColor(this.tv().dangerText).width('100%').margin({ bottom: 8 })
       }
-      List({ space: 8 }) {
+      List({ space: 8, scroller: this.roleScroller, initialIndex: this.roleListInitialIndex() }) {
         LazyForEach(this.voiceSourceRows, (row: ListeningListRow<Voice>) => {
           ListItem() {
             if (row.kind === 'voice' && row.value) {

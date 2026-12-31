@@ -399,3 +399,35 @@ export function cleanedVoiceDisplayName(name:string):string {
 export function automaticFailureTail(voices:Voice[]):Voice[] {
   return voices.filter((v:Voice):boolean=>!v.autoDisabled||v.enabled).concat(voices.filter((v:Voice):boolean=>v.autoDisabled===true&&!v.enabled));
 }
+
+// Uniform adjustment only changes speed on the currently installed catalogue.
+// Existing profile flags, edited metadata and hidden identities are preserved.
+export function uniformVoiceSpeedProfiles(voices: Voice[], profiles: VoiceProfile[], value: number): VoiceProfile[] {
+  if (!Number.isFinite(value) || value < 0.5 || value > 2) { throw new Error('语速须为 0.5～2.0 倍'); }
+  const speed = Math.round(value * 10) / 10;
+  const visible = new Map<string, Voice>();
+  for (const voice of voices) {
+    if (!voice.id || voice.hidden) { continue; }
+    if (visible.has(voice.id)) { throw new Error('音色列表已变更，请重新加载'); }
+    visible.set(voice.id, voice);
+  }
+  const existing = new Set<string>();
+  const result = profiles.map((profile: VoiceProfile): VoiceProfile => {
+    if (!visible.has(profile.id)) { return profile; }
+    if (existing.has(profile.id)) { throw new Error('音色配置重复，请重新加载'); }
+    existing.add(profile.id);
+    if (profile.hidden || profile.speed === speed) { return profile; }
+    const next = JSON.parse(JSON.stringify(profile)) as VoiceProfile;
+    next.speed = speed;
+    return next;
+  });
+  visible.forEach((voice: Voice, id: string): void => {
+    if (existing.has(id) || voice.speed === speed) { return; }
+    const profile: VoiceProfile = { metadataVersion: 1, nameEdited: false, id: id, name: voice.name,
+      gender: voice.gender || '未知', ages: (voice.ages || []).slice(), description: voice.description || '',
+      speed: speed, enabled: voice.enabled !== false, hidden: false,
+      autoDisabled: voice.enabled === false && voice.autoDisabled === true ? true : undefined };
+    result.push(profile);
+  });
+  return result;
+}

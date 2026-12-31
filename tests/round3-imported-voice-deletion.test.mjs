@@ -68,7 +68,7 @@ test('plugin cleanup only accepts the exact installed app-owned copy', () => {
 
 test('existing voice edits publish the saved card without rediscovering the catalogue', async () => {
   const text = source('pages/VoiceManager.ets');
-  const method = text.slice(text.indexOf('  private async save()'), text.indexOf('  private allVisibleVoicesSelected()'));
+  const method = text.slice(text.indexOf('  private onlyVoiceSpeedChanged()'), text.indexOf('  private allVisibleVoicesSelected()'));
   const calls = [];
   const service = {
     ...officialOpenAiRouteFixture,

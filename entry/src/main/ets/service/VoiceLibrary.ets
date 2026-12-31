@@ -5,7 +5,7 @@ import { PluginRecord } from '../model/Listening';
 import { Library } from './Library';
 import { SecureStore } from './SecureStore';
 import { requiresOfficialVoiceCredential, validateNativeVoiceCredential, nativeVoiceIdentity } from './NativeVoiceConfig';
-import { managedVoices, moveVoice, voiceSourceMissing } from './VoiceManagement';
+import { managedVoices, moveVoice, voiceSourceMissing, uniformVoiceSpeedProfiles } from './VoiceManagement';
 import { compareReadingDataRevision } from '../model/ReadingDataArchive';
 import { ReadingDataRevisionJournal } from './ReadingDataRevisionJournal';
 import { SystemVoiceDataV3Archive, SystemVoiceProfileV3, SYSTEM_VOICE_JOURNAL_V3, systemVoiceIdV3,
@@ -133,6 +133,28 @@ export class VoiceLibrary {
       await VoiceLibrary.localChangeV3(state,state.profiles.filter((item: VoiceProfile): boolean => item.id !== p.id).concat(p),state.order);
     });
   }
+  static setAllSpeeds(voices: Voice[], speed: number): Promise<void> {
+    const requested = JSON.parse(JSON.stringify(voices)) as Voice[];
+    return VoiceLibrary.enqueue(async (): Promise<void> => {
+      const state = await VoiceLibrary.stateV3();
+      const imported = JSON.parse(await Library.readSettingsPreference('voices','[]')) as Voice[];
+      if (!Array.isArray(imported)) { throw new Error('音色配置无效'); }
+      // A missing profile must preserve the stored enable flag, not the
+      // temporary HTTP authorization projection in the management list.
+      const rows = requested.map((voice: Voice): Voice => {
+        if (systemVoiceIdV3(voice.id) && voice.provider !== 'system') { throw new Error('Reserved system voice identity'); }
+        const raw = imported.find((item: Voice): boolean => item.id === voice.id);
+        if (isImportedVoice(voice) && (!raw || raw.provider !== voice.provider || raw.endpoint !== voice.endpoint ||
+          raw.voiceId !== voice.voiceId || raw.model !== voice.model)) { throw new Error('音色配置已变更，请重新加载'); }
+        if (!raw || state.profiles.some((profile: VoiceProfile): boolean => profile.id === voice.id)) { return voice; }
+        voice.enabled = raw.enabled !== false; voice.hidden = raw.hidden === true; voice.autoDisabled = raw.autoDisabled;
+        return voice;
+      });
+      const profiles = uniformVoiceSpeedProfiles(rows, state.profiles, speed);
+      if (JSON.stringify(profiles) !== state.profilesText) { await VoiceLibrary.localChangeV3(state,profiles,state.order); }
+    });
+  }
+
   static order(voices: Voice[], id: string, direction: number, visible?: string[]): Promise<void> {
     const ids = moveVoice(voices.map((voice: Voice) => voice.id), id, direction, visible);
     return VoiceLibrary.saveOrder(ids);

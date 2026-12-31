@@ -9,7 +9,7 @@ function method(name){const a=src.indexOf('  private '+name+'(');assert.ok(a>=0,
 function fixture(){
  const ctx={};vm.runInNewContext(stripTypeScriptTypes('class Panel{'+['roleIndexByIdentity','loadDraft','startEdit','openVoiceFromEditor','goBack','handleBack','closePanel'].map(method).join('\n')+'}\nglobalThis.Panel=Panel;'),ctx);
  const p=new ctx.Panel();
- Object.assign(p,{view:'list',cast:{roles:[{name:'Narrator',voice:'v1',speed:1},{name:'A',voice:'v2',speed:1.1},{name:'B',voice:'v3',speed:1.2}]},refreshVoiceSources(){},stopPreviewIfNeeded(){},onColorPanel(){},finishRemoteSpeech(){},onClose(){this.closed=(this.closed||0)+1;}});
+ Object.assign(p,{view:'list',cast:{roles:[{name:'Narrator',voice:'v1',speed:1},{name:'A',voice:'v2',speed:1.1},{name:'B',voice:'v3',speed:1.2}]},refreshVoiceSources(){},captureRoleListPosition(){},stopPreviewIfNeeded(){},onColorPanel(){},finishRemoteSpeech(){},onClose(){this.closed=(this.closed||0)+1;}});
  return p;
 }
 test('recycled card resolves the clicked role identity and rapid taps cannot overwrite the draft',()=>{
@@ -40,4 +40,20 @@ test('compact audition hit region never extends above its own row into demograph
  assert.match(heading,/HitTestMode\.BLOCK_HIERARCHY\)[\s\S]*?this.startEdit\(role.name, false\)/);
  assert.match(preview,/this.previewVoice\(voice, speed, owner\)/);
  assert.doesNotMatch(preview,/startEdit/);
+});
+
+test('returning from a role editor restores first visible identity and partial row offset, even if the edited role was renamed',()=>{
+ const calls=[];
+ const ctx={LengthMetrics:{vp:v=>v},ScrollAlign:{START:'start'}};
+ vm.createContext(ctx);
+ const names=['roleListIdentity','captureRoleListPosition','roleListInitialIndex','restoreRoleListPosition','roleListScrollIndex','roleIndexByIdentity','loadDraft','startEdit','goBack'];
+ vm.runInContext(stripTypeScriptTypes('class Panel{'+names.map(method).join('\n')+'};globalThis.Panel=Panel;'),ctx);
+ const rows=[{kind:'header'},...Array.from({length:20},(_,i)=>({kind:'role',value:{name:'Role '+i,voice:'v',speed:1}})),{kind:'footer'}];
+ const p=Object.assign(new ctx.Panel(),{view:'list',cast:{roles:rows.filter(r=>r.kind==='role').map(r=>r.value)},roleListFirst:8,roleSource:{getData:i=>rows[i],totalCount:()=>rows.length},
+  roleScroller:{getItemRect:()=>({y:-18,height:64}),scrollToIndex:(...args)=>calls.push(args)},refreshVoiceSources(){},stopPreviewIfNeeded(){},onColorPanel(){}});
+ p.startEdit('Role 7',false);assert.equal(p.roleReturnIndex,8);assert.equal(p.roleReturnOffset,18);assert.equal(p.roleRestorePending,true);
+ p.goBack();p.roleListScrollIndex(0);assert.equal(calls.length,1);assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),[8,false,'start',{extraOffset:18}]);assert.equal(p.roleRestorePending,false);
+ p.roleListScrollIndex(8);p.startEdit('Role 7',false);rows[8].value.name='Renamed';p.goBack();p.restoreRoleListPosition();assert.equal(calls[1][0],8);assert.equal(calls[1][3].extraOffset,18);
+ assert.match(src,/List\(\{ space: 8, scroller: this.roleScroller, initialIndex: this.roleListInitialIndex\(\) \}\)/);
+ assert.match(src,/\.onAreaChange\(\(\) => this\.restoreRoleListPosition\(\)\)/);
 });

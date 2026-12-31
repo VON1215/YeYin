@@ -94,10 +94,13 @@ export struct VoiceManagerContent {
   @State editAges: string[] = [];
   @State editDescription: string = '';
   @State editSpeed: number = 1;
+  @State uniformSpeed: number = 1;
+  private uniformSpeedDirty: boolean = false;
   @State editEndpoint: string = '';
   @State editModel: string = '';
   @State editVoiceId: string = '';
   @State editKey: string = '';
+  private editKeyChanged: boolean = false;
   @State custom: boolean = false;
   @State loading: boolean = true;
   @State catalogPending: boolean = false;
@@ -209,6 +212,7 @@ export struct VoiceManagerContent {
   private cancelVoiceCatalogLoad(): void { this.voiceLoadGeneration++; this.loading = false; this.catalogPending = false; }
   private publishVoiceCatalog(voices: Voice[], partial: boolean = true): void {
     this.voices = voices;
+    if (!this.uniformSpeedDirty && voices.length > 0 && voices.every((voice: Voice): boolean => voice.speed === voices[0].speed)) { this.uniformSpeed = voices[0].speed; }
     const cardValues = new Map<string, Voice>();
     for (const voice of voices) { cardValues.set(voice.id, voice); }
     // Materialized LazyForEach rows observe the labels even when the same ID
@@ -685,16 +689,37 @@ export struct VoiceManagerContent {
     this.editError = '';
     this.edited = voice ? JSON.parse(JSON.stringify(voice)) as Voice : new Voice(); this.custom = !voice || voice.provider === 'openai';
     this.editId = voice?.id || ''; this.editName = voice?.name || ''; this.editGender = voice?.gender || '未知'; this.editAges = voice?.ages || [];
-    this.editDescription = voice?.description || ''; this.editSpeed = voice?.speed || 1; this.editEndpoint = voice?.endpoint || ''; this.editModel = voice?.model || ''; this.editVoiceId = voice?.voiceId || ''; this.editKey = '';
+    this.editDescription = voice?.description || ''; this.editSpeed = voice?.speed || 1; this.editEndpoint = voice?.endpoint || ''; this.editModel = voice?.model || ''; this.editVoiceId = voice?.voiceId || ''; this.editKey = ''; this.editKeyChanged = false;
     if (voice?.provider === 'openai') { try { this.editKey = await SecureStore.get('voice:' + voice.id); } catch (e) { this.toast((e as Error).message); } }
     this.editOpening = false;
     if (this.pageShown) { this.editVisible = true; }
   }
+  private onlyVoiceSpeedChanged(): boolean {
+    const original = this.edited;
+    return !!this.editId && this.editId === original.id && this.editSpeed !== original.speed &&
+      this.editName.trim() === original.name && this.editGender === (original.gender || '未知') &&
+      JSON.stringify(this.editAges) === JSON.stringify(original.ages || []) &&
+      this.editDescription.trim() === (original.description || '').trim() &&
+      (!this.custom || (!this.editKeyChanged && this.editEndpoint.trim() === original.endpoint &&
+        this.editModel.trim() === original.model && this.editVoiceId.trim() === original.voiceId));
+  }
+
   private async save(): Promise<void> {
     if (this.editSaving) { return; }
     this.editError = '';
     this.editSaving = true;VoiceLibrary.invalidateImportedFailureLeases();
     try {
+      if (this.onlyVoiceSpeedChanged()) {
+        await VoiceLibrary.setAllSpeeds([this.edited], this.editSpeed);
+        Speech.refreshVoiceConfig();
+        this.editVisible = false;
+        if (this.pageShown) {
+          const updated = await VoiceLibrary.apply(this.voices);
+          if (this.pageShown) { this.publishVoiceCatalog(updated,this.catalogPartial); this.toast('语速已保存'); }
+        }
+        return;
+      }
+
       if (!this.editName.trim()) { throw new Error('请填写音色名称'); }
       const voice = JSON.parse(JSON.stringify(this.edited)) as Voice;
       const name = this.editName.trim();
@@ -741,6 +766,26 @@ export struct VoiceManagerContent {
       this.editSaving = false;
     }
   }
+  private async applyUniformSpeed(): Promise<void> {
+    if (!this.pageShown || this.loading || this.catalogPending || this.catalogPartial || !this.voices.length ||
+      this.batchBusy || this.orderBusy || this.editSaving || this.removalBusy || this.httpConsentBusy) { return; }
+    const speed = this.uniformSpeed;
+    this.batchBusy = true;
+    try {
+      await VoiceLibrary.setAllSpeeds(this.voices, speed);
+      Speech.refreshVoiceConfig();
+      if (this.pageShown) {
+        const updated = await VoiceLibrary.apply(this.voices);
+        if (!this.pageShown) { return; }
+        this.uniformSpeedDirty = false;
+        this.publishVoiceCatalog(updated,this.catalogPartial);
+        this.toast('已统一语速');
+      }
+    } catch (error) {
+      if (this.pageShown) { this.toast((error as Error).message || '语速未保存，请重试'); }
+    } finally { this.batchBusy = false; }
+  }
+
   private allVisibleVoicesSelected(): boolean {
     const visible = this.filtered();
     return visible.length > 0 && visible.every((voice: Voice): boolean => this.selected.includes(voice.id));
@@ -892,7 +937,7 @@ export struct VoiceManagerContent {
             TextInput({ text: this.editEndpoint, placeholder: '接口基础地址 https://…/v1' }).id('voiceEditEndpoint').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editEndpoint = v)
             TextInput({ text: this.editModel, placeholder: '模型名称' }).id('voiceEditModel').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editModel = v)
             TextInput({ text: this.editVoiceId, placeholder: 'voice ID' }).id('voiceEditId').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editVoiceId = v)
-            TextInput({ text: this.editKey, placeholder: this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?'Azure Resource Key':(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'百度临时 Access Token':this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?'百度 API Key':'API Key') }).id('voiceEditKey').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).type(InputType.Password).onChange((v: string) => this.editKey = v)
+            TextInput({ text: this.editKey, placeholder: this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?'Azure Resource Key':(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'百度临时 Access Token':this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?'百度 API Key':'API Key') }).id('voiceEditKey').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).type(InputType.Password).onChange((v: string) => { this.editKeyChanged = true; this.editKey = v; })
           }
         }.width('100%')
       }.width('100%').constraintSize({ maxHeight: this.voiceEditorBodyMaxHeight() }).align(Alignment.TopStart).scrollBar(BarState.Auto)
@@ -917,6 +962,20 @@ export struct VoiceManagerContent {
           Row() { Text('来源').fontSize(13).fontColor(this.tv().muted); Select(this.groups.map((g: string): SelectOption => ({ value: g }))).height(44).constraintSize({ minWidth: 44 }).value(this.group).font({ size: 14 }).fontColor(this.tv().text).backgroundColor(this.tv().field).onSelect((_: number, g: string) => { this.group = g; this.filter(); }); Blank()
             if (this.previewPlaying && !this.editVisible) { Text('AI生成').id('voiceManagerAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).margin({ right: 6 }).flexShrink(0) }
             Text((this.voices.length - this.disabledIds.length) + ' 已启用').fontSize(12).fontColor(this.tv().muted) }.width('100%')
+          if (!this.batch && !this.sorting) {
+            Row({ space: 6 }) {
+              Text('统一语速').fontSize(13).fontColor(this.tv().text).flexShrink(0)
+              Slider({ value: this.uniformSpeed, min: 0.5, max: 2, step: 0.1 }).id('voiceUniformSpeed').layoutWeight(1).height(44)
+                .selectedColor(this.tv().accent).enabled(!this.batchBusy && !this.catalogPending && !this.catalogPartial && this.voices.length > 0)
+                .onChange((value: number) => { this.uniformSpeedDirty = true; this.uniformSpeed = Math.round(value * 10) / 10; })
+              Text(this.uniformSpeed.toFixed(1) + '×').fontSize(13).fontColor(this.tv().text).flexShrink(0)
+              Button('应用').id('voiceUniformSpeedApply').height(40).fontSize(13).padding({ left: 10, right: 10 })
+                .backgroundColor(this.tv().field).fontColor(this.tv().text)
+                .enabled(!this.loading && !this.batchBusy && !this.orderBusy && !this.catalogPending && !this.catalogPartial && this.voices.length > 0)
+                .onClick(() => this.applyUniformSpeed())
+            }.width('100%')
+          }
+
         }.padding(8).width('100%').backgroundColor(this.tv().surface).borderRadius(VOICE_CARD_RADIUS)
       }.width('100%').padding({ left: VOICE_PAGE_GUTTER, right: VOICE_PAGE_GUTTER, bottom: 8 }).alignItems(VerticalAlign.Center)
       if (this.batch) {
