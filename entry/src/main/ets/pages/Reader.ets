@@ -1,7 +1,7 @@
 import { ImageLocalSave, ImageSaveSource } from '../service/ImageLocalSave';
 import { InlineImagePreview } from '../components/InlineImagePreview';
 import { BookmarkPreviewLoader } from '../service/BookmarkPreviewLoader';
-import { bookmarkPreviewKey, rememberBookmarkPreview } from '../model/BookmarkPreview';
+import { bookmarkPreviewKey, rememberBookmarkPreview, BOOKMARK_PAGE_SENTENCE_KEY, bookmarkPageSentencePreview, formatBookmarkPreviewText } from '../model/BookmarkPreview';
 import { Book, Chapter, Mark, Note, ListSource } from '../model/Books';
 import { fixedPageFormat, richTextBookFormat } from '../model/BookFormats';
 import { FixedReaderBody } from './FixedReader';
@@ -139,6 +139,7 @@ export struct ReaderBody {
   private effectiveReplacements: ReplacementRule[] = [];
   @State manageReplacements: boolean = false;
   @State marks: Mark[] = [];
+  @State private bookmarkPageSentence: boolean = true;
   @State private bookmarkPreviewQuotes: Map<string,string> = new Map<string,string>();
   private bookmarkPreviewLoader: BookmarkPreviewLoader = new BookmarkPreviewLoader();
   private visibleBookmarkPreviewKeys: Set<string> = new Set<string>();
@@ -673,6 +674,7 @@ export struct ReaderBody {
     Library.setting('screenTimeout',String(SCREEN_TIMEOUT_DEFAULT)).then((v:string):void=>{
       if(active()){this.screenTimeout=normalizeScreenTimeout(v);this.keepAwake();}
     }).catch(()=>{if(active()){this.screenTimeout=SCREEN_TIMEOUT_DEFAULT;this.keepAwake();}});
+    Library.setting(BOOKMARK_PAGE_SENTENCE_KEY, 'true').then((v:string):void=>{if(active()){this.bookmarkPageSentence=v==='true';}}).catch(()=>{});
     const highlightRequest=++this.highlightRevision;
     Library.setting('speechHighlight','#dce6c9').then((v:string):void=>{
       if(active()&&highlightRequest===this.highlightRevision){this.setHighlightColor(v);}
@@ -2330,7 +2332,26 @@ export struct ReaderBody {
     if (existing.length) {
       for (const mark of existing) { await Library.deleteMark(mark.id); }
     }
-    else { await Library.mark(this.book, this.blocks.map((b: PageBlock) => b.text).join('')); }
+    else {
+      // Only the preview quote changes; the canonical bookmark anchor and ID
+      // remain untouched, including exact migrated/resumed positions.
+      const layout = this.layoutGeneration;
+      const fromPageSentence = await Library.readSettingsPreference(BOOKMARK_PAGE_SENTENCE_KEY, 'true') === 'true';
+      if (this.readerDisposed || bookId !== this.book.id || generation !== this.generation || page !== this.page ||
+        chapter !== this.book.chapter || layout !== this.layoutGeneration || this.loading) { return; }
+      this.bookmarkPageSentence = fromPageSentence;
+      let quote = ''; let priorParagraph = -1;
+      for (const block of this.blocks) {
+        if (!block.text) { continue; }
+        if (quote && block.paragraph !== priorParagraph) { quote += '\n'; }
+        quote += block.text; priorParagraph = block.paragraph;
+      }
+      const first = this.blocks.find((b: PageBlock): boolean => b.text.trim().length > 0);
+      if (fromPageSentence && first && this.currentEntry) {
+        quote = bookmarkPageSentencePreview(this.currentEntry.paragraphs, first.paragraph, first.start, quote);
+      }
+      await Library.mark(this.book, quote);
+    }
     const marks = await Library.marks(bookId);
     if (!this.readerDisposed && bookId === this.book.id) {
       this.publishMarks(marks); this.updateMarked(); this.toast(existing.length ? '已删除本页书签' : '已添加本页书签');
@@ -3494,7 +3515,7 @@ export struct ReaderBody {
         if (!this.marks.length) { Text('向下滑动正文，添加或移除本页书签').fontSize(14).fontColor(this.tv().muted).padding(16) }
         List({ initialIndex: this.savedDirectoryIndex(1, 0), scroller: this.directoryScrollers[1] }) { LazyForEach(this.markSource, (mark: Mark) => {
           ListItem() { Row({ space: ANNOTATION_ACTION_GAP }) {
-            Column({ space: 6 }) { Text(this.book.chapters[mark.chapter]?.title || '正文').fontSize(14).fontColor(this.fg()); Text(this.bookmarkPreviewQuotes.get(bookmarkPreviewKey(this.book.id,this.book.fingerprint,this.book.parserVersion,mark)) ?? mark.quote).fontSize(14).width('100%').maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.fg()) }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minHeight: READER_OVERLAY_TOUCH }).justifyContent(FlexAlign.Center).onClick(() => { this.closeDirectory(); this.navigateChapter(mark.chapter, mark.paragraph, mark.character); })
+            Column({ space: 6 }) { Text(this.book.chapters[mark.chapter]?.title || '正文').fontSize(14).fontColor(this.fg()); Text(formatBookmarkPreviewText(this.bookmarkPreviewQuotes.get(bookmarkPreviewKey(this.book.id,this.book.fingerprint,this.book.parserVersion,mark)) ?? mark.quote, this.bookmarkPageSentence, mark.character === 0)).fontSize(14).width('100%').maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.fg()) }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minHeight: READER_OVERLAY_TOUCH }).justifyContent(FlexAlign.Center).onClick(() => { this.closeDirectory(); this.navigateChapter(mark.chapter, mark.paragraph, mark.character); })
             Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger' }) }.width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('删除书签').onClick(() => this.deleteDirectoryEntry(mark.id, false))
           }.padding({ left: 12, right: ANNOTATION_ROW_TRAILING, top: 8, bottom: 8 }) }.onVisibleAreaChange([0.01], (visible: boolean, ratio: number): void => { this.requestBookmarkPreview(mark,visible&&ratio>0); })
         }, (mark: Mark) => mark.id) }.layoutWeight(1)

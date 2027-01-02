@@ -15,7 +15,7 @@ test('N53 Reader tools entry uses 书籍设置 and keeps the reader section rout
 });
 
 test('N53 settings heading matches the book-settings entry while shelf settings stay 个人设置', () => {
-  assert.ok(settings.includes("this.section === 'reader' ? '书籍设置' : '个人设置'"));
+  assert.ok(settings.includes("this.section === 'reader' ? '书籍设置' : this.section === 'other' ? '其他设置' : '个人设置'"));
   assert.ok(settings.includes("this.section === 'reader' ? '阅读设置'") === false);
   assert.match(settings, /else if \(this\.section === 'reader'\) \{ this\.readingPreferences\(\) \}/);
   assert.match(settings, /id\('shelfStyleEntry'\)/);

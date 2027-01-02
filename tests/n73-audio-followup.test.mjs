@@ -21,10 +21,10 @@ function blockAfter(source, marker) {
 
 test('P2-1 speech updates clear stale status; N113 preview clears hints without blocking narration', () => {
   const appear = blockAfter(panel, 'aboutToAppear(): void {');
-  assert.match(appear, /this\.status = Speech\.status;/);
+  assert.match(appear, /this\.status = Speech\.status\.replace\('AI生成角色分析', '角色分析'\);/);
   assert.doesNotMatch(appear, /if \(Speech\.status\)/);
   const bind = blockAfter(panel, 'private bindSpeechState(): void {');
-  assert.match(bind, /this\.status = status;/);
+  assert.match(bind, /this\.status = status\.replace\('AI生成角色分析', '角色分析'\);/);
   assert.doesNotMatch(bind, /if \(status\)/, 'an empty Speech status must also clear the local stale status');
   assert.match(bind, /if \(!Speech\.activeBookId\) \{ this\.previewHint = ''; \}/);
   assert.doesNotMatch(bind, /this\.previewPlaying = playing && !Speech\.activeBookId/, 'N113 preview state is no longer derived from narration state');

@@ -35,6 +35,13 @@ export function isChapterHeading(line: string): boolean {
   // Strong title grammar: explicit structural label, optionally a clearly
   // separated name, never an arbitrary continuation of a body sentence.
   const special = /^(\u5e8f\u7ae0|\u5377\u5e8f|\u5e8f\u8a00|\u5e8f\u5e55|\u6954\u5b50|\u5c3e\u58f0|\u5c3e\u8072|\u540e\u8bb0|\u5f8c\u8a18|\u7ec8\u7ae0|\u7d42\u7ae0|\u756a\u5916|\u5916\u4f20|\u5916\u50b3|\u5377\u9996\u8bed|\u5377\u9996\u8a9e|\u524d\u8a00)(.*)$/.exec(title);
+  // A long, colon-led prefatory/afterword note with an internal clause and
+  // sentence end is body prose, not a standalone directory heading. Keep
+  // short named prefaces, ordinary numbered literary headings and subparts.
+  if (special && /^(?:\u524d\u8a00|\u5e8f\u8a00|\u540e\u8bb0|\u5f8c\u8a18|\u5377\u9996\u8bed|\u5377\u9996\u8a9e)$/.test(special[1])) {
+    const note = /^[ \t\u3000]*[:\uff1a][ \t\u3000]*(.*)$/.exec(special[2]);
+    if (note && note[1].length >= 24 && /[\uff0c,\uff1b;]/.test(note[1]) && /[\u3002\uff01\uff1f]$/.test(note[1])) { return false; }
+  }
   if (special && (!special[2] || txtTitleSeparated(special[2]) ||
       (/^(?:\u756a\u5916|\u5916\u4f20|\u5916\u50b3)$/.test(special[1]) &&
        /^[\u96f6\u3007\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\d\uff10-\uff19]+$/.test(special[2])))) { return true; }

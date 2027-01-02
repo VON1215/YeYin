@@ -11,7 +11,7 @@ function method(name){const start=source.indexOf('  '+name);assert.ok(start>=0,n
 function harness(){
  let reads=[],writes=[],webviews=0;
  const state={language:'system',shelf:'classic',mix:'true',volume:'true',timeout:'120'};
- const ctx={HuaweiAccount:{status:()=>({phase:'signedOut',avatarUri:''}),sessionGeneration:()=>0,cachedAvatar:()=>undefined,cachedDisplayAvatar:()=>undefined},DEFAULT_APP_LANGUAGE:'system',APP_LANGUAGE_PREFERENCE_KEY:'language',SCREEN_TIMEOUT_DEFAULT:120,
+ const ctx={HuaweiAccount:{status:()=>({phase:'signedOut',avatarUri:''}),sessionGeneration:()=>0,cachedAvatar:()=>undefined,cachedDisplayAvatar:()=>undefined},DEFAULT_APP_LANGUAGE:'system',APP_LANGUAGE_PREFERENCE_KEY:'language',SCREEN_TIMEOUT_DEFAULT:120,BOOKMARK_PAGE_SENTENCE_KEY:'bookmarkPageSentenceStart',
  normalizeAppLanguage:value=>value,normalizeShelfMode:value=>value,normalizeScreenTimeout:value=>Number(value),normalizePageMotion:value=>value,
  resolveUiLanguage:(language,system)=>language==='system'?system:language,appPreferredLanguageCode:value=>value==='system'?'default':value,
  i18n:{System:{getSystemLanguage:()=> 'zh-Hant',getAppPreferredLanguage:()=> 'default',setAppPreferredLanguage(){}}},
@@ -21,14 +21,14 @@ function harness(){
  const names=['aboutToAppear()','private updateNavigationInset()','private seedHuaweiAccountDisplay()','private activeChanged()','private hideSettingsPage()','private cancelVoiceSummary()','private seedSettingsDisplay()','private publishSettingsDisplay()','private settingsUsable()','private async load()','private readSystemLanguage()','private refreshLanguageState(','private syncSystemLanguage(','private async confirmAppLanguage()','private loginChanged()'];
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes(snapshot+'\nlet settingsDisplaySnapshot: SettingsDisplaySnapshot | undefined; let lastSettingsNativeLanguage = "";\nclass Settings{'+names.map(method).join('\n')+'};globalThis.Settings=Settings;'),ctx);
  const instance=(section='reader')=>{const obj=new ctx.Settings();Object.assign(obj,{section:'',params:{section},backGate:{},active:false,accountAppActive:true,ready:false,loading:false,loadError:'',preferencesPending:true,loadGeneration:0,voiceSummaryGeneration:0,voiceSummaryTimer:-1,disposed:false,pageActive:false,pluginActionActive:false,loginVisible:false,loginRequest:'',login:{requestId:''},appLanguage:'system',systemLanguage:'zh-Hans',uiLanguage:'zh-Hans',languageDraft:'system',shelf:'classic',shelfDraft:'classic',volumePages:false,mix:false,screenTimeout:120,settingsSaving:()=>false,t:v=>v,toast(){},onCommitExit(){},getUIContext:()=>({px2vp:px=>px/2,getRouter:()=>({getParams:()=>({section}),back(){}})})});obj.aboutToAppear();assert.equal(obj.navigationInset,24);assert.equal(obj.section,section);assert.equal(typeof obj.backGate.handle,"function");obj.pageActive=true;return obj;};
- const values={language:'system',shelfType:'classic',mixAudio:'true',volumePages:'true',screenTimeout:'120'};
+ const values={language:'system',shelfType:'classic',mixAudio:'true',volumePages:'true',screenTimeout:'120',bookmarkPageSentenceStart:'true'};
  const send=(pending,overrides={})=>pending.forEach(({key,resolve})=>resolve(overrides[key]??values[key]));
  return{instance,reads:()=>reads.splice(0),send,writes,webviews:()=>webviews};
 }
 test('cold Settings stays loading; validated warm snapshot renders instantly but never unlocks edits before fresh reads',async()=>{
  const h=harness(),cold=h.instance();assert.equal(cold.ready,false);assert.equal(cold.settingsUsable(),false);
- const first=cold.load(),batch=h.reads();assert.equal(batch.length,5);assert.equal(cold.ready,false);h.send(batch);await first;
- assert.equal(cold.ready,true);assert.equal(cold.settingsUsable(),true);assert.equal(cold.uiLanguage,'zh-Hant');
+ const first=cold.load(),batch=h.reads();assert.equal(batch.length,6);assert.equal(cold.ready,false);h.send(batch);await first;
+ assert.equal(cold.ready,true);assert.equal(cold.settingsUsable(),true);assert.equal(cold.uiLanguage,'zh-Hant');assert.equal(cold.bookmarkPageSentence,true);
  const warm=h.instance('language');assert.equal(warm.ready,true);assert.equal(warm.uiLanguage,'zh-Hant');assert.equal(warm.volumePages,true);assert.equal(warm.settingsUsable(),false);
  const refreshed=warm.load(),fresh=h.reads();assert.equal(fresh.length,5);assert.equal(warm.ready,true);assert.equal(warm.settingsUsable(),false);
  h.send(fresh,{language:'en',shelfType:'classic'});await refreshed;assert.equal(warm.uiLanguage,'en');assert.equal(warm.settingsUsable(),true);

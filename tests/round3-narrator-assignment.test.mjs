@@ -364,3 +364,16 @@ test('foreground analysis fills outside-chapter automatic role without approving
  assert.equal(parts[0].voice.id,current.id);const grants=await setup.gate.currentGrants();assert.equal(grants.length,1);
  assert.equal(grants[0].binding,current.id.slice(7).replaceAll('-','').padEnd(64,'a'));
 });
+
+test('review regression: manually saved male narrator never plans a female voice when the previous selection was wrong or no longer exists',async()=>{
+ const book={id:'original',title:'Original reviewer fixture',chapter:0};
+ const original={name:'旁白',voice:system.id,voiceSelection:'manual',speed:1.4,gender:'男',age:''};
+ for(const voiceId of [system.id,'system:21','local:removed']) {
+   const h=harness({roles:[{...original,voice:voiceId}]});
+   await assert.rejects(h.speech.parts(book,0,[system],[],0,0,0),/旁白.*男声/);
+   assert.equal((await h.speech.cast(book.id)).roles[0].voice,voiceId,'do not overwrite the original selected role');
+ }
+ const h=harness({roles:[{...original,voice:male.id}]});
+ const parts=await h.speech.parts(book,0,[system,male],[],0,0,0);
+ assert.equal(parts[0].voice.id,male.id);assert.equal(parts[0].role.speed,1.4);
+});

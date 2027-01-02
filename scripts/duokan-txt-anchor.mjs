@@ -15,7 +15,7 @@ if (start < 0 || end <= start) throw new Error('Unsupported TXT scanner source')
 const scanner = stripTypeScriptTypes(production.slice(start, end).replace('export function scanTxtAuthor','function scanTxtAuthor'));
 const model = fs.readFileSync(new URL('../entry/src/main/ets/model/Books.ets', import.meta.url), 'utf8');
 export const TXT_MIGRATION_PARSER_VERSION = Number(/export const PARSER_VERSION:\s*number\s*=\s*(\d+)/.exec(model)?.[1]);
-if (TXT_MIGRATION_PARSER_VERSION !== 6) throw new Error('Revalidate migration adapter for new parser version');
+if (TXT_MIGRATION_PARSER_VERSION !== 7) throw new Error('Revalidate migration adapter for new parser version');
 const decode = (bytes, encoding = 'utf-8', fatal = false) => new TextDecoder(encoding, { fatal }).decode(bytes);
 export const normalizeSample = text => String(text).replace(/\s+/gu,' ').trim();
 export function uniqueTextMatch(text, sample) {

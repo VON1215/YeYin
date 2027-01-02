@@ -9,6 +9,7 @@ import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { Library } from '../service/Library';
+import { BOOKMARK_PAGE_SENTENCE_KEY } from '../model/BookmarkPreview';
 import { AppAppearance } from '../service/AppAppearance';
 import { HuaweiAccount, HuaweiAccountStatus } from '../service/HuaweiAccount';
 import { OrphanReadingHistoryCleanup } from '../service/OrphanReadingHistoryCleanup';
@@ -61,7 +62,10 @@ class SettingsDisplaySnapshot {
   uiLanguage: string = 'zh-Hans';
   shelf: string = 'classic';
   mix: boolean = false;
+  shelfRandomReadingVisible: boolean = true;
+  shelfRecentReadingVisible: boolean = true;
   volumePages: boolean = false;
+  bookmarkPageSentence: boolean = true;
   screenTimeout: number = SCREEN_TIMEOUT_DEFAULT;
 }
 let settingsDisplaySnapshot: SettingsDisplaySnapshot | undefined = undefined;
@@ -106,12 +110,17 @@ export struct SettingsContent {
   @State huaweiSyncBusy: boolean = false;
   @State shelfSaving: boolean = false;
   @State mixSaving: boolean = false;
+  @State shelfReadingVisibilitySaving: boolean = false;
   @State volumePagesSaving: boolean = false;
   @State screenTimeoutSaving: boolean = false;
   @State mix: boolean = false;
+  @State shelfRandomReadingVisible: boolean = true;
+  @State shelfRecentReadingVisible: boolean = true;
   @State pageMotion: string = 'none';
   @State pageMotionSaving: boolean = false;
   @State volumePages: boolean = false;
+  @State bookmarkPageSentence: boolean = true;
+  @State bookmarkPageSentenceSaving: boolean = false;
   @State hideReadingStatusBar: boolean = true;
   @State hideReadingStatusBarSaving: boolean = false;
   @State screenTimeout: number = SCREEN_TIMEOUT_DEFAULT;
@@ -227,7 +236,7 @@ export struct SettingsContent {
   private settingsUsable(): boolean { return this.ready && !this.preferencesPending && !this.loading && !this.loadError && !this.disposed; }
   private settingsSaving(): boolean {
     return this.shelfSaving || this.languageSaving || this.pageMotionSaving || this.volumePagesSaving ||
-      this.hideReadingStatusBarSaving || this.screenTimeoutSaving || this.mixSaving || this.appearanceSaving || this.huaweiAccountBusy || this.profileLoginRunning || this.huaweiSyncBusy || this.privacyRevokeSaving || this.orphanHistoryClearing;
+      this.bookmarkPageSentenceSaving || this.hideReadingStatusBarSaving || this.screenTimeoutSaving || this.mixSaving || this.shelfReadingVisibilitySaving || this.appearanceSaving || this.huaweiAccountBusy || this.profileLoginRunning || this.huaweiSyncBusy || this.privacyRevokeSaving || this.orphanHistoryClearing;
   }
   private seedSettingsDisplay(): void {
     // The first frame may show a previously verified value, but it must never
@@ -238,7 +247,8 @@ export struct SettingsContent {
     this.appLanguage = snapshot.appLanguage; this.languageDraft = snapshot.appLanguage;
     this.systemLanguage = snapshot.systemLanguage; this.uiLanguage = snapshot.uiLanguage;
     this.shelf = snapshot.shelf; this.shelfDraft = snapshot.shelf;
-    this.mix = snapshot.mix; this.volumePages = snapshot.volumePages; this.screenTimeout = snapshot.screenTimeout;
+    this.shelfRandomReadingVisible = snapshot.shelfRandomReadingVisible; this.shelfRecentReadingVisible = snapshot.shelfRecentReadingVisible;
+    this.mix = snapshot.mix; this.volumePages = snapshot.volumePages; this.screenTimeout = snapshot.screenTimeout; this.bookmarkPageSentence = snapshot.bookmarkPageSentence;
     this.pageMotion = normalizePageMotion(Library.style.animation);
     this.hideReadingStatusBar = Library.style.hideReadingStatusBar;
     this.ready = true;
@@ -247,7 +257,9 @@ export struct SettingsContent {
     const snapshot = new SettingsDisplaySnapshot();
     snapshot.appLanguage = this.appLanguage; snapshot.systemLanguage = this.systemLanguage; snapshot.uiLanguage = this.uiLanguage;
     snapshot.shelf = this.shelf; snapshot.mix = this.mix; snapshot.volumePages = this.volumePages;
-    snapshot.screenTimeout = this.screenTimeout;
+    snapshot.screenTimeout = this.screenTimeout; snapshot.bookmarkPageSentence = this.section === 'reader' ? this.bookmarkPageSentence : (settingsDisplaySnapshot?.bookmarkPageSentence ?? true);
+    snapshot.shelfRandomReadingVisible = this.section === 'other' ? this.shelfRandomReadingVisible : (settingsDisplaySnapshot?.shelfRandomReadingVisible ?? true);
+    snapshot.shelfRecentReadingVisible = this.section === 'other' ? this.shelfRecentReadingVisible : (settingsDisplaySnapshot?.shelfRecentReadingVisible ?? true);
     settingsDisplaySnapshot = snapshot;
   }
   private async load(): Promise<void> {
@@ -262,7 +274,10 @@ export struct SettingsContent {
         Library.readSettingsPreference('shelfType', 'grid'),
         Library.readSettingsPreference('mixAudio', 'false'),
         Library.readSettingsPreference('volumePages', 'false'),
-        Library.readSettingsPreference('screenTimeout', String(SCREEN_TIMEOUT_DEFAULT))
+        Library.readSettingsPreference('screenTimeout', String(SCREEN_TIMEOUT_DEFAULT)),
+        this.section === 'reader' ? Library.readSettingsPreference(BOOKMARK_PAGE_SENTENCE_KEY, 'true') : Promise.resolve('true'),
+        this.section === 'other' ? Library.readSettingsPreference('shelfRandomReadingVisible', 'true') : Promise.resolve('true'),
+        this.section === 'other' ? Library.readSettingsPreference('shelfRecentReadingVisible', 'true') : Promise.resolve('true')
       ]);
       if (this.disposed || generation !== this.loadGeneration) { return; }
       const currentLanguage = this.refreshLanguageState(stored[0]); this.languageDraft = currentLanguage;
@@ -270,6 +285,14 @@ export struct SettingsContent {
       const currentShelf = normalizeShelfMode(stored[1]); this.shelf = currentShelf; this.shelfDraft = currentShelf;
       this.mix = stored[2] === 'true'; this.volumePages = stored[3] === 'true';
       this.screenTimeout = normalizeScreenTimeout(stored[4]);
+      if (this.section === 'reader') { this.bookmarkPageSentence = stored[5] === 'true'; }
+      if (this.section === 'other') {
+        this.shelfRandomReadingVisible = stored[6] !== 'false'; this.shelfRecentReadingVisible = stored[7] !== 'false';
+      } else {
+        // An unrelated page must not overwrite this local preference snapshot.
+        this.shelfRandomReadingVisible = settingsDisplaySnapshot?.shelfRandomReadingVisible ?? true;
+        this.shelfRecentReadingVisible = settingsDisplaySnapshot?.shelfRecentReadingVisible ?? true;
+      }
       this.pageMotion = normalizePageMotion(Library.style.animation);
       this.hideReadingStatusBar = Library.style.hideReadingStatusBar;
       this.publishSettingsDisplay();
@@ -674,6 +697,7 @@ export struct SettingsContent {
   }
   private openReplacementRules(): void { this.onOpen('ReplacementRules', settingsIslandParams()); }
   private openShelfStyle(): void { this.onOpen('Settings', settingsIslandParams('shelf')); }
+  private openOtherSettings(): void { this.onOpen('Settings', settingsIslandParams('other')); }
   private openMultiRoleSettings(): void { this.onOpen('Settings', settingsIslandParams('multiRole')); }
   private async confirmShelfStyle(): Promise<void> {
     if (!this.settingsUsable() || this.settingsSaving()) { return; }
@@ -783,6 +807,28 @@ export struct SettingsContent {
     try { await Library.saveSettingsPreference('mixAudio', String(value)); this.publishSettingsDisplay(); }
     catch (_) { this.mix = previous; this.toast(this.t('设置未保存，请重试')); }
     finally { this.mixSaving = false; }
+  }
+  private async saveShelfReadingVisibility(key: string, value: boolean): Promise<void> {
+    if (this.section !== 'other' || !this.settingsUsable() || this.settingsSaving() ||
+        (key !== 'shelfRandomReadingVisible' && key !== 'shelfRecentReadingVisible')) { return; }
+    const random = key === 'shelfRandomReadingVisible';
+    const previous = random ? this.shelfRandomReadingVisible : this.shelfRecentReadingVisible;
+    if (value === previous) { return; }
+    this.shelfReadingVisibilitySaving = true;
+    if (random) { this.shelfRandomReadingVisible = value; } else { this.shelfRecentReadingVisible = value; }
+    try { await Library.saveSettingsPreference(key, String(value)); this.publishSettingsDisplay(); }
+    catch (_) {
+      if (random) { this.shelfRandomReadingVisible = previous; } else { this.shelfRecentReadingVisible = previous; }
+      this.toast(this.t('设置未保存，请重试'));
+    }
+    finally { this.shelfReadingVisibilitySaving = false; }
+  }
+  private async saveBookmarkPageSentence(value: boolean): Promise<void> {
+    if (!this.settingsUsable() || this.settingsSaving() || value === this.bookmarkPageSentence) { return; }
+    const previous = this.bookmarkPageSentence; this.bookmarkPageSentenceSaving = true; this.bookmarkPageSentence = value;
+    try { await Library.saveSettingsPreference(BOOKMARK_PAGE_SENTENCE_KEY, String(value)); this.publishSettingsDisplay(); }
+    catch (_) { this.bookmarkPageSentence = previous; this.toast(this.t('设置未保存，请重试')); }
+    finally { this.bookmarkPageSentenceSaving = false; }
   }
   private async removePlugin(record: PluginRecord): Promise<void> {
     if (this.busy || !this.settingsUsable()) { return; }
@@ -982,13 +1028,13 @@ export struct SettingsContent {
     Row({ space: 12 }) {
       Row() { AppIcon({ name: 'list', iconSize: 20, themeKey: this.themeKey }) }.width(36).height(36).justifyContent(FlexAlign.Center)
       Column({ space: 4 }) {
-        Text(this.t('QQ交流群')).fontSize(16).fontColor(this.tv().text)
+        Text(this.t('问题反馈')).fontSize(16).fontColor(this.tv().text)
         Text('1072627710').fontSize(12).fontColor(this.tv().muted)
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
     }.constraintSize({ minHeight: 56 }).padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
       .stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } })
-      .id('settingsCommunityQqOpen').accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('打开QQ群') + ' 1072627710')
+      .id('settingsCommunityQqOpen').accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('问题反馈') + ' 1072627710')
       .gesture(GestureGroup(GestureMode.Exclusive,
         LongPressGesture({ repeat: false, duration: 500 }).onAction(() => this.copyCommunityQq()),
         TapGesture({ count: 1 }).onAction(() => this.openCommunityQq())))
@@ -1310,6 +1356,25 @@ export struct SettingsContent {
       }, (value: number): string => value.toString())
     }.width(CENTERED_SELECT_MENU_WIDTH + 8).backgroundColor(this.tv().surface)
   }
+  @Builder otherPreferences() {
+    Column({ space: 10 }) {
+      Row({ space: 12 }) {
+        Text(this.t('随机阅读')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.shelfRandomReadingVisible }).id('shelfRandomReadingSwitch')
+          .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
+          .accessibilityText(this.t('随机阅读')).enabled(this.settingsUsable() && !this.settingsSaving())
+          .onChange((value: boolean) => { this.saveShelfReadingVisibility('shelfRandomReadingVisible', value); })
+      }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
+      Row({ space: 12 }) {
+        Text(this.t('最近阅读')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.shelfRecentReadingVisible }).id('shelfRecentReadingSwitch')
+          .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
+          .accessibilityText(this.t('最近阅读')).enabled(this.settingsUsable() && !this.settingsSaving())
+          .onChange((value: boolean) => { this.saveShelfReadingVisibility('shelfRecentReadingVisible', value); })
+      }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
+      Row({ space: 12 }) { Text(this.t('与其他应用同时播放')).fontSize(16).fontColor(this.tv().text).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.mix }).selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 }).accessibilityText(this.t('与其他应用同时播放')).enabled(this.settingsUsable() && !this.settingsSaving()).onChange((value: boolean) => { this.saveMixAudio(value); }) }.id('mixAudioRow').padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
+    }.id('otherSettingsPanel').width('100%')
+  }
   @Builder readingPreferences() {
     Column({ space: 12 }) {
       Column() {
@@ -1329,6 +1394,14 @@ export struct SettingsContent {
             .bindMenu(this.pageMotionMenu, { placement: Placement.BottomRight })
         }.id('pageMotionEntry').width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
         Row() { Text(this.t('音量键翻页')).fontSize(16).fontColor(this.tv().text).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.volumePages }).id('volumePageSwitch').selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 }).accessibilityText(this.t('音量键翻页')).enabled(this.settingsUsable() && !this.settingsSaving()).onChange((value: boolean) => { this.saveVolumePages(value); }) }.width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
+        Row() {
+          Text(this.t('书签从本页句首截取')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.bookmarkPageSentence }).id('bookmarkPageSentenceSwitch')
+            .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
+            .enabled(this.settingsUsable() && !this.settingsSaving())
+            .accessibilityText(this.t('书签从本页句首截取'))
+            .onChange((value: boolean) => { this.saveBookmarkPageSentence(value); })
+        }.width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
         Row() {
           Text(this.t('阅读时隐藏状态栏')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.hideReadingStatusBar }).id('hideReadingStatusBarCheckbox')
@@ -1369,7 +1442,7 @@ export struct SettingsContent {
       else if (this.section === 'account') { this.accountPage() }
       else {
       Column() {
-        PageHeader({ title: this.t(this.section === 'voices' ? '音色导入与插件' : this.section === 'reader' ? '书籍设置' : '个人设置'), subtitle: this.t(this.section === 'voices' ? '连接喜欢的声音' : '按你的习惯阅读'), themeKey: this.themeKey, backLabel: this.t('返回'), onBack: (): void => { this.requestBack(); } })
+        PageHeader({ title: this.t(this.section === 'voices' ? '音色导入与插件' : this.section === 'reader' ? '书籍设置' : this.section === 'other' ? '其他设置' : '个人设置'), subtitle: this.t(this.section === 'voices' ? '连接喜欢的声音' : '按你的习惯阅读'), themeKey: this.themeKey, backLabel: this.t('返回'), onBack: (): void => { this.requestBack(); } })
         if (!this.ready) {
           this.settingsLoadingState()
         } else {
@@ -1383,10 +1456,10 @@ export struct SettingsContent {
                 Row() { this.row('book-open', '关于', '应用信息、隐私与开源许可', () => this.showAbout()) }.id('settingsAboutFallback').width('100%')
               } else if (this.section === 'voices') { this.pluginManager() }
               else if (this.section === 'reader') { this.readingPreferences() }
+              else if (this.section === 'other') { this.otherPreferences() }
               else {
                 Column({ space: 10 }) {
                   this.accountEntryCard()
-                  Row({ space: 12 }) { Text(this.t('与其他应用同时播放')).fontSize(16).fontColor(this.tv().text).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.mix }).selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 }).accessibilityText(this.t('与其他应用同时播放')).enabled(this.settingsUsable() && !this.settingsSaving()).onChange((value: boolean) => { this.saveMixAudio(value); }) }.id('mixAudioRow').padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
                   Row() { this.row('list', '书架类型', shelfModeLabel(this.shelf) + ' · 点按预览并切换', () => { this.openShelfStyle(); }) }.id('shelfStyleEntry').width('100%')
                   Row() { this.row('sliders-horizontal', '替换规则', '全局文字替换与外部规则导入', () => this.openReplacementRules()) }.id('globalRulesExpand').width('100%')
                   Row() { this.row('audio-lines', '多角色朗读设置', '音色 · 人物档案 · 分析模型 · 插件', () => { this.openMultiRoleSettings(); }) }.id('multiRoleExpand').width('100%')
@@ -1399,6 +1472,7 @@ export struct SettingsContent {
                     AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
                   }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 56 }).backgroundColor(this.tv().surface).borderRadius(16).stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(() => { this.openLanguagePicker(); }).id('appLanguageEntry')
                   Row() { this.row('settings-2', '应用外观', this.appearanceLabel(this.appearanceMode), () => this.openAppearancePicker()) }.id('appearanceEntry').width('100%')
+                  Row() { this.row('settings-2', '其他设置', '随机阅读 · 最近阅读 · 同时播放', () => this.openOtherSettings()) }.id('otherSettingsEntry').width('100%')
                   Row() { this.row('book-open', '关于', '应用信息、隐私与开源许可', () => this.showAbout()) }.id('settingsAbout').width('100%')
                   this.communityLinks()
                 }.id('personalSettingsList').width('100%').alignItems(HorizontalAlign.Center)

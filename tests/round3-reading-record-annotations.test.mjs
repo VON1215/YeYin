@@ -8,10 +8,10 @@ function method(name){const start=source.indexOf('  private '+name);assert.ok(st
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(){
  const queries=[],deletes=[],dialogs=[],toasts=[],opens=[],updates=[];
- const library={current:undefined,marks(bookId){return new Promise(resolve=>queries.push({bookId,kind:'marks',resolve}));},notes(bookId){return new Promise(resolve=>queries.push({bookId,kind:'notes',resolve}));},async deleteMark(id){deletes.push(['marks',id]);},async deleteNote(id){deletes.push(['notes',id]);},async updateNoteText(bookId,id,text){updates.push([bookId,id,text]);return true;}};
+ const library={current:undefined,setting:async(_key,fallback)=>fallback,marks(bookId){return new Promise(resolve=>queries.push({bookId,kind:'marks',resolve}));},notes(bookId){return new Promise(resolve=>queries.push({bookId,kind:'notes',resolve}));},async deleteMark(id){deletes.push(['marks',id]);},async deleteNote(id){deletes.push(['notes',id]);},async updateNoteText(bookId,id,text){updates.push([bookId,id,text]);return true;}};
  class Annotation{constructor(){this.id='';this.bookId='';this.chapter=0;this.quote='';this.text='';this.revision=0;}}
  class ReadingRecord{constructor(){this.book={};this.marks=0;this.notes=0;this.readMs=0;this.progressBp=0;}}
- const ctx={Library:library,RecordAnnotation:Annotation,ReadingRecord,$r:name=>({resource:name})};
+ const ctx={Library:library,BOOKMARK_PAGE_SENTENCE_KEY:"bookmarkPageSentenceStart",RecordAnnotation:Annotation,ReadingRecord,$r:name=>({resource:name})};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Page{'+['closeDetails(','requestCloseDetails(','async toggleDetails(','async readDetails(','updateAnnotationCount(','async deleteAnnotation(','beginNoteEdit(','cancelNoteEdit(','async saveNoteEdit(','open(','openReaderBook('].map(method).join('\n')+'\n};globalThis.Page=Page;'),ctx);
  const p=new ctx.Page();
  const a={book:{id:'original-a'},marks:2,notes:1,readMs:20,progressBp:100},b={book:{id:'original-b'},marks:1,notes:2,readMs:30,progressBp:200};

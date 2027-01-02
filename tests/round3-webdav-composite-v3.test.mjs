@@ -244,3 +244,56 @@ test('missing/malformed/oversize ETag never waits; second weak/disappeared/faile
 test('weak first body malformed or conflicts with validation is fail closed; no second GET; guard and auto revocation cancel during wait',async()=>{for(const data of [{bad:true},v4(remote,[{...historical(1),legacyIdentity:'f'.repeat(64)}])]){const h=harness(),c=await configure(h);h.response(200,data,'W/"bad"');await assert.rejects(h.S.prepareCompositeV3Upload(v4(),c.key,c.destination,()=>true));assert.deepEqual(h.delays,[]);assert.equal(h.events.length,1);}for(const mode of ['manual','auto']){let active=true,resolve;const h=harness(),c=await configure(h);if(mode==='auto')await h.S.setCompositeV3AutoConsent(true,c.destination,c.key);h.blockWeakWait(new Promise(r=>resolve=r));h.response(200,remote,'W/"first"');const task=h.S.prepareCompositeV3Upload(v4(),c.key,c.destination,()=>active,mode==='auto');while(!h.delays.length)await new Promise(r=>setImmediate(r));if(mode==='manual')active=false;else await h.S.setCompositeV3AutoConsent(false);resolve();await assert.rejects(task);assert.deepEqual(h.events.map(e=>e.method),['GET']);}});
 
 test('switching profiles during the wait freezes old guard and prevents follow-up GET; erased persisted auto grant also prevents it',async()=>{for(const mode of ['profile','persisted-grant']){let resolve;const h=harness();const {a,b}=await twoProfiles(h);const c=await h.S.compositeV3Configuration();await h.S.setCompositeV3AutoConsent(true,c.destination,c.key);h.blockWeakWait(new Promise(r=>resolve=r));h.response(200,remote,'W/"first"');const task=h.S.prepareCompositeV3Upload(v4(),c.key,c.destination,()=>true,true);while(!h.delays.length)await new Promise(r=>setImmediate(r));let switched;if(mode==='profile')switched=h.S.activateProfile(b.id);else h.pref.delete(V3);resolve();await assert.rejects(task);if(switched){await switched;assert.equal((await h.S.profiles()).activeId,b.id);}assert.deepEqual(h.events.map(e=>e.method),['GET']);}});
+test('manual complete upload creates a valid empty backup on a missing remote, automatic no-op remains safe',async()=>{
+ const h=harness(24),c=await configure(h),blank=v4({format:'yueting-reading-data',version:3,reading:base([])});
+ h.response(404);const p=await h.S.prepareCompositeV3Upload(blank,c.key,c.destination,()=>true);
+ assert.equal(p.needsUpload,true);h.response(201);
+ assert.equal(await h.S.commitCompositeV3Upload(p.token,c.key,c.destination,()=>true),true);
+ assert.equal(h.events.at(-1).headers['If-None-Match'],'*');
+ assert.equal(JSON.parse(h.events.at(-1).body).portable.reading.books.length,0);
+ await h.S.setCompositeV3AutoConsent(true,c.destination,c.key);h.response(404);
+ const auto=await h.S.prepareCompositeV3Upload(blank,c.key,c.destination,()=>true,true);
+ assert.equal(auto.needsUpload,false);
+});
+test('conditional response errors retain safe HTTP-specific diagnosis instead of false success or blind retry',async()=>{
+ for(const status of [401,403,409,412,423,405,507]){
+   const h=harness(24),c=await configure(h);h.response(404);
+   const p=await h.S.prepareCompositeV3Upload(v4(),c.key,c.destination,()=>true);
+   h.response(status);await assert.rejects(h.S.commitCompositeV3Upload(p.token,c.key,c.destination,()=>true),e=>e.message===dav.webDavStatusMessage(status));
+   assert.deepEqual(h.events.map(e=>e.method),['GET','PUT']);
+ }
+});
+function compositeUi(h,answers,localArchive=v4()){
+ const source=readFileSync(new URL('../entry/src/main/ets/pages/WebDavSettings.ets',import.meta.url),'utf8');
+ const begin=source.indexOf('  private compositeUploadFailure(');
+ const end=source.indexOf('  private async downloadCompositeV3(',begin);
+ const context={WebDavSync:h.S,webDavCompositeFailureKind:dav.webDavCompositeFailureKind,ReadingDataSyncOperationsV4:{snapshot:async()=>localArchive},ReadingDataCompositeOperationsV3:{idle:()=>true},compositeV3Scope:()=> 'synthetic scope',$r:r=>r};
+ vm.runInNewContext(stripTypeScriptTypes('class Page{'+source.slice(begin,end)+'};globalThis.Page=Page;'),context);
+ const dialogs=[],fixture=Object.assign(new context.Page(),{shown:true,generation:1,uiLanguage:'zh-Hans',status:'',busy:false,canSync:()=>true,
+  begin(){this.busy=true;return ++this.generation},finish(){this.busy=false},v3:(cn)=>cn,fail(msg){this.status=msg;this.statusError=true},
+  getUIContext:()=>({getPromptAction:()=>({async showDialog(d){dialogs.push(d.title);return {index:answers.shift()??0}}})})});
+ return {fixture,dialogs,run:()=>fixture.uploadCompositeV3()};
+}
+test('API24 manual complete-data button traverses real upload service, two confirmations, exact valid V4 and no-op on identical reupload',async()=>{
+ const h=harness(24);await configure(h);h.response(404);h.response(201);
+ const first=compositeUi(h,[1,1]);await first.run();
+ assert.deepEqual(first.dialogs,['读取远端备份？','确认上传完整数据？']);
+ assert.equal(first.fixture.status,'完整数据已上传。');assert.equal(first.fixture.busy,false);
+ const sent=JSON.parse(h.events.at(-1).body);
+ assert.deepEqual(h.events.map(e=>e.method),['GET','PUT']);assert.equal(sent.version,4);
+ assert.equal(sent.portable.reading.books[0].metadata.title,'original local');
+ h.response(200,sent,'"fixture-strong"');const repeat=compositeUi(h,[1,1]);await repeat.run();
+ assert.equal(repeat.fixture.status,'远端已一致，无需重复上传。');assert.deepEqual(h.events.map(e=>e.method),['GET','PUT','GET']);
+});
+test('API24 manual complete-data button refuses unsafe conditions and diagnoses exact stage without raw server data',async()=>{
+ for(const [stage,code,expected] of [['read',401,'服务器拒绝访问'],['read',302,'服务器要求重定向'],['write',412,'远端备份已变化'],['write',507,'服务器存储空间不足']]){
+  const h=harness(24);await configure(h);if(stage==='write'){h.response(404);h.response(code)}else{h.response(code)}
+  const ui=compositeUi(h,[1,1]);await ui.run();
+  assert.ok(ui.fixture.status.startsWith(expected),ui.fixture.status);assert.equal(ui.fixture.statusError,true);assert.equal(ui.fixture.busy,false);
+  assert.equal(h.events.filter(e=>e.method==='PUT').length,stage==='write'?1:0);
+  assert.doesNotMatch(ui.fixture.status,/fixture-user|fixture-pass|https:\/\/|fixture-strong/);
+ }
+ const h=harness(24);await configure(h);h.response(404);const cancel=compositeUi(h,[1,0]);await cancel.run();
+ assert.deepEqual(h.events.map(e=>e.method),['GET']);assert.equal(cancel.fixture.busy,false);
+ for(const stage of ['snapshot','read','write'])assert.notEqual(dav.webDavCompositeFailureKind('untrusted https://fixture.invalid/secret token=private',stage),'untrusted https://fixture.invalid/secret token=private');
+});

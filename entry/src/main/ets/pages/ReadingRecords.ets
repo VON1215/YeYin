@@ -1,6 +1,6 @@
 import { FolderCoverImage } from '../components/FolderCoverImage';
 import { BookmarkPreviewLoader } from '../service/BookmarkPreviewLoader';
-import { bookmarkPreviewKey, bookmarkNeedsContext, rememberBookmarkPreview } from '../model/BookmarkPreview';
+import { bookmarkPreviewKey, bookmarkNeedsContext, rememberBookmarkPreview, formatBookmarkPreviewText, BOOKMARK_PAGE_SENTENCE_KEY } from '../model/BookmarkPreview';
 import { AppRoutePort, AppRouteName, AppRouteParams, BoundAppRoute, unboundAppRoute } from '../navigation/AppRoutePort';
 import { ReadingRecord } from '../model/ReadingRecord';
 import { Book, ListSource } from '../model/Books';
@@ -46,6 +46,7 @@ export struct ReadingRecordsBody {
   @State expandedBookId: string = '';
   @State expandedKind: string = '';
   @State expandedItems: RecordAnnotation[] = [];
+  @State private bookmarkPageSentence: boolean = true;
   @State private bookmarkPreviewQuotes: Map<string,string> = new Map<string,string>();
   private bookmarkPreviewLoader: BookmarkPreviewLoader = new BookmarkPreviewLoader();
   private visibleBookmarkPreviewKeys: Set<string> = new Set<string>();
@@ -231,8 +232,11 @@ export struct ReadingRecordsBody {
     this.expandedBookId = bookId; this.expandedKind = kind; this.expandedItems = []; this.detailLoading = true; this.detailError = '';
     this.showAnnotationSheet = true;
     try {
+      const bookmarkMode = kind === 'marks' ? Library.setting(BOOKMARK_PAGE_SENTENCE_KEY, 'true').catch(():string=>'true') : Promise.resolve('true');
       const items = await this.readDetails(bookId, kind);
+      const sentenceMode = await bookmarkMode;
       if (generation !== this.detailGeneration) { return; }
+      if (kind === 'marks') { this.bookmarkPageSentence = sentenceMode === 'true'; }
       this.expandedItems = items;
       this.updateAnnotationCount(bookId, kind, items.length);
     } catch (_) {
@@ -425,7 +429,7 @@ export struct ReadingRecordsBody {
             Column({ space: 4 }) {
               Text('第 ' + (item.chapter + 1) + ' 章').fontSize(11).fontColor(this.tv().muted)
               if (item.quote) {
-                if (this.expandedKind === 'marks') { Text(this.bookmarkPreviewQuotes.get(bookmarkPreviewKey(record.book.id,record.book.fingerprint,record.book.parserVersion,item)) ?? item.quote).fontSize(13).fontColor(this.tv().text).width('100%') }
+                if (this.expandedKind === 'marks') { Text(formatBookmarkPreviewText(this.bookmarkPreviewQuotes.get(bookmarkPreviewKey(record.book.id,record.book.fingerprint,record.book.parserVersion,item)) ?? item.quote, this.bookmarkPageSentence, item.character === 0)).fontSize(13).fontColor(this.tv().text).width('100%').maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis }) }
                 else { Text(item.quote).fontSize(13).fontColor(this.tv().text).width('100%') }
               }
               if (this.expandedKind === 'notes') {

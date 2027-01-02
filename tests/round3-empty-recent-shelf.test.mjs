@@ -24,5 +24,5 @@ test('classic recent shelf reserves a real empty ledge before any reading, witho
  assert.match(shelf,/\.height\(recentShelfCoverFrameWidth\(this\.rootRecent\.length, this\.recentWidth\) \/ RECENT_SHELF_COVER_ASPECT \+ SHELF_RECENT_STACK_EXTRA\)/);
  assert.match(shelf,/Image\(\$r\('app.media.recent_shelf_shadow'\)\)/);
  assert.doesNotMatch(shelf,/Text\(/);
- assert.match(index,/if \(this\.rootDockVisible\(\)\) \{ this\.readingDock\(\) \}/);assert.ok(index.includes('!this.pageManaging(false)&&!this.pageSearching(false)&&(this.rootRecent.length>0||this.dockListening)'));
+ assert.match(index,/if \(this\.rootDockVisible\(\)\) \{ this\.readingDock\(\) \}/);assert.ok(index.includes('!this.pageManaging(false)&&!this.pageSearching(false)&&((this.showRecentReading!==false&&this.rootRecent.length>0)||this.dockListening||this.showRandomReading===true)'));
 });

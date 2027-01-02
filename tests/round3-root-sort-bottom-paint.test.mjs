@@ -26,7 +26,7 @@ test('actual root tail reserves gesture inset and floating dock without shrinkin
  const methods=part('  private rootDockVisible()', '  private syncShelfWindowStyle()');const c={SHELF_DOCK_CIRCLE_SIZE:60};
  vm.runInNewContext(stripTypeScriptTypes('class H{'+methods+'};globalThis.H=H'),c);
  const h=Object.assign(new c.H(),{rootRecent:[],dockListening:false,selected:[],managing:false,searching:false,shelfBottomInset:()=>28,pageManaging(){return this.managing},pageSearching(){return this.searching}});
- assert.equal(h.shelfTailInset(false),52);assert.equal(h.shelfTailInset(true),52);h.rootRecent=[{}];assert.equal(h.shelfTailInset(false),120);h.dockListening=true;assert.equal(h.shelfTailInset(false),186);assert.equal(h.shelfTailInset(true),52);
+ assert.equal(h.shelfTailInset(false),52);assert.equal(h.shelfTailInset(true),52);h.rootRecent=[{}];assert.equal(h.shelfTailInset(false),120);h.dockListening=true;assert.equal(h.shelfTailInset(false),186);h.showRandomReading=true;assert.equal(h.shelfTailInset(false),252);h.showRecentReading=false;assert.equal(h.shelfTailInset(false),186);assert.equal(h.shelfTailInset(true),52);
  h.searching=true;assert.equal(h.shelfTailInset(false),52);h.managing=true;h.selected=[{}];assert.equal(h.shelfTailInset(false),24);
  const build=src.slice(src.indexOf('  build() {'));assert.match(build,/id\('rootShelfSafeContent'\)\.width\('100%'\)\.height\('100%'\)\s*\.backgroundColor/);
  assert.ok(src.includes('bottom: SHELF_DOCK_PADDING_BOTTOM + this.shelfBottomInset()'));assert.ok(src.includes('.clipContent(ContentClipMode.BOUNDARY)'));assert.ok(src.includes('.contentEndOffset(this.shelfTailInset(folderPage))'));

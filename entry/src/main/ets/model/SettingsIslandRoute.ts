@@ -13,7 +13,7 @@ export function settingsIslandParams(section: string = '', licenseId: string = '
   return p;
 }
 export function knownSettingsIslandRoute(name: string, params: SettingsIslandParams): boolean {
-  if (name === 'Settings') { return ['', 'account', 'appearance', 'language', 'shelf', 'multiRole', 'voices', 'reader', 'about'].includes(params.section); }
+  if (name === 'Settings') { return ['', 'account', 'appearance', 'language', 'shelf', 'multiRole', 'voices', 'reader', 'other', 'about'].includes(params.section); }
   if (name === 'About') { return ['', 'privacy', 'licenses', 'license'].includes(params.section); }
   return ['ReplacementRules', 'DataStorage', 'WebDavSettings', 'VoiceManager', 'CastLibrary', 'AnalysisSettings'].includes(name);
 }

@@ -34,7 +34,7 @@ test('floating ListeningPanel uses same reader card surface as its two neighbors
  assert.match(host,/ListeningPanel\(\{\s*floatingCard: true,/);assert.match(host,/\.backgroundColor\(this\.surface\(\)\)\.borderRadius\(READER_FLOATING_SHEET_RADIUS\)/);
  const ctx={appThemeFor};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class P{'+['tv','panelSurface','nestedCardSurface'].map(n=>method(listening,n)).join('\n')+'};globalThis.P=P;'),ctx);
  const p=new ctx.P();for(const key of ['app-ui-white','app-ui-dark']){p.themeKey=key;const t=appThemeFor(key);p.floatingCard=true;assert.equal(p.panelSurface(),t.surface);assert.equal(p.nestedCardSurface(),t.surfaceAlt);p.floatingCard=false;assert.equal(p.panelSurface(),t.bg);assert.equal(p.nestedCardSurface(),t.surface);}
- assert.equal([...listening.matchAll(/\.backgroundColor\(this\.panelSurface\(\)\)/g)].length,4);assert.doesNotMatch(listening,/\.backgroundColor\(this\.tv\(\)\.bg\)/);
+ assert.equal([...listening.matchAll(/\.backgroundColor\(this\.panelSurface\(\)\)/g)].length,5);assert.doesNotMatch(listening,/\.backgroundColor\(this\.tv\(\)\.bg\)/);
 });
 
 test('dark rich text presentation adjusts unreadable explicit ink without modifying book runs or speech highlights',async()=>{

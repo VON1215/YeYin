@@ -2,11 +2,7 @@
 
 HarmonyOS 原生本地阅读与听书应用。本仓库为 0.2.5（版本号 205）的源码快照，采用 ArkTS / ArkUI，适配 HarmonyOS API 20 及以上，构建 SDK 26.0.1。
 
-[下载页音 0.2.5（ARM64 HAP）](https://github.com/VON1215/YeYin/releases/tag/v0.2.5-yeyin.9) · 源码标签 `v0.2.5-yeyin.9`。应用包名 `com.yeyin.reader`；正式手机包为 ARM64，调试构建支持 ARM64 / x86_64。
-
-## 交流与反馈
-
-QQ 交流群：[1072627710](https://qun.qq.com/universal-share/share?ac=1&authKey=sKbl8h36AwVd41iHFxFJVrKJKFmV7KbvTzK1WGMpsJXzTXyNXLclJVXnEA2QkUpb&busi_data=eyJncm91cENvZGUiOiIxMDcyNjI3NzEwIiwidG9rZW4iOiIxaTJidUs2ZnQwWm1IM3J4RG5lTUxTSFo4UnB4aHkxTk5WblZvZWFGQzRKakFwUlVmMHM5TG1CNW5nT0VxbjZYIiwidWluIjoiMTUzMzMyMTAyNyJ9&data=Tcu8GS7PycZtjd4u-xWwffLLQ0RPL6kdWAOqleVb_38_pNXd_2eYbDBehBgG_0oYn9UIaKo8feV3ngebRb1f3g&svctype=4&tempid=h5_group_info)（点击查看群名片）。
+[下载页音 0.2.5（ARM64 HAP）](https://github.com/VON1215/YeYin/releases/tag/v0.2.5-yeyin.10) · 源码标签 `v0.2.5-yeyin.10`。应用包名 `com.yeyin.reader`；正式手机包为 ARM64，调试构建支持 ARM64 / x86_64。
 
 ## 功能
 
@@ -14,6 +10,8 @@ QQ 交流群：[1072627710](https://qun.qq.com/universal-share/share?ac=1&authKe
 - 阅读字体、背景、排版、搜索、书签、笔记、离线词典、替换规则、阅读记录与进度恢复。
 - 按原书内容识别书籍，而非文件名。书籍改名、移动，或仅移出书架并选择保留阅读数据后，重新导入同一内容的原书，可恢复已保存的进度、书签和笔记；主动清除阅读数据不在此范围内。原书缺失时需重新连接或导入原文件才能阅读正文。
 - 漫画与 PDF 连续阅读、缩放；支持的图片可长按保存至相册或文件。
+- 书架支持随机阅读及自定义文件夹范围，可在其他设置中控制随机阅读和最近阅读悬浮按钮。
+- 书签摘要保留分段换行，最多显示四行有效文字；可选择从本页句首截取。
 - 支持系统、离线及外部服务音色、多角色朗读，可直接导入声明式 JSON 音色与插件音色。普通朗读、用户自行配置且主动发起的模型分析无需华为账号；云同步与华为专属服务仍使用各自账号或授权。导入配置、打开页面不会自动发送正文；主动使用选定服务才发送必要请求，HTTP 明文服务仍受单源授权限制。实际服务可用性取决于设备、服务商及用户自己的授权与额度。
 - 支持小米多看阅读（Duokan）备份数据迁移：可导入已有书籍的阅读进度、书签、笔记等阅读数据；按原书匹配恢复，原书文件需另行导入页音。
 - 本地阅读数据导入导出、WebDAV 阅读数据同步；华为账号云同步阅读位置与时长需满足设备及服务条件。原书文件不参与阅读数据备份。
@@ -58,7 +56,7 @@ node --test tests/round3-*.test.mjs
 - 华为云同步兼顾单书阅读时长与累计时长，书架显示近期同步状态；明确登录时可选择原生头像昵称授权。
 - 个人设置中的清除缓存须确认后清理未在书架的可识别书签、笔记、阅读及听书记录，保留书架原书及累计阅读时长。
 - 多角色分析保存人物已知性别、年龄及特点，优先匹配合法可用音色；没有完全匹配时按可用候选降级，正文实际播放保持所选角色音色，同章已分析记录重新打开可继续。 正文离开当前朗读页时，两项浮动操作保持统一样式。
-- GitHub 仓库入口位于关于页面，QQ 交流群和 GitHub 跳转需确认。
+- GitHub 仓库入口位于关于页面，跳转需确认。
 
 
 - 增强 JSON 导入、去重、音频格式、请求取消及朗读进度持久化，保留原插件、解析器与 Sherpa。

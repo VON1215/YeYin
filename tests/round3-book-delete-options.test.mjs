@@ -20,7 +20,8 @@ function harness(){
  else if(sql.includes('DELETE FROM marks'))data.marks=[];
  else if(sql.includes('DELETE FROM notes'))data.notes=[];
  }};
- const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},movedFilenameTitle,readingDataBookIdValid:()=>false,BookTasks:{async identity(){return sameId?book.id:'different-original';},async info(){return 'fixture-fp';}},fs:{async unlink(uri){if(unlinkError)throw Error('fixture denied');unlinks.push(uri);}},fileShare:{OperationMode:{READ_MODE:1,WRITE_MODE:2,DELETE_MODE:4},async persistPermission(){if(permissionError)throw Error('fixture grant unavailable');}}};
+ const fixtureStat=()=>({ino:123n,size:10,mtime:100,mtimeNs:100000000000n,isFile:()=>true,isSymbolicLink:()=>false});
+ const ctx={readingSessionGate:new ReadingSessionGate(),RecentReadFeed:{capture(){return undefined},send(){},invalidate(){}},movedFilenameTitle,readingDataBookIdValid:()=>false,BookTasks:{async identity(){return sameId?book.id:'different-original';},async info(){return 'fixture-fp';}},fileUri:{FileUri:class{constructor(uri){this.path='/fixture/'+uri.slice('file://'.length)}isRemoteUri(){return false}getFullDirectoryUri(){return 'file://fixture'}}},fs:{OpenMode:{READ_ONLY:0,NOFOLLOW:1},openSync:()=>({fd:17}),statSync:fixtureStat,lstatSync:fixtureStat,closeSync(){},async unlink(path){if(unlinkError)throw Error('fixture denied');unlinks.push(path);}},fileShare:{OperationMode:{READ_MODE:1,WRITE_MODE:2,DELETE_MODE:4},async checkPersistentPermission(){if(permissionError)throw Error('fixture grant unavailable');return [false];},async persistPermission(){throw Error('must not persist deletion mode')}}};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Library{'+['remove','deleteLocalBookFile'].map(method).join('\n')+'\n};globalThis.Library=Library;'),ctx);
  const lib=ctx.Library;Object.assign(lib,{fileName:x=>x,activeAccountReading:()=>undefined,localAccountScope:()=>'',resumeAccountReadingScope:async()=>{},restoredAccountPositions:new WeakMap(),db:()=>db,progressQueue:Promise.resolve(),current:{...book},cancelReaderOpen(){},recordPortableMetadataInStore:async()=>{},clearPortableReadingData:async()=>{},async find(id,visibleOnly){return id===book.id&&(!visibleOnly||data.visible)?{...book,uri:currentUri}:undefined;},async prepare(){if(prepareError)throw Error('changed original');return{...book,uri:preparedUri||currentUri,fingerprint:'fixture-fp'};}});
  return {book,data,operations,unlinks,lib,fail(v){failSql=v},mismatch(){sameId=false},permissionFail(){permissionError=true},unlinkFail(){unlinkError=true},changeUri(){currentUri='file://other-original.txt'},prepareFail(){prepareError=true},switchDuringPrepare(){preparedUri='file://new-copy-same-content.txt'}};
@@ -37,7 +38,7 @@ test('explicit data erase is scoped, transactional and retains lifetime reading 
 });
 test('local only and both choices are independent; failed changed identity or unlink never authorizes erase',async()=>{
  for(const clear of [false,true]){
-  const h=harness();assert.equal(await h.lib.deleteLocalBookFile(h.book),true);assert.deepEqual(h.unlinks,[h.book.uri]);await h.lib.remove(h.book,clear);
+  const h=harness();assert.equal(await h.lib.deleteLocalBookFile(h.book),true);assert.deepEqual(h.unlinks,['/fixture/original.txt']);await h.lib.remove(h.book,clear);
   assert.equal(h.data.visible,0);assert.equal(h.data.progress,clear?0:700);assert.equal(h.data.marks.length,clear?0:1);assert.equal(h.data.readMs,9000);
  }
  for(const fail of ['mismatch','unlinkFail','changeUri','prepareFail']){

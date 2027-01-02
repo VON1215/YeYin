@@ -992,6 +992,9 @@ export class Speech {
   private static async afterOfficialDownloadFailed(person: number, token: number, message: string): Promise<number> {
     // Preview must report the real error; playing another voice would be misleading.
     if (!Speech.activeBookId) { throw new Error(message); }
+    // Narrator selection must be truthful. A retired/unavailable male
+    // narrator cannot silently replay with the default female engine.
+    if (Speech.position.role === '旁白' && person !== 13) { throw new Error('当前旁白音色不可用，请更换音色。' + message); }
     const female = await Speech.femaleOfficialAvailable();
     const chosen = narrationFallbackPerson(person, female, Speech.activeBookId);
     if (token !== Speech.token) { return chosen; }
@@ -1124,6 +1127,10 @@ export class Speech {
       // A07: an unexpected system onStop is an interruption, not a synthesis failure.
       // Do not silently fall back to another voice and replay the same sentence.
       if ((error as Error).message === SYSTEM_STOPPED_MESSAGE) { throw error as Error; }
+      if (narration && Speech.position.role === '旁白' && requested !== 13) {
+        Speech.playbackFailures.remember(requested, token, (error as Error).message);
+        throw new Error('当前旁白音色不可用，请更换音色。' + (error as Error).message);
+      }
       const female = requested === 13 ? false : await Speech.femaleOfficialAvailable();
       if (token !== Speech.token) { return; }
       const fallback = narrationFallbackPerson(requested, female, Speech.activeBookId);
@@ -1798,7 +1805,14 @@ export class Speech {
           chooseRoleVoice(fallbackNarrator.voice,fallbackNarrator.gender,fallbackNarrator.voice,voices,true)) :
         chooseRoleVoice(part.role.voice,part.role.gender,fallbackNarrator.voice,voices,isAuto);
       const voice = voices.find((item: Voice) => item.id === selected.voiceId);
-      if (!voice) { throw new Error('没有可用音色，请启用或导入一个音色'); } part.voice = voice;
+      if (!voice) { throw new Error('没有可用音色，请启用或导入一个音色'); }
+      if (part.role.name === '旁白' && !isAuto && (part.role.gender === '男' || part.role.gender === '女') &&
+          (voice.id === 'system:13' ? '女' : voice.gender) !== part.role.gender) {
+        // Preserve older saved choices for repair, but don't play a known
+        // female or unknown voice while the narrator is configured male.
+        throw new Error('旁白缺少可用的' + part.role.gender + '声音色，请重新选择音色');
+      }
+      part.voice = voice;
       if (selected.reason !== 'assigned') { console.info('JYSPEECH voice fallback session=' + Speech.token + ' provider=' + voice.provider + ' reason=' + selected.reason); }
       part.character = chapter === startChapter && turn.paragraph === startParagraph ? Math.max(turn.start, Math.floor(startCharacter)) : turn.start;
       part.spoken = turn.text.substring(part.character - turn.start); part.display = replaceText(part.spoken, replacements).text;

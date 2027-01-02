@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {analyzeTxt,resolveTxtAnchor} from '../scripts/duokan-txt-anchor.mjs';
+import {analyzeTxt,resolveTxtAnchor,TXT_MIGRATION_PARSER_VERSION} from '../scripts/duokan-txt-anchor.mjs';
 import {convertAnnotations,makeEmptyV3,getActualV3Api,bookmarkDisplayQuote} from '../scripts/duokan-migrate-v3.mjs';
 
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -58,7 +58,7 @@ test('V3 conversion preserves notes and bookmarks separately, deduplicates and r
     fs.writeFileSync(f,bytes);
     const p=byteAt(s,'Unique'),n=byteAt(s,'Original note'),end=n+Buffer.byteLength('Original note phrase.');
     const current=makeEmptyV3();
-    current.reading.books=[{id:sha(bytes),parserVersion:6,marks:[],notes:[],metadata:{title:'Synthetic title',author:'Synthetic author',format:'txt',importOrder:1,visible:true,revision:{writer:'',counter:0,time:0}}}];
+    current.reading.books=[{id:sha(bytes),parserVersion:TXT_MIGRATION_PARSER_VERSION,marks:[],notes:[],metadata:{title:'Synthetic title',author:'Synthetic author',format:'txt',importOrder:1,visible:true,revision:{writer:'',counter:0,time:0}}}];
     const rows=[row(1,10,bytes,p,'Unique reading position.'),row(2,10,bytes,p,'Unique reading position.'),row(3,10,bytes,n,'Original note phrase.','COMMENT',end),
       {...row(4,11,bytes,p,'Unique reading position.'),book_row_id:null},row(5,12,bytes,p,'Unique reading position.'),row(6,10,bytes,p,'Invalid sample')];
     const result=convertAnnotations(rows,{'10':f},current);
@@ -95,7 +95,7 @@ test('exact known source not imported stays pending; existing application tombst
     let r=convertAnnotations(rows,{'10':f},current);
     assert.deepEqual(r.summary.counts['pending-missing-current-book'],{bookmarks:1,notes:0});
     const id=sha(bytes);
-    current.reading.books=[{id,parserVersion:6,marks:[{id:id+':0:1:0',chapter:0,paragraph:0,character:0,quote:'',text:'',deleted:true,revision:{writer:'9f7460f0-1897-4bd8-9a50-f7c4e8dac561',counter:1,time:100}}],notes:[]}];
+    current.reading.books=[{id,parserVersion:TXT_MIGRATION_PARSER_VERSION,marks:[{id:id+':0:1:0',chapter:0,paragraph:0,character:0,quote:'',text:'',deleted:true,revision:{writer:'9f7460f0-1897-4bd8-9a50-f7c4e8dac561',counter:1,time:100}}],notes:[]}];
     r=convertAnnotations(rows,{'10':f},current);
     assert.equal(r.summary.outputBookmarks,0);
     assert.deepEqual(r.summary.counts['existing-tombstone'],{bookmarks:1,notes:0});
@@ -108,7 +108,7 @@ test('bookmark preview begins with verified sentence text but preserves original
   assert.equal(bookmarkDisplayQuote(a,found.anchor,sample),'\u201c\u65b0\u53e5\u4ece\u8fd9\u91cc\u5f00\u59cb\uff0c\u4fdd\u7559\u539f\u59cb\u4f4d\u7f6e\u3002\u201d');
   const d=fs.mkdtempSync(path.join(os.tmpdir(),'migration-fixture-'));
   try{
-    const f=path.join(d,'a.txt');fs.writeFileSync(f,bytes);const current=makeEmptyV3();current.reading.books=[{id:sha(bytes),parserVersion:6,marks:[],notes:[]}];
+    const f=path.join(d,'a.txt');fs.writeFileSync(f,bytes);const current=makeEmptyV3();current.reading.books=[{id:sha(bytes),parserVersion:TXT_MIGRATION_PARSER_VERSION,marks:[],notes:[]}];
     const rs=[row(1,10,bytes,off,sample,'BOOKMARK'),row(2,10,bytes,off,sample,'COMMENT',off+Buffer.byteLength(sample))];
     const result=convertAnnotations(rs,{'10':f},current);const book=result.archive.reading.books[0];
     assert.equal(book.marks[0].character,found.anchor.character);assert.equal(book.notes[0].character,found.anchor.character);

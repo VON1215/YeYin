@@ -8,7 +8,7 @@ import { Speech } from '../service/Speech';
 import { requestGenerationLogin } from './GenerationLoginAction';
 import { voiceCatalogDeadline, VOICE_CATALOG_LOCAL_MS } from '../model/VoiceCatalogLoad';
 import { VoiceListSource } from '../service/VoiceListSource';
-import { ListeningListRow, listeningRoleRows, listeningVoiceRows, isListeningCustomVoice, listeningVoiceFeature } from '../service/ListeningRows';
+import { ListeningListRow, listeningRoleRows, normalizeListeningRoleOrder, moveListeningRoleOrder, parseListeningRoleOrder, listeningVoiceRows, isListeningCustomVoice, listeningVoiceFeature, chooseNarratorGenderVoice, narratorVoiceGender, narratorVoiceSelectionError } from '../service/ListeningRows';
 import { AppIcon } from './AppIcon';
 import { settingsSectionTransition } from './SettingsMotion';
 import { ColorWheel } from './ColorWheel';
@@ -61,6 +61,9 @@ export struct ListeningPanel {
   private previewSeq: number = 0;
   private previewLease: number = 0;
   private roleScroller: Scroller = new Scroller();
+  private roleOrder: string[] = [];
+  private roleSortSource: VoiceListSource<string> = new VoiceListSource<string>();
+  @State roleSortBusy: boolean = false;
   private roleListFirst: number = 0;
   private roleReturnIndex: number = 0;
   private roleReturnIdentity: string = '';
@@ -77,10 +80,10 @@ export struct ListeningPanel {
     this.playing = Speech.playing && Speech.activeBookId === this.book.id;
     this.previewPlaying = false;
     this.previewId = '';
-    this.status = Speech.status;
+    this.status = Speech.status.replace('AI生成角色分析', '角色分析');
     this.onBackHandler((): boolean => this.handleBack());
     this.bindSpeechState();
-    this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices));
+    this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices, this.roleOrder));
     this.refreshVoiceSources();
     if (this.book.id) { this.load(); }
   }
@@ -97,7 +100,7 @@ export struct ListeningPanel {
     this.stateUnsubscribe = Speech.subscribeState((status: string, playing: boolean): void => {
       this.playing = playing && Speech.activeBookId === this.book.id;
       if (!Speech.activeBookId) { this.previewHint = ''; }
-      this.status = status;
+      this.status = status.replace('AI生成角色分析', '角色分析');
     });
   }
 
@@ -105,7 +108,7 @@ export struct ListeningPanel {
     this.voices = voices;
     // Visible lazy rows must invalidate when their voice metadata arrives later.
     // Assigning a non-observed Map did not update already-created role builders.
-    this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices)); this.refreshVoiceSources();
+    this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices, this.roleOrder)); this.refreshVoiceSources();
   }
   private async load(): Promise<void> {
     const id = this.book.id; const generation = ++this.voiceLoadGeneration;
@@ -114,8 +117,13 @@ export struct ListeningPanel {
     const priorHighlight = this.highlightColor;
     voiceCatalogDeadline(Library.setting('speechHighlight','#dce6c9'),VOICE_CATALOG_LOCAL_MS).then((highlight: string): void => { if (active() && this.highlightColor === priorHighlight) { this.highlightColor = highlight; } }).catch(() => {});
     try {
+      const orderRead = voiceCatalogDeadline(Library.readSettingsPreference('roleDisplayOrder:' + id, '[]'), VOICE_CATALOG_LOCAL_MS)
+        .then((raw: string): string[] => parseListeningRoleOrder(raw)).catch((): string[] => []);
       const cast = await voiceCatalogDeadline(Speech.cast(id),VOICE_CATALOG_LOCAL_MS);
-      if (!active()) { return; } this.cast = cast; this.roleSource.replace(listeningRoleRows(cast.roles, this.voices));
+      const order = await orderRead;
+      if (!active()) { return; }
+      this.roleOrder = order;
+      this.cast = cast; this.roleSource.replace(listeningRoleRows(cast.roles, this.voices, this.roleOrder));
       try { const local = await Speech.localVoiceCatalog(); if (!active()) { return; } this.publishCatalogVoices(local); this.ready = true; }
       catch (_) { if (!active()) { return; } }
       const catalog = await Speech.voiceCatalog(); if (!active()) { return; }
@@ -136,7 +144,7 @@ export struct ListeningPanel {
   }
 
   private closePanel(): void {
-    if (this.disposed || (this.savingRole && !this.consentResolve)) { return; }
+    if (this.disposed || this.roleSortBusy || (this.savingRole && !this.consentResolve)) { return; }
     this.finishRemoteSpeech(false);
     if (this.view === 'color') { this.onColorPanel(false); }
     this.stopPreviewIfNeeded();
@@ -152,7 +160,7 @@ export struct ListeningPanel {
 
   private goBack(): void {
     if (this.consentResolve) { this.finishRemoteSpeech(false); return; }
-    if (this.disposed || this.savingRole) { return; }
+    if (this.disposed || this.savingRole || this.roleSortBusy) { return; }
     this.stopPreviewIfNeeded();
     if (this.view === 'color') { this.onColorPanel(false); }
     if (this.view === 'voice' && this.voiceBackToRole) {
@@ -166,7 +174,7 @@ export struct ListeningPanel {
 
   private handleBack(): boolean {
     if (this.consentResolve) { this.finishRemoteSpeech(false); return true; }
-    if (this.savingRole) { return true; }
+    if (this.savingRole || this.roleSortBusy) { return true; }
     if (this.view === 'list') { return false; }
     this.goBack();
     return true;
@@ -261,6 +269,24 @@ export struct ListeningPanel {
     return true;
   }
 
+  private changeRoleGender(value: string): void {
+    this.roleGender = value;
+    if (this.draftRoleIdentity !== '旁白') { return; }
+    this.stopPreviewIfNeeded();
+    const previous = this.selectedVoice || this.cast.roles[this.roleIndexByIdentity('旁白')]?.voice || '';
+    this.selectedVoice = chooseNarratorGenderVoice(value, previous, this.voices);
+    this.editError = narratorVoiceSelectionError(value, this.voices.find((voice: Voice) => voice.id === this.selectedVoice));
+  }
+
+  private selectRoleVoice(voice: Voice): void {
+    if (this.draftRoleIdentity === '旁白') {
+      this.stopPreviewIfNeeded();
+      this.roleGender = narratorVoiceGender(voice);
+      this.editError = '';
+    }
+    this.selectedVoice = voice.id;
+  }
+
   private roleListIdentity(index: number): string {
     const row = this.roleSource.getData(index);
     return row ? (row.kind === 'role' ? 'role:' + (row.value?.name || '') : row.kind) : '';
@@ -310,6 +336,37 @@ export struct ListeningPanel {
   }
 
 
+  private openRoleSort(): void {
+    if (this.disposed || this.view !== 'list' || !this.ready || this.analyzing || this.savingRole ||
+        this.previewConsentPending || this.consentResolve || this.cast.roles.length < 2) { return; }
+    this.captureRoleListPosition();
+    this.stopPreviewIfNeeded();
+    this.roleSortSource.replace(normalizeListeningRoleOrder(this.cast.roles, this.roleOrder));
+    this.view = 'sort';
+  }
+
+  private async moveRoleCard(from: number, to: number): Promise<void> {
+    if (this.disposed || this.view !== 'sort' || this.roleSortBusy) { return; }
+    const current = normalizeListeningRoleOrder(this.cast.roles, this.roleOrder);
+    const next = moveListeningRoleOrder(current, from, to);
+    if (next.every((name: string, index: number): boolean => name === current[index])) { return; }
+    const id = this.book.id;
+    this.roleSortBusy = true;
+    try {
+      // Only save the order; never replace the cast or interrupt narration.
+      await Library.setSetting('roleDisplayOrder:' + id, JSON.stringify(next));
+      if (this.disposed || this.book.id !== id) { return; }
+      this.roleOrder = next;
+      this.roleSortSource.move(from, to);
+      this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices, this.roleOrder));
+    } catch (_) {
+      if (!this.disposed) {
+        this.roleSortSource.replace(current);
+        this.getUIContext().getPromptAction().showToast({ message: '排序保存失败，请重试' });
+      }
+    } finally { this.roleSortBusy = false; }
+  }
+
   private startEdit(identity: string, openVoice: boolean): void {
     if (this.disposed || this.view !== 'list' || this.analyzing || this.savingRole || this.consentResolve) { return; }
     const index = this.roleIndexByIdentity(identity);
@@ -352,10 +409,10 @@ export struct ListeningPanel {
     const active=():boolean=>!this.disposed&&this.book.id===id&&this.book.chapter===chapter&&this.previewSeq===generation;
     try {
       if (!active()) { return; }
-      const cast=await Speech.analyzeWithConsent(this.book,(text: string): void => { if (active()) { this.status=text; } },
+      const cast=await Speech.analyzeWithConsent(this.book,(text: string): void => { if (active()) { this.status=text.replace('AI生成角色分析', '角色分析'); } },
         (message: string): Promise<boolean> => active() ? this.confirmRemoteSpeech(message) : Promise.resolve(false),active);
       if (!cast || !active()) { return; }
-      this.cast=cast;this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices));
+      this.cast=cast;this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices, this.roleOrder));
       if (!this.status) { this.status='本章角色分析完成，可逐个分配音色'; }
     } catch (e) { if (active()) { this.status=listeningActionError(e as Error,'analysis'); } }
     finally { this.analyzing=false; }
@@ -375,6 +432,10 @@ export struct ListeningPanel {
       return;
     }
     const voice = this.voices.find((item: Voice) => item.id === this.selectedVoice);
+    if (draftIdentity === '旁白' && (this.roleGender === '男' || this.roleGender === '女')) {
+      const error = narratorVoiceSelectionError(this.roleGender, voice);
+      if (error) { this.failEdit(error); return; }
+    }
     if (!voice) { this.failEdit('请选择可用音色'); return; }
     const oldRole=this.cast.roles[roleIndex]; if (!oldRole) { return; }
     const oldSnapshot=JSON.stringify(oldRole);
@@ -396,8 +457,14 @@ export struct ListeningPanel {
       }
       await Speech.renameRole(this.book, oldName, name);
       this.cast.roles = this.cast.roles.map((item: Role, index: number) => index === roleIndex ? role : item);
-      this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices));
       await Speech.saveCast(this.book.id, this.cast);
+      if (oldName !== name && this.roleOrder.includes(oldName)) {
+        const nextOrder = this.roleOrder.map((identity: string): string => identity === oldName ? name : identity);
+        try { await Library.setSetting('roleDisplayOrder:' + this.book.id, JSON.stringify(nextOrder)); }
+        catch (_) { this.getUIContext().getPromptAction().showToast({ message: '人物已保存，排序保存失败' }); }
+        this.roleOrder = nextOrder;
+      }
+      this.roleSource.replace(listeningRoleRows(this.cast.roles, this.voices, this.roleOrder));
       this.stopPreviewIfNeeded();
       this.editError = '';
       this.voiceQuery = '';
@@ -605,10 +672,15 @@ export struct ListeningPanel {
           if (this.previewHint || this.status) {
             Text(this.previewHint || this.status).fontSize(13).fontColor(this.tv().dangerText).width('100%').lineHeight(22)
           }
-          if (this.cast.aiAnalysis === true) { Text('AI生成').id('listeningAiAnalysisResult').fontSize(12).fontColor(this.tv().text).width('100%') }
           Row() {
             Text('人物 · ' + this.cast.roles.length).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.tv().muted).layoutWeight(1)
-            Button(this.analyzing ? 'AI生成中…' : '分析角色')
+            Button({ type: ButtonType.Circle }) {
+              Stack() { AppIcon({ themeKey: this.themeKey, name: 'list', iconSize: 18 }) }.width(36).height(36)
+            }.id('listeningRoleSort').width(44).height(44).padding(0).backgroundColor(Color.Transparent)
+              .accessibilityText('人物排序')
+              .enabled(this.ready && this.cast.roles.length > 1 && !this.analyzing && !this.savingRole && !this.previewConsentPending)
+              .onClick(() => this.openRoleSort())
+            Button(this.analyzing ? '正在分析…' : '分析角色')
               .id('listeningAnalyze')
               .height(44)
               .fontSize(13)
@@ -646,6 +718,27 @@ export struct ListeningPanel {
     }.width('100%').height('100%').padding({ left: 16, right: 16, top: 4, bottom: 12 }).backgroundColor(this.panelSurface())
   }
 
+  @Builder roleSortView() {
+    Column({ space: 0 }) {
+      this.panelHeader('人物排序', '', 'listeningSortBack')
+      List({ space: 8 }) {
+        LazyForEach(this.roleSortSource, (name: string) => {
+          ListItem() {
+            Row({ space: 8 }) {
+              AppIcon({ themeKey: this.themeKey, name: 'menu', iconSize: 18 })
+              Text(name).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text).layoutWeight(1).maxLines(2)
+            }.width('100%').constraintSize({ minHeight: 50 }).padding({ left: 14, right: 14, top: 8, bottom: 8 })
+              .backgroundColor(this.nestedCardSurface()).borderRadius(18)
+          }
+        }, (name: string) => name).onMove(this.roleSortBusy ? undefined : (from: number, to: number): void => {
+          this.moveRoleCard(from, to);
+        })
+      }.id('listeningRoleSortList').layoutWeight(1).width('100%').cachedCount(2).scrollBar(BarState.Off).maintainVisibleContentPosition(true)
+      Button('完成').id('listeningRoleSortDone').width('100%').height(44).fontSize(15)
+        .backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(!this.roleSortBusy).onClick(() => this.goBack())
+    }.width('100%').height('100%').padding({ left: 16, right: 16, top: 4, bottom: 12 }).backgroundColor(this.panelSurface())
+  }
+
   @Builder voiceRow(voice: Voice) {
     Row({ space: 8 }) {
       Text(this.selectedVoice === voice.id ? '●' : '○').fontSize(18).fontColor(this.selectedVoice === voice.id ? this.tv().accent : this.tv().icon).width(22).textAlign(TextAlign.Center)
@@ -666,7 +759,7 @@ export struct ListeningPanel {
     .width('100%')
     .backgroundColor(this.selectedVoice === voice.id ? this.tv().accentSoft : this.nestedCardSurface())
     .borderRadius(16)
-    .onClick(() => { this.selectedVoice = voice.id; })
+    .onClick(() => this.selectRoleVoice(voice))
   }
 
   @Builder voiceView() {
@@ -720,7 +813,7 @@ export struct ListeningPanel {
               .id('listeningRoleGender')
               .height(44)
               .value(this.roleGender || '未知')
-              .onSelect((_: number, value: string) => this.roleGender = value)
+              .onSelect((_: number, value: string) => this.changeRoleGender(value))
           }.width('100%')
           Row({ space: 10 }) {
             Text('人物年龄').fontSize(14).fontColor(this.tv().text).layoutWeight(1)
@@ -795,6 +888,8 @@ export struct ListeningPanel {
     Column() {
       if (this.consentMessage) {
         SpeechConsentCard({ message: this.consentMessage, themeKey: this.themeKey, onDecision: (allowed: boolean): void => this.finishRemoteSpeech(allowed) })
+      } else if (this.view === 'sort') {
+        Column() { this.roleSortView() }.width('100%').height('100%').transition(settingsSectionTransition())
       } else if (this.view === 'voice') {
         Column() { this.voiceView() }.width('100%').height('100%').transition(settingsSectionTransition())
       } else if (this.view === 'role') {

@@ -41,9 +41,9 @@ test('foreground rich pagination waits during an actual exit and releases stale 
 });
 test('optional opening preferences start only once per visible epoch and cannot update a reader who left; system font avoids native acquisition',async()=>{
  const calls=[],pending=[];
- const p=fixture(['loadReaderPreferences()','async prepareReaderFonts()'],{SCREEN_TIMEOUT_DEFAULT:30,normalizeScreenTimeout:n=>n,Library:{setting(k){calls.push(k);return new Promise(r=>pending.push(r));}}});
+ const p=fixture(['loadReaderPreferences()','async prepareReaderFonts()'],{SCREEN_TIMEOUT_DEFAULT:30,BOOKMARK_PAGE_SENTENCE_KEY:'bookmarkPageSentenceStart',normalizeScreenTimeout:n=>n,Library:{setting(k){calls.push(k);return new Promise(r=>pending.push(r));}}});
  Object.assign(p,{pageVisible:true,readerDisposed:false,exitingReaderRoute:false,readerPreferenceEpoch:1,fontFamily:'',highlightRevision:0,syncVolumeKeys(){throw Error('stale reader')},keepAwake(){throw Error('stale reader')},setHighlightColor(){throw Error('stale reader')},getUIContext(){throw Error('system face no native font acquisition')}});
- await p.prepareReaderFonts();p.loadReaderPreferences();p.loadReaderPreferences();assert.equal(calls.length,3);
+ await p.prepareReaderFonts();p.loadReaderPreferences();p.loadReaderPreferences();assert.equal(calls.length,4);
  p.pageVisible=false;p.readerPreferenceEpoch++;pending.forEach(r=>r('true'));await tick();assert.equal(p.volumePages,undefined);
 });
 

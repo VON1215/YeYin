@@ -1427,16 +1427,46 @@ export class Library {
       const current = await Library.find(book.id, true);
       if (!current || current.uri !== book.uri || current.folderUri) { return false; }
       const fresh = await Library.prepare(book.id);
-      if (!fresh.uri || fresh.uri !== current.uri || fresh.id !== book.id || fresh.folderUri) { return false; }
+      if (!fresh.uri || fresh.uri !== current.uri || fresh.id !== book.id || fresh.folderUri || fresh.format !== book.format) { return false; }
       const target = fresh.uri;
-      // Existing picker/root authorization is checked by prepare; request
-      // the same explicit deletion permission as the old shelf operation.
-      try { await fileShare.persistPermission([{ uri: target, operationMode: fileShare.OperationMode.READ_MODE | fileShare.OperationMode.WRITE_MODE | fileShare.OperationMode.DELETE_MODE }]); } catch (_) {}
-      // Recheck after the permission request, immediately before unlinking.
-      const before = await BookTasks.info(target);
-      if (await BookTasks.identity(target,book.format) !== book.id || await BookTasks.info(target) !== before) { return false; }
-      await fs.unlink(target);
-      return true;
+      const source = new fileUri.FileUri(target);
+      if (source.isRemoteUri() || !source.path.startsWith('/') || source.path.endsWith('/')) { return false; }
+      // unlink accepts a sandbox path, not the picker URI. Use Core File Kit
+      // conversion and verify its inode against the open, authorized URI.
+      const path = source.path;
+      let parent = '';
+      try { parent = source.getFullDirectoryUri(); } catch (_) {}
+      if (parent && parent !== target) {
+        // Existing write permission for the immediate parent is sufficient for
+        // deleting its children. Never persist DELETE or broaden an import grant.
+        try {
+          const policies: fileShare.PolicyInfo[] = [{ uri: parent, operationMode: fileShare.OperationMode.WRITE_MODE }];
+          const allowed = await fileShare.checkPersistentPermission(policies);
+          if (allowed.length === 1 && allowed[0]) { await fileShare.activatePermission(policies); }
+        } catch (_) {}
+      }
+      const fingerprint = await BookTasks.info(target);
+      const sameStat = (a: fs.Stat, b: fs.Stat): boolean =>
+        a.isFile() && b.isFile() && !a.isSymbolicLink() && !b.isSymbolicLink() &&
+        a.ino === b.ino && a.size === b.size && a.mtime === b.mtime && a.mtimeNs === b.mtimeNs;
+      const attempt = async (): Promise<boolean> => {
+        const latest = await Library.find(book.id, true);
+        if (!latest || latest.uri !== target || latest.folderUri || latest.format !== fresh.format ||
+          (latest.sourceRoot || '') !== (fresh.sourceRoot || '')) { return false; }
+        const file = fs.openSync(target, fs.OpenMode.READ_ONLY | fs.OpenMode.NOFOLLOW);
+        try {
+          const initial = fs.statSync(file.fd);
+          if (!sameStat(initial, fs.lstatSync(path))) { return false; }
+          if (await BookTasks.identity(target, fresh.format) !== book.id || await BookTasks.info(target) !== fingerprint) { return false; }
+          const after = await Library.find(book.id, true);
+          if (!after || after.uri !== target || after.folderUri || after.format !== fresh.format ||
+            (after.sourceRoot || '') !== (fresh.sourceRoot || '')) { return false; }
+          if (!sameStat(initial, fs.statSync(file.fd)) || !sameStat(initial, fs.lstatSync(path))) { return false; }
+          await fs.unlink(path);
+          return true;
+        } finally { try { fs.closeSync(file); } catch (_) {} }
+      };
+      return await attempt();
     } catch (_) { return false; }
   }
   private static async recordPortableMetadataInStore(db: relationalStore.RdbStore,book: Book,visible: boolean): Promise<void> {

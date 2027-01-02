@@ -88,6 +88,7 @@ export function webDavStatusMessage(status: number): string {
   if (status >= 300 && status < 400) { return '服务器要求重定向。请配置最终 HTTPS 文件地址后重试。'; }
   if (status === 401 || status === 403) { return '服务器拒绝访问，请检查 WebDAV 用户名、密码及文件权限。'; }
   if (status === 404) { return '远端备份不存在，请核对完整文件地址。'; }
+  if (status === 507) { return '服务器存储空间不足，请检查 WebDAV 存储配额。'; }
   if (status === 405 || status === 501) { return '服务器不支持所需 WebDAV 请求，未继续操作。'; }
   if (status === 409 || status === 412 || status === 423 || status === 428) { return '远端备份已变化、被锁定或要求条件校验，请重新读取后确认。'; }
   return '服务器未确认操作成功，请核对服务器和网络后重试。';
@@ -137,4 +138,20 @@ export function webDavCompositeV3Endpoint(endpoint: string): string {
 export function webDavServerLabel(endpoint: string): string {
   const normalized = normalizeWebDavEndpoint(endpoint);
   return normalized ? normalized.substring(8).split('/')[0] : '';
+}
+
+/** Classify only known, exact application-produced errors. Never display
+ * raw network exceptions, credentials, paths, response bodies or ETags. */
+export function webDavCompositeFailureKind(message: string, stage: string): string {
+  if (message === webDavStatusMessage(401)) { return 'auth'; }
+  if (message === webDavStatusMessage(412)) { return 'conflict'; }
+  if (message === webDavStatusMessage(405)) { return 'method'; }
+  if (message === webDavStatusMessage(507)) { return 'quota'; }
+  if (message === webDavStatusMessage(302) || message === '服务器要求重定向，请配置最终 HTTPS 文件地址。') { return 'redirect'; }
+  if (message === '远端已有文件但服务器未提供强 ETag，无法安全覆写。请使用支持条件写入的服务器或新文件路径。') { return 'validator'; }
+  if (stage === 'config') { return 'config'; }
+  if (stage === 'snapshot') { return 'snapshot'; }
+  if (stage === 'write') { return 'unknown-write'; }
+  if (message === '无法安全读取服务器备份，请检查 HTTPS 证书、网络和文件地址。') { return 'network'; }
+  return 'remote-data';
 }

@@ -1085,7 +1085,7 @@ export class WebDavSync {
       preview.toc=merged.portable.toc!==undefined;preview.shelfSort=merged.portable.shelfSort!==undefined;
       preview.unresolved=merged.unresolved.records.length;
       preview.needsUpload=remote?(remote.legacyV3||canonicalSyncV4(merged)!==canonicalSyncV4(remote.value)):
-        preview.unresolved>0||
+        !automatic||preview.unresolved>0||
         preview.books>0||preview.groups>0||preview.rules>0||preview.preferences>0||merged.portable.reading.memberships.length>0||
         merged.portable.reading.globalRulesEnabled.length>0||preview.listening||preview.systemVoices||preview.toc||preview.shelfSort;
       const pending=WebDavSync.compositeTicket(key,destination,revision,true,encoded,automatic,consentGeneration);pending.condition=condition;pending.needsUpload=preview.needsUpload;
@@ -1109,7 +1109,8 @@ export class WebDavSync {
       const result=new WebDavCompositeV3Commit();
       if(pending.needsUpload){
         const response=await WebDavSync.request(auth,http.RequestMethod.PUT,pending.condition,pending.data,destination,guard,false,true);
-        if(!webDavUploadComplete(response.responseCode)||!guard()){throw new Error('Composite upload not confirmed');}
+        if(!guard()){throw new Error('Composite operation canceled');}
+        if(!webDavUploadComplete(response.responseCode)){throw new Error(webDavStatusMessage(response.responseCode));}
         result.uploaded=true;
       }
       if(!guard()){throw new Error('Composite operation canceled');}

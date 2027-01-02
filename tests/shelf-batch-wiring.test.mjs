@@ -368,7 +368,7 @@ test('N148 virtual folders resolve members from the preloaded shelf snapshot wit
 
 test('N50 sharing resolves a readable URI for each selected file, persists read access, and uses the system share sheet in batch mode',()=>{
   assert.ok(index.includes("import { systemShare } from '@kit.ShareKit';"));
-  assert.ok(index.includes("import { picker, fileIo as fs, fileShare } from '@kit.CoreFileKit';"));
+  assert.ok(index.includes("import { picker, fileIo as fs, fileShare, fileUri } from '@kit.CoreFileKit';"));
   const share=span('  private async shareSelected(): Promise<void> {','  @Builder menu() {');
   assert.ok(share.includes('const books = this.selectedBookRows();'));
   assert.ok(share.includes('const prepared = await Library.prepare(book.id);'));

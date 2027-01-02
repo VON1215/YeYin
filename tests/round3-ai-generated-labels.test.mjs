@@ -29,21 +29,21 @@ test('Player integrates AI label in the existing state badge only while narratio
  assert.equal(view.call({...state,playing:true,liveStatus:'正在朗读 · 旁白',loading:true,loadingChapter:1}),'AI生成·朗读');
  assert.equal(view.call({...state,playing:false,liveStatus:'正在朗读 · 旁白'}),'待朗读');
 });
-test('only active audition or playback has compact, non-shrinking designation in existing rows; role analysis provenance remains',()=>{
+test('only active audition or playback has compact, non-shrinking designation in existing rows; role analysis annotation is hidden from this interface',()=>{
  const panel=src('components/ListeningPanel.ets'),legacy=src('pages/Listening.ets'),manager=src('pages/VoiceManager.ets');
  for(const page of [panel,legacy,manager]){
   assert.doesNotMatch(page,/试听音频为AI生成|AI生成音频/);
  }
  assert.match(panel,/if \(this.previewPlaying\) \{[\s\S]*?Text\('AI生成'\).id\('listeningAiAudioLabel'\)/);
  assert.doesNotMatch(panel,/if \(this.previewPlaying \|\| this.playing\) \{[\s\S]{0,100}Text\('AI生成'\)/);
- assert.match(legacy,/if \(\(this.previewPlaying \|\| this.playing\) && !this.voiceSheet\) \{\s*Text\('AI生成'\).id\('legacyListeningAiAudioLabel'\)/);
- assert.match(legacy,/if \(this.previewPlaying \|\| this.playing\) \{ Text\('AI生成'\).id\('legacyVoicePickerAiAudioLabel'\)/);
+ assert.match(legacy,/if \(this.previewPlaying && !this.voiceSheet\) \{\s*Text\('AI生成'\).id\('legacyListeningAiAudioLabel'\)/);
+ assert.match(legacy,/if \(this.previewPlaying\) \{ Text\('AI生成'\).id\('legacyVoicePickerAiAudioLabel'\)/);
  assert.match(manager,/if \(this.previewPlaying && !this.editVisible\) \{ Text\('AI生成'\).id\('voiceManagerAiAudioLabel'\)/);
  assert.match(manager,/if \(this.previewPlaying\) \{ Text\('AI生成'\).id\('voiceEditorAiAudioLabel'\)/);
  assert.match(manager,/finally \{ if \(this.previewSeq === seq\) \{[^\n]*this.previewPlaying = false/);
  for(const page of [panel,legacy]){
   assert.match(page,/正在分析|AI生成中/); assert.match(page,/分析角色/);
-  assert.match(page,/if \(this.cast.aiAnalysis === true\) \{ Text\('AI生成'\)/);
+  assert.doesNotMatch(page,/if \(this.cast.aiAnalysis === true\) \{ Text\('AI生成'\)/);
  }
  assert.doesNotMatch(src('pages/CastLibrary.ets'),/Text\('含AI生成角色分析'\)/);
 });

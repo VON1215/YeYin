@@ -44,7 +44,7 @@ test('format-specific parser versions protect TXT and incompatible deferred read
  const books=fs.readFileSync(new URL('../entry/src/main/ets/model/Books.ets',import.meta.url),'utf8');
  const lib=fs.readFileSync(new URL('../entry/src/main/ets/service/Library.ets',import.meta.url),'utf8');
  const pending=fs.readFileSync(new URL('../entry/src/main/ets/service/PendingReadingBackup.ets',import.meta.url),'utf8');
- assert.match(books,/PARSER_VERSION: number = 6;/);assert.match(books,/EPUB_PARSER_VERSION: number = 5;/);
+ assert.match(books,/PARSER_VERSION: number = 7;/);assert.match(books,/EPUB_PARSER_VERSION: number = 5;/);
  assert.match(source,/book\.parserVersion = EPUB_PARSER_VERSION/);
  assert.match(lib,/book\.parserVersion !== \(book\.format === 'epub' \? EPUB_PARSER_VERSION : PARSER_VERSION\)/);
  assert.match(pending,/WHERE book_id=\? AND parser_version=\?', \[book\.id,book\.parserVersion\]/);

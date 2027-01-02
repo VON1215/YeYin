@@ -3,8 +3,8 @@ import { EpubTocEntry } from './EpubToc';
 import { ComicZipEntry } from './ComicZip';
 import { PdfOutlineEntry } from './PdfBookModel';
 
-// TXT v6 recognizes volume prefaces and contextual terminal markers; ranges differ.
-export const PARSER_VERSION: number = 6;
+// TXT v7 excludes long colon-led prefatory body notes; exact byte ranges can differ.
+export const PARSER_VERSION: number = 7;
 // EPUB v5 retains actual image-only spine documents; the chapter index is different.
 export const EPUB_PARSER_VERSION: number = 5;
 export class BookAnchor { chapter: number = 0; paragraph: number = 0; character: number = 0; }

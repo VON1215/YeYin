@@ -5,7 +5,7 @@ import { Library } from '../service/Library';
 import { backupSummaryText } from '../model/BackupUiSummary';
 import { PageHeader } from '../components/PageHeader';
 import { AppIcon } from '../components/AppIcon';
-import { webDavServerLabel } from '../model/WebDav';
+import { webDavServerLabel, webDavCompositeFailureKind } from '../model/WebDav';
 import { APP_UI_THEME_KEY, AppThemeTokens, appThemeFor } from '../model/AppTheme';
 import { BackupSummary } from '../model/ReadingBackup';
 import { WebDavSync, WebDavSettings as SavedWebDavSettings, WebDavProfile, WebDavProfilesState } from '../service/WebDavSync';
@@ -495,9 +495,23 @@ export struct WebDavSettingsContent {
     }catch(_){if(generation===this.generation){this.fail(this.v3('未确认自动同步设置；请检查配置及其他授权。','未確認自動同步設定；請檢查設定及其他授權。','Automatic sync setting not confirmed. Check configuration and competing grants.'));}}
     finally{if(generation===this.generation){await this.refreshAuto(generation);}this.finish(generation);}
   }
+  private compositeUploadFailure(message: string, stage: string): string {
+    const kind = webDavCompositeFailureKind(message, stage);
+    if (kind === 'auth') { return this.v3('服务器拒绝访问，请检查账号、密码及写入权限。','伺服器拒絕存取，請檢查帳號、密碼及寫入權限。','Access denied. Check credentials and write permissions.'); }
+    if (kind === 'conflict') { return this.v3('远端备份已变化或被锁定，请重新预览。','遠端備份已變更或被鎖定，請重新預覽。','Remote changed or locked. Preview again.'); }
+    if (kind === 'method') { return this.v3('服务器不支持所需的 WebDAV 请求。','伺服器不支援所需的 WebDAV 請求。','Server does not support the required WebDAV request.'); }
+    if (kind === 'quota') { return this.v3('服务器存储空间不足，请检查配额。','伺服器儲存空間不足，請檢查配額。','Server storage quota exceeded.'); }
+    if (kind === 'redirect') { return this.v3('服务器要求重定向，请填写最终 HTTPS 文件地址。','伺服器要求重新導向，請填寫最終 HTTPS 檔案地址。','Use the final HTTPS file URL without redirects.'); }
+    if (kind === 'validator') { return this.v3('服务器无法安全校验远端版本，未覆盖备份。','伺服器無法安全校驗遠端版本，未覆蓋備份。','Server lacks a safe version validator. Backup not overwritten.'); }
+    if (kind === 'config') { return this.v3('请检查并保存当前 WebDAV 服务器配置。','請檢查並儲存目前 WebDAV 伺服器設定。','Check and save the active WebDAV server.'); }
+    if (kind === 'snapshot') { return this.v3('本机备份数据准备失败，未上传。','本機備份資料準備失敗，未上傳。','Local backup preparation failed. Nothing uploaded.'); }
+    if (kind === 'network') { return this.v3('无法连接或安全读取服务器，请检查网络和 HTTPS 地址。','無法連線或安全讀取伺服器，請檢查網路和 HTTPS 地址。','Check the network and HTTPS file address.'); }
+    if (kind === 'unknown-write') { return this.v3('上传结果未确认，请重新读取远端备份后再试。','上傳結果未確認，請重新讀取遠端備份後再試。','Upload unconfirmed. Read remote backup before retrying.'); }
+    return this.v3('远端备份格式、校验或合并冲突，未上传。','遠端備份格式、校驗或合併衝突，未上傳。','Remote backup format, validation or merge conflict. Nothing uploaded.');
+  }
   private async uploadCompositeV3():Promise<void> {
     if(!this.canSync()){return;}
-    const generation=this.begin();const active=():boolean=>generation===this.generation&&this.shown&&ReadingDataCompositeOperationsV3.idle();let token='';
+    const generation=this.begin();const active=():boolean=>generation===this.generation&&this.shown&&ReadingDataCompositeOperationsV3.idle();let token='';let stage='config';
     try{
       if(!active()){this.fail(this.v3('请先停止听书。','請先停止聽書。','Stop listening first.'));return;}
       const config=await WebDavSync.compositeV3Configuration();if(!config.key||!config.destination){throw new Error('Missing configuration');}
@@ -507,8 +521,8 @@ export struct WebDavSettingsContent {
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('读取预览','讀取預覽','Read preview'),color:$r('app.color.app_dialog_positive')}]
       });
       if(first.index!==1||!active()){return;}
-      const local=await ReadingDataSyncOperationsV4.snapshot(active);
-      const preview=await WebDavSync.prepareCompositeV3Upload(local,config.key,config.destination,active);token=preview.token;
+      stage='snapshot';const local=await ReadingDataSyncOperationsV4.snapshot(active);
+      stage='read';const preview=await WebDavSync.prepareCompositeV3Upload(local,config.key,config.destination,active);token=preview.token;
       if(!active()){return;}
       const answer=await this.getUIContext().getPromptAction().showDialog({
         title:this.v3('确认上传完整数据？','確認上傳完整資料？','Confirm full data upload?'),
@@ -517,9 +531,9 @@ export struct WebDavSettingsContent {
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('确认上传','確認上傳','Confirm upload'),color:$r('app.color.app_dialog_positive')}]
       });
       if(answer.index!==1||!active()){return;}
-      const uploaded=await WebDavSync.commitCompositeV3Upload(token,config.key,config.destination,active);
+      stage='write';const uploaded=await WebDavSync.commitCompositeV3Upload(token,config.key,config.destination,active);
       if(active()){this.status=uploaded?this.v3('完整数据已上传。','完整資料已上傳。','Complete data uploaded.'):this.v3('远端已一致，无需重复上传。','遠端已一致，無需重複上傳。','Remote already matches; no upload needed.');}
-    }catch(_){if(generation===this.generation){this.fail(this.v3('上传未完成，请检查网络、冲突或未定位标注安全范围。本机数据保留。','上傳未完成，請檢查網路、衝突或未定位標註安全範圍。本機資料保留。','Upload unfinished. Check network, conflicts or unresolved annotation safety. Local data kept.'));}}
+    }catch(e){if(generation===this.generation&&this.shown){this.fail(this.compositeUploadFailure((e as Error).message,stage));}}
     finally{if(token){WebDavSync.discard(token);}this.finish(generation);}
   }
   private async downloadCompositeV3():Promise<void> {

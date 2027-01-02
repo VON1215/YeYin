@@ -9,7 +9,7 @@ test('R3 normal sheet action glyphs have no tinted disc while button hot areas a
  assert.match(glyph,/tone: 'accent'/);
  assert.match(glyph,/width\(SHELF_SHEET_VISUAL_DISC\)\.height\(SHELF_SHEET_VISUAL_DISC\)/);
  const calls=index.split('\n').filter(line=>line.includes('this.sheetActionGlyph('));
- assert.equal(calls.length,6);
+ assert.equal(calls.length,7);
  for(const line of calls) assert.match(line,/width\(SHELF_CONTROL_SIZE\)\.height\(SHELF_CONTROL_SIZE\)[\s\S]*?\.backgroundColor\(Color\.Transparent\)[\s\S]*?\.onClick\(/);
 });
 test('R3 recent reading dock has the chapter-capsule surface and retains listening state and clickable access',()=>{

@@ -1,6 +1,7 @@
 import { AppRoutePort, AppRouteName, AppRouteParams, BoundAppRoute, unboundAppRoute } from '../navigation/AppRoutePort';
 import { SpeechConsentCard } from '../components/SpeechConsentCard';
 import { listeningActionError } from '../model/ListeningActionError';
+import { chooseNarratorGenderVoice, narratorVoiceGender, narratorVoiceSelectionError } from '../service/ListeningRows';
 import { Book } from '../model/Books';
 import { Voice, Role, Cast } from '../model/Listening';
 import { Library } from '../service/Library';
@@ -73,9 +74,9 @@ export struct ListeningBody {
     this.previewHint = '';
     this.playing = Speech.playing && Speech.activeBookId === this.book.id;
     this.previewPlaying = Speech.playing && !Speech.activeBookId;
-    if (Speech.status) { this.status = Speech.status; } else if (!this.playing) { this.status = ''; }
+    if (Speech.status) { this.status = Speech.status.replace('AI生成角色分析', '角色分析'); } else if (!this.playing) { this.status = ''; }
     this.sheetStyle(); this.refreshNavigationInset(); if (this.book.id) { this.load(); }
-    this.speechStateObserver = (status: string, playing: boolean): void => { if (!this.pageShown) { return; } this.playing = playing && Speech.activeBookId === this.book.id; this.previewPlaying = playing && !Speech.activeBookId; if (!Speech.activeBookId) { this.previewHint = ''; } if (status) { this.status = status; } };
+    this.speechStateObserver = (status: string, playing: boolean): void => { if (!this.pageShown) { return; } this.playing = playing && Speech.activeBookId === this.book.id; this.previewPlaying = playing && !Speech.activeBookId; if (!Speech.activeBookId) { this.previewHint = ''; } if (status) { this.status = status.replace('AI生成角色分析', '角色分析'); } };
     Speech.onChange = this.speechStateObserver;
   }
   private hidePage(): void { if (!this.pageShown) { return; } this.pageShown = false; this.voiceLoadGeneration++; this.voiceCatalogPending = false; this.finishRemoteSpeech(false); if (Speech.onChange === this.speechStateObserver) { Speech.onChange = undefined; } this.speechStateObserver = undefined; if(this.importedPreviewLease){const lease=this.importedPreviewLease;this.importedPreviewLease=0;Speech.stopPreview(lease).catch(()=>{});this.previewPlaying=false;} if (this.previewPlaying && !Speech.activeBookId) { Speech.stop('preview-page-hide'); this.previewPlaying = false; } }
@@ -119,6 +120,20 @@ export struct ListeningBody {
     const role = this.cast.roles[index]; this.activeRole = index; this.roleName = role.name; this.roleGender = role.gender; this.roleAge = role.age;
     this.selectedVoice = role.voice; this.voiceChosen=false; this.roleSpeed = role.speed || 1; this.voiceQuery = ''; this.voiceSheet = true;
   }
+  private changeRoleGender(value: string): void {
+    this.roleGender = value;
+    if (this.cast.roles[this.activeRole]?.name !== '旁白') { return; }
+    const previous = this.selectedVoice || this.cast.roles[this.activeRole]?.voice || '';
+    this.selectedVoice = chooseNarratorGenderVoice(value, previous, this.voices);
+    const error = narratorVoiceSelectionError(value, this.voices.find((voice: Voice) => voice.id === this.selectedVoice));
+    if (error) { this.getUIContext().getPromptAction().showToast({ message: error }); }
+  }
+
+  private selectRoleVoice(voice: Voice): void {
+    if (this.cast.roles[this.activeRole]?.name === '旁白') { this.roleGender = narratorVoiceGender(voice); }
+    this.selectedVoice = voice.id; this.voiceChosen = true;
+  }
+
   private async confirmRemoteSpeech(message: string): Promise<boolean> {
     if (!this.pageShown || this.consentResolve || !message) { return false; }
     this.consentFromSheet=this.voiceSheet;
@@ -143,7 +158,7 @@ export struct ListeningBody {
     const active=():boolean=>this.pageShown&&this.book.id===id&&this.book.chapter===chapter&&this.voiceLoadGeneration===generation;
     try {
       if (!active()) { return; }
-      const cast=await Speech.analyzeWithConsent(this.book,(text: string): void=>{if(active()){this.status=text;}},
+      const cast=await Speech.analyzeWithConsent(this.book,(text: string): void=>{if(active()){this.status=text.replace('AI生成角色分析','角色分析');}},
         (message: string): Promise<boolean>=>active()?this.confirmRemoteSpeech(message):Promise.resolve(false),active);
       if (!cast || !active()) { return; }
       this.cast=cast;if (!this.status) { this.status='本章角色分析完成，可逐个分配音色'; }
@@ -157,6 +172,10 @@ export struct ListeningBody {
     if (roleIndex!==0&&name==='旁白'){this.status='旁白已存在';return;}
     if (this.cast.roles.some((item: Role,index: number): boolean=>item.name===name&&index!==roleIndex)){this.status='角色名称不能重复';return;}
     const voice=this.voices.find((item: Voice): boolean=>item.id===this.selectedVoice), old=this.cast.roles[roleIndex];
+    if (old?.name === '旁白' && (this.roleGender === '男' || this.roleGender === '女')) {
+      const error = narratorVoiceSelectionError(this.roleGender, voice);
+      if (error) { this.getUIContext().getPromptAction().showToast({ message: error }); return; }
+    }
     if (!voice || !old) { this.status='请选择可用音色';return; }
     const role=new Role();role.name=name;role.gender=this.roleGender.trim();role.age=this.roleAge;role.traits=old.traits;role.voice=this.selectedVoice;role.speed=this.roleSpeed;role.voiceSelection='manual';
     this.savingRole=true;
@@ -202,11 +221,11 @@ export struct ListeningBody {
         SpeechConsentCard({ message: this.consentMessage, themeKey: this.themeKey, onDecision: (allowed: boolean): void => this.finishRemoteSpeech(allowed) })
       } else {
       Row({ space: 10 }) { Text('角色音色与语速').fontSize(20).fontWeight(FontWeight.Medium).layoutWeight(1)
-        if (this.previewPlaying || this.playing) { Text('AI生成').id('legacyVoicePickerAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0) }
+        if (this.previewPlaying) { Text('AI生成').id('legacyVoicePickerAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0) }
         Button('保存').height(44).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.saveRole()); Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ themeKey: this.themeKey, name: 'x', iconSize: 18 }) }.width(36).height(36) }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).onClick(() => this.voiceSheet = false) }.width('100%')
       Row({ space: 12 }) {
         TextInput({ text: this.roleName, placeholder: '角色名' }).layoutWeight(1).height(44).enabled(this.activeRole !== 0).onChange((value: string) => this.roleName = value)
-        Select([{ value: '未知' }, { value: '女' }, { value: '男' }]).height(44).value(this.roleGender || '未知').onSelect((_: number, value: string) => this.roleGender = value)
+        Select([{ value: '未知' }, { value: '女' }, { value: '男' }]).height(44).value(this.roleGender || '未知').onSelect((_: number, value: string) => this.changeRoleGender(value))
       }
       Row() { Text('人物年龄').fontSize(14).layoutWeight(1); Select([{ value: '未知' }, { value: '儿童' }, { value: '少年' }, { value: '青年' }, { value: '中年' }, { value: '老年' }]).height(44).value(this.roleAge || '未知').onSelect((_: number, value: string) => this.roleAge = value) }.width('100%')
       Row({ space: 14 }) {
@@ -219,9 +238,9 @@ export struct ListeningBody {
         ForEach(this.voices.filter((voice: Voice) => voice.name.toLowerCase().includes(this.voiceQuery.toLowerCase())), (voice: Voice) => {
           ListItem() { Row({ space: 12 }) {
             Text(this.selectedVoice === voice.id ? '●' : '○').fontSize(20).fontColor(this.selectedVoice === voice.id ? this.tv().accent : this.tv().icon)
-            Text(voice.name).fontSize(15).fontColor(this.tv().text).layoutWeight(1).maxLines(2).onClick(() => { this.selectedVoice=voice.id;this.voiceChosen=true; })
+            Text(voice.name).fontSize(15).fontColor(this.tv().text).layoutWeight(1).maxLines(2).onClick(() => this.selectRoleVoice(voice))
             this.previewButton(voice.id, this.roleSpeed, 'picker:' + voice.id)
-          }.padding({ top: 6, bottom: 6 }).width('100%').backgroundColor(this.selectedVoice === voice.id ? this.tv().accentSoft : this.tv().surface).borderRadius(14) }.onClick(() => { this.selectedVoice=voice.id;this.voiceChosen=true; })
+          }.padding({ top: 6, bottom: 6 }).width('100%').backgroundColor(this.selectedVoice === voice.id ? this.tv().accentSoft : this.tv().surface).borderRadius(14) }.onClick(() => this.selectRoleVoice(voice))
         }, (voice: Voice) => voice.id)
       }.layoutWeight(1).width('100%')
       }
@@ -229,7 +248,7 @@ export struct ListeningBody {
   }
 
   @Builder activeAudioTrailing() {
-    if ((this.previewPlaying || this.playing) && !this.voiceSheet) {
+    if (this.previewPlaying && !this.voiceSheet) {
       Text('AI生成').id('legacyListeningAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0)
     }
   }
@@ -260,8 +279,7 @@ export struct ListeningBody {
           if (this.voiceCatalogPending) { Text('正在更新音色').fontSize(12).fontColor(this.tv().muted).width('100%') }
           else if (this.voiceCatalogPartial) { Button('部分音色加载失败，重新加载').height(44).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.load()) }
           if (this.previewHint || this.status) { Text(this.previewHint || this.status).fontSize(13).fontColor(this.tv().muted).width('100%').lineHeight(22) }
-          if (this.cast.aiAnalysis === true) { Text('AI生成').fontSize(12).fontColor(this.tv().text).width('100%') }
-          Row() { Text('人物 · ' + this.cast.roles.length).fontSize(15).fontColor(this.tv().muted).layoutWeight(1); Button(this.analyzing ? 'AI生成中…' : '分析角色').height(44).fontSize(12).backgroundColor(this.tv().surface).fontColor(this.tv().text).enabled(!this.analyzing && !this.playing && !this.savingRole && !this.previewConsentPending).onClick(() => this.analyzeCurrentChapter()) }.width('100%')
+          Row() { Text('人物 · ' + this.cast.roles.length).fontSize(15).fontColor(this.tv().muted).layoutWeight(1); Button(this.analyzing ? '正在分析…' : '分析角色').height(44).fontSize(12).backgroundColor(this.tv().surface).fontColor(this.tv().text).enabled(!this.analyzing && !this.playing && !this.savingRole && !this.previewConsentPending).onClick(() => this.analyzeCurrentChapter()) }.width('100%')
           ForEach(this.cast.roles, (role: Role, index: number) => {
             Row({ space: 8 }) {
               Text(role.name.substring(0, 1)).fontSize(16).fontColor(this.tv().text).textAlign(TextAlign.Center).width(32).height(32).backgroundColor(role.gender.includes('女') ? (this.tv().dark ? '#472c38' : '#f2e5e9') : (this.tv().dark ? '#303d2d' : '#e6edde')).borderRadius(16)

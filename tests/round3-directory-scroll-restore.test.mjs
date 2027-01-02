@@ -12,9 +12,9 @@ function method(name){
 }
 function harness(){
  const writes=[],scroll=[],jumps=[],dialogs=[];
- const ctx={DirectoryScrollPosition,directoryPositionIndex,tocEntryContainsChapter,LengthMetrics:{vp:v=>v},ScrollAlign:{START:1},
+ const ctx={BOOKMARK_PAGE_SENTENCE_KEY:'bookmarkPageSentenceStart',DirectoryScrollPosition,directoryPositionIndex,tocEntryContainsChapter,LengthMetrics:{vp:v=>v},ScrollAlign:{START:1},
    DIRECTORY_MENU_MS:120,Curve:{FastOutSlowIn:1},$r:x=>x,
-   Library:{deleteMark:async id=>writes.push(['mark',id]),deleteNote:async id=>writes.push(['note',id]),
+   Library:{readSettingsPreference:async()=> 'false',deleteMark:async id=>writes.push(['mark',id]),deleteNote:async id=>writes.push(['note',id]),
      marks:async()=>r.marks.filter(item=>!writes.some(write=>write[0]==='mark'&&write[1]===item.id)),notes:async()=>r.notes.filter(item=>!writes.some(write=>write[0]==='note'&&write[1]===item.id)),mark:async(book,quote)=>writes.push(['mark-add',book.id,quote])}};
  const methods=['directoryRowIds(','directoryRowId(','savedDirectoryIndex(','directoryListAppeared(','restoreDirectoryPosition(','directoryScrollIndex(','captureDirectoryPosition(','tocInitialIndex()','async confirmDirectoryDelete(','async deleteDirectoryEntry(','async bookmark()','closeDirectory()','switchReaderPrimaryPanel(','readerPrimaryPanel()','readerPrimaryPanelActive()','clearReaderPrimaryFlags()','closeReaderPrimaryPanel('];
  vm.createContext(ctx);

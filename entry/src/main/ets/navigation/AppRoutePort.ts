@@ -49,7 +49,7 @@ export function validateAppRoute(name: AppRouteName, input:AppRouteParams = {}):
   for(const k of Object.keys(input)) if(!allowed.includes(k)) throw new Error('Invalid route field');
   checkString(input.comicFolderScope,4096);checkString(input.section,256);checkString(input.licenseId,256);checkString(input.uiLanguage,256);checkString(input.analysisEditId,256);checkString(input.openListening,1);checkString(input.readerSpeechAnchor,16384);checkString(input.playerSpeechAnchor,16384);
   checkBoolean(input.analysisNew);checkBoolean(input.fromShelfPlayerReturn);checkBoolean(input.fromShelfListening);
-  if(name==='Settings'&&input.section!==undefined&&!['','account','appearance','language','shelf','multiRole','voices','reader'].includes(input.section)) throw new Error('Invalid settings section');
+  if(name==='Settings'&&input.section!==undefined&&!['','account','appearance','language','shelf','multiRole','voices','reader','other'].includes(input.section)) throw new Error('Invalid settings section');
   if(input.openListening!==undefined&&input.openListening!==''&&input.openListening!=='1')throw new Error('Invalid reader option');
   if(input.analysisNew===true&&input.analysisEditId)throw new Error('Conflicting editor options');
   // Copy a narrow, typed value. Route params contain no book objects, tokens or payloads.

@@ -21,7 +21,7 @@ test('GitHub appears only in About; QQ retains exclusive short and long press wi
  const start=src.indexOf(".id('settingsAbout')"),end=src.indexOf(".id('personalSettingsList')",start);assert.match(src.slice(start,end),/this\.communityLinks\(\)/);
  const qq=src.slice(src.indexOf('@Builder communityLinks()'),src.indexOf('@Builder previewBook'));
  assert.match(qq,/id\('settingsCommunityQqOpen'\)/);assert.match(qq,/GestureMode\.Exclusive,\s*LongPressGesture\(\{ repeat: false, duration: 500 \}\)\.onAction\(\(\) => this.copyCommunityQq\(\)\),\s*TapGesture\(\{ count: 1 \}\)\.onAction\(\(\) => this.openCommunityQq\(\)\)/);
- assert.doesNotMatch(qq,/\.onClick\(|settingsCommunityQqCopy|Button\(/);assert.match(qq,/Text\('1072627710'\)/);
+ assert.doesNotMatch(qq,/\.onClick\(|settingsCommunityQqCopy|Button\(/);assert.match(qq,/Text\('1072627710'\)/);assert.ok(qq.includes("Text(this.t('问题反馈'))"));assert.ok(!qq.includes("Text(this.t('QQ交流群'))"));assert.equal(localizeText('问题反馈','en'),'Feedback');assert.equal(localizeText('问题反馈','zh-Hant'),'問題回饋');
 });
 test('explicit native confirmation is required for both exact external destinations; cancel and copy never navigate',async()=>{
  const gc=harness('github'),qc=harness('qq');await gc.p.openCommunityGithub();await qc.p.openCommunityQq();await qc.p.copyCommunityQq();assert.equal(gc.calls.filter(c=>c[0]==='link').length,0);assert.equal(qc.calls.filter(c=>c[0]==='link').length,0);assert.deepEqual(plain(qc.calls.slice(-2)),[['copy',{type:'text/plain',text:'1072627710'}],['toast','群号已复制']]);

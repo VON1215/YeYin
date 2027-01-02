@@ -48,3 +48,25 @@ test('volume grammar treats all four kinds as real groups, normalizes spacing fo
  const r=ranges(content),actual=r.map(x=>x.title),rows=groupedTxtTocEntries(actual,actual.map(isTxtVolumeHeading));
  assert.equal(r.length,9);assert.deepEqual(rows.filter(x=>x.group).map(x=>x.title),volume);assert.deepEqual(rows.filter(x=>x.group).map(x=>x.childCount),[2,1,1,1]);assert.equal(r.map(x=>content.slice(x.start,x.end)).join(''),content);
 });
+
+test('long explanatory prefatory prose after a numbered chapter stays body; real special headings and authored subparts stay reachable',()=>{
+ const prose='前言：为了便于读者了解这次远行，作者在这里说明行程准备以及与后续故事相关的几点背景。';
+ const text=['序言：原创短题','原创序文。','第一章','',prose,'','原创内容。','第二章（上）','原创。','第二章（中）','原创。','第二章（下）','原创。','后记：远行归来','原创。'].join('\n');
+ const expected=['序言：原创短题','第一章','第二章（上）','第二章（中）','第二章（下）','后记：远行归来'];
+ const after=ranges(text);assert.deepEqual(after.map(x=>x.title),expected);
+ assert.equal(after.map(x=>text.slice(x.start,x.end)).join(''),text);
+ assert.ok(text.slice(after[1].start,after[1].end).includes(prose));
+ // Reproduce the old extra chapter boundary, then exercise actual source-byte remap.
+ const bytes=Buffer.from(text,'utf8'),byteAt=i=>Buffer.byteLength(text.slice(0,i));
+ const oldStarts=[...expected,prose].map(t=>text.indexOf(t)).sort((a,b)=>a-b);
+ const old=oldStarts.map((v,i)=>({start:byteAt(v),end:byteAt(oldStarts[i+1]??text.length)}));
+ const next=after.map(x=>({start:byteAt(x.start),end:byteAt(x.end)}));
+ const anchors=[{chapter:1,paragraph:0,character:2},{chapter:2,paragraph:0,character:8.5},{chapter:2,paragraph:1,character:2},{chapter:3,paragraph:0,character:3}];
+ const moved=actualRemap(bytes,'utf-8',old,next,anchors);
+ assert.deepEqual(moved.map(a=>a.chapter),[1,1,1,2]);
+ for(let i=0;i<anchors.length;i++){
+  const a=anchors[i],b=moved[i];const before=txt.paragraphSlices(bytes.subarray(old[a.chapter].start,old[a.chapter].end).toString('utf8'));
+  const now=txt.paragraphSlices(bytes.subarray(next[b.chapter].start,next[b.chapter].end).toString('utf8'));
+  assert.equal(now[b.paragraph].text,before[a.paragraph].text);assert.equal(b.character,a.character);
+ }
+});

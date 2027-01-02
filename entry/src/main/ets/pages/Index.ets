@@ -6,7 +6,7 @@ import { curves, PathShape, FrameCallback } from '@kit.ArkUI';
 import { deviceInfo, BusinessError } from '@kit.BasicServicesKit';
 import { importFailure, importFailureLine, importFailureLabel } from '../model/ImportFailure';
 import lazy uiMaterial from '@ohos.arkui.uiMaterial';
-import { picker, fileIo as fs, fileShare } from '@kit.CoreFileKit';
+import { picker, fileIo as fs, fileShare, fileUri } from '@kit.CoreFileKit';
 import { uniformTypeDescriptor } from '@kit.ArkData';
 import { systemShare } from '@kit.ShareKit';
 import { Book, ListSource, ShelfSource, shelfChapterCount } from '../model/Books';
@@ -35,7 +35,7 @@ import { normalizeUiLanguage } from '../service/AppLanguage';
 import { shelfOrder, shelfSortMode, ShelfSortEntry, ShelfSortChanges, shelfSortScope } from '../service/ShelfSort';
 import { shelfManageLabel } from '../service/ShelfMenu';
 import { shelfSearchMatches } from '../service/ShelfSearch';
-import { shelfUsesListeningAction, shelfReadingActionLabel } from '../service/ShelfReadingAction';
+import { shelfUsesListeningAction, shelfReadingActionLabel, SHELF_RANDOM_SCOPE_KEY, SHELF_RANDOM_LOOSE_ROOT, RandomReadingScope, RandomScopeOption, decodeRandomReadingScope, encodeRandomReadingScope, chooseRandomReadingId } from '../service/ShelfReadingAction';
 import { ShelfImportSource, ShelfImportBook, ShelfImportControl, ShelfImportLookahead, importBookPlan, uniqueImportPlan, REIMPORT_BATCH_SIZE, REIMPORT_PROOF_MS, inspectImportSelections, IMPORT_PERMISSION_BATCH } from '../service/ShelfImport';
 import { canDeleteFolderSelection, canRenameFolderSelection, checkFolderTitle, folderDeleteCopy } from '../service/ShelfFolders';
 import { shelfModeInfo, normalizeShelfMode, shelfGridColumns, shelfGridGap, shelfGridRowGap, shelfGridGutter, shelfGridCoverAspect, shelfGridTitleGap, shelfModeShowsAuthor, shelfModeShowsRecent, shelfModeUsesList, shelfTitleFontSize, shelfTitleFrameHeight, shelfTitleLineHeight } from '../service/ShelfModes';
@@ -258,6 +258,15 @@ export struct IndexBody {
   @State @Watch('updateAutoSyncVisibility') folderSortOverlayOpen: boolean = false;
   @State @Watch('updateAutoSyncVisibility') folderSortOverlayClosing: boolean = false;
   @State dockListening: boolean = false;
+  @State showRecentReading: boolean = true;
+  @State showRandomReading: boolean = true;
+  @State @Watch('updateAutoSyncVisibility') randomScopeSheet: boolean = false;
+  @State @Watch('updateAutoSyncVisibility') randomActionBusy: boolean = false;
+  @State randomScopeSaving: boolean = false;
+  @State randomScopeAll: boolean = true;
+  @State randomScopeDraft: string[] = [];
+  @State randomScopeOptions: RandomScopeOption[] = [];
+  private lastRandomReadId: string = '';
   @State @Watch('updateAutoSyncVisibility') renameSheet: boolean = false;
   @State renameValue: string = '';
   @State renameError: string = '';
@@ -413,14 +422,14 @@ export struct IndexBody {
     return Boolean((this.sortSheet&&!this.sortSheetNativeClosing)||
       (this.renameSheet&&!closing.includes('rename'))||(this.deleteSheet&&!closing.includes('delete'))||
       (this.exportSheet&&!closing.includes('export'))||(this.dissolveSheet&&!closing.includes('dissolve'))||
-      (this.groupCreateSheet&&!closing.includes('groupCreate'))||(this.importSheet&&!closing.includes('import')));
+      (this.groupCreateSheet&&!closing.includes('groupCreate'))||(this.importSheet&&!closing.includes('import'))||(this.randomScopeSheet&&!closing.includes('randomScope')));
   }
   private shelfSheetMaskVisible(): boolean {
     return this.folderSortOverlayOpen || this.nativeShelfPaintRequested();
   }
   private nativeShelfSheetVisible(): boolean {
     return this.renameSheet || this.deleteSheet || this.exportSheet || this.dissolveSheet ||
-      this.groupCreateSheet || this.importSheet || this.sortSheet || this.sortSheetNativeVisible;
+      this.groupCreateSheet || this.importSheet || this.sortSheet || this.sortSheetNativeVisible || this.randomScopeSheet === true;
   }
   private nativeDockedSheetShown(kind: string): void {
     if (!this.nativeDockedSheets.includes(kind)) { this.nativeDockedSheets = this.nativeDockedSheets.concat(kind); }
@@ -447,13 +456,13 @@ export struct IndexBody {
     return '100%';
   }
   private rootDockVisible():boolean {
-    return !this.pageManaging(false)&&!this.pageSearching(false)&&(this.rootRecent.length>0||this.dockListening);
+    return !this.pageManaging(false)&&!this.pageSearching(false)&&((this.showRecentReading!==false&&this.rootRecent.length>0)||this.dockListening||this.showRandomReading===true);
   }
   private shelfTailInset(folderPage:boolean):number {
     const base=24+this.shelfBottomInset();if(folderPage){return base;}
     if(this.pageManaging(false)&&this.selected.length>0){return 24;} // batch footer already reserves the inset
     if(!this.rootDockVisible()){return base;}
-    const count=(this.rootRecent.length>0?1:0)+(this.dockListening?1:0);
+    const count=(this.showRecentReading!==false&&this.rootRecent.length>0?1:0)+(this.dockListening?1:0)+(this.showRandomReading===true?1:0);
     return base+count*SHELF_DOCK_CIRCLE_SIZE+Math.max(0,count-1)*6+8;
   }
   private syncShelfWindowStyle(): void {
@@ -468,7 +477,7 @@ export struct IndexBody {
       !this.initializingShelf && !this.busy && !this.openingReader && !this.shelfRefreshHeld && !this.pickerOpen && !this.exportPickerOpen &&
       !Speech.activeBookId && !Speech.playing && !Speech.pausing && !this.incomingUri &&
       !this.searching && !this.managing && !this.showingFolder() && !this.folderAnimating && this.folderMotion === 'idle' &&
-      !this.groupSheet && !this.shelfSheetVisible() && !this.pendingSortSheet && this.pendingSortWrites === 0 &&
+      !this.groupSheet && !this.randomActionBusy && !this.randomScopeSaving && !this.shelfSheetVisible() && !this.pendingSortSheet && this.pendingSortWrites === 0 &&
       !this.deleteBusy && !this.dissolveBusy && !this.renameBusy && !this.groupBusy && !this.exportBusy && !this.shareBusy &&
       this.syncJobs.size === 0;
   }
@@ -762,7 +771,15 @@ export struct IndexBody {
   private detachSpeechState(): void { if (this.speechStateOff) { this.speechStateOff(); this.speechStateOff = undefined; } }
   private syncReadingAction(): void { this.dockListening = shelfUsesListeningAction(Speech.activeBookId, Speech.sessionBook()?.id || ''); this.updateAutoSyncVisibility(); }
   private async readShelfMode(): Promise<string> {
+    const generation = this.hostGeneration;
     const stored: string = await Library.setting('shelfType', 'grid');
+    try {
+      const flags = await Promise.all([Library.readSettingsPreference('shelfRecentReadingVisible', 'true'),
+        Library.readSettingsPreference('shelfRandomReadingVisible', 'true')]);
+      if (this.foreground && !this.disposed && generation === this.hostGeneration) {
+        this.showRecentReading = flags[0] !== 'false'; this.showRandomReading = flags[1] !== 'false';
+      }
+    } catch (_) { /* Retain last verified visibility on temporary storage failure. */ }
     const mode: string = normalizeShelfMode(stored);
     if (mode !== stored) { try { await Library.setSetting('shelfType', mode); } catch (_) {} }
     return mode;
@@ -1145,6 +1162,7 @@ export struct IndexBody {
   }
   private consumeBack(): boolean {
     if (this.folderMotion !== 'idle') { return true; }
+    if (this.randomScopeSheet) { if (!this.randomScopeSaving) { this.randomScopeSheet = false; } return true; }
     if (this.importSheet) { this.cancelImportSelection(); return true; }
     if (this.groupCreateSheet) { this.backToGroupPicker(); return true; }
     if (this.dissolveSheet) { this.closeDissolveSheet(); return true; }
@@ -2242,6 +2260,43 @@ export struct IndexBody {
       confirm: '移除文件夹'
     };
   }
+  @Builder randomScopePanel() {
+    Column({ space: 12 }) {
+      Row() {
+        Text('随机阅读范围').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text).layoutWeight(1)
+        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('randomScopeClose').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).accessibilityText('关闭').enabled(!this.randomScopeSaving).onClick(() => { this.randomScopeSheet = false; })
+      }.width('100%')
+      Scroll() {
+        Column({ space: 8 }) {
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 12 }) {
+              Text('\u5168\u90e8\u4e66\u7c4d').fontSize(15).fontColor(this.tv().text).layoutWeight(1)
+              if (this.randomScopeAll) { AppIcon({ name: 'check', iconSize: 18, tone: 'accent' }) }
+            }.width('100%').padding({ left: 12, right: 12 }).hitTestBehavior(HitTestMode.None)
+          }.id('randomScopeAllBooks').width('100%').height(52).padding(0).borderRadius(14)
+            .backgroundColor(this.randomScopeAll ? this.tv().accentSoft : this.tv().surface)
+            .accessibilityText('\u5168\u90e8\u4e66\u7c4d').accessibilityDescription(this.randomScopeAll ? '\u5df2\u52fe\u9009' : '\u672a\u52fe\u9009')
+            .enabled(!this.randomScopeSaving).onClick(() => { this.chooseRandomScope('all'); })
+          // Keep state reads inside the keyed ForEach body. Primitive @Builder
+          // arguments are passed by value and can remain stale when selections change.
+          ForEach(this.randomScopeOptions, (item: RandomScopeOption) => {
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 12 }) {
+                Text(item.title).fontSize(15).fontColor(this.tv().text).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                if (!this.randomScopeAll && this.randomScopeDraft.includes(item.id)) { AppIcon({ name: 'check', iconSize: 18, tone: 'accent' }) }
+              }.width('100%').padding({ left: 12, right: 12 }).hitTestBehavior(HitTestMode.None)
+            }.id('randomScopeFolder_' + item.id).width('100%').height(52).padding(0).borderRadius(14)
+              .backgroundColor(!this.randomScopeAll && this.randomScopeDraft.includes(item.id) ? this.tv().accentSoft : this.tv().surface)
+              .accessibilityText(item.title).accessibilityDescription(!this.randomScopeAll && this.randomScopeDraft.includes(item.id) ? '\u5df2\u52fe\u9009' : '\u672a\u52fe\u9009')
+              .enabled(!this.randomScopeSaving).onClick(() => { this.chooseRandomScope(item.id); })
+          }, (item: RandomScopeOption): string => item.id)
+        }.width('100%')
+      }.layoutWeight(1).width('100%').scrollBar(BarState.Auto)
+      Button('确定').id('randomScopeConfirm').width('100%').height(48).fontSize(16)
+        .fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.randomScopeSaving && (this.randomScopeAll || this.randomScopeDraft.length > 0))
+        .onClick(() => { this.saveRandomScope(); })
+    }.width('100%').height('100%').padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).backgroundColor(this.tv().bg)
+  }
   @Builder sheetActionGlyph(name: string) {
     Stack({ alignContent: Alignment.Center }) {
       if (name === 'check') { AppIcon({ name: name, iconSize: SHELF_SHEET_ICON_SIZE, tone: 'accent' }) }
@@ -2811,13 +2866,111 @@ export struct IndexBody {
       this.route.push('Reader',scope&&(book.format==='cbz'||book.format==='zip'||book.format==='pdf')?{comicFolderScope:scope}:{}).catch((_error: Error): void => routeFailed());
     } catch (_) { routeFailed(); }
   }
+  private randomReadingAvailable(): boolean {
+    return this.foreground && this.route.active() && !this.disposed && this.ready && this.shelfLoaded &&
+      this.folderMotion === 'idle' && !this.showingFolder() && !this.managing && !this.searching &&
+      !this.openingReader && !this.busy && !this.importProgressActive && !this.shelfSheetVisible() && !this.groupSheet;
+  }
+  private randomFolderOptions(): RandomScopeOption[] {
+    const rows = this.rootSnapshot?.books ?? this.books;
+    const options: RandomScopeOption[] = [];
+    if (rows.some((book: Book): boolean => !book.folderUri && !!book.id)) {
+      options.push(new RandomScopeOption(SHELF_RANDOM_LOOSE_ROOT, '书架散放书籍'));
+    }
+    const seen: Set<string> = new Set<string>();
+    for (const row of rows) {
+      if (row.folderUri && !seen.has(row.folderUri)) {
+        seen.add(row.folderUri); options.push(new RandomScopeOption(row.folderUri, row.title));
+      }
+    }
+    return options;
+  }
+  private async openRandomScope(): Promise<void> {
+    if (!this.showRandomReading || !this.randomReadingAvailable() || this.randomActionBusy) { return; }
+    this.randomActionBusy = true;
+    const host = this.hostGeneration;
+    try {
+      const scope = decodeRandomReadingScope(await Library.readSettingsPreference(SHELF_RANDOM_SCOPE_KEY, 'all'));
+      if (host !== this.hostGeneration || !this.randomReadingAvailable()) { return; }
+      const options = this.randomFolderOptions();
+      this.randomScopeOptions = options;
+      this.randomScopeAll = scope.all;
+      this.randomScopeDraft = scope.ids.filter((id: string): boolean => options.some((row: RandomScopeOption): boolean => row.id === id));
+      this.randomScopeSheet = true;
+    } catch (_) { if (host === this.hostGeneration && this.foreground) { this.toast('随机阅读范围读取失败，请重试'); } }
+    finally { this.randomActionBusy = false; }
+  }
+  private chooseRandomScope(id: string): void {
+    if (this.randomScopeSaving) { return; }
+    if (id === 'all') { this.randomScopeAll = true; this.randomScopeDraft = []; return; }
+    if (!this.randomScopeOptions.some((item: RandomScopeOption): boolean => item.id === id)) { return; }
+    this.randomScopeAll = false;
+    this.randomScopeDraft = this.randomScopeDraft.includes(id) ? this.randomScopeDraft.filter((value: string): boolean => value !== id) : this.randomScopeDraft.concat(id);
+  }
+  private async saveRandomScope(): Promise<void> {
+    if (!this.randomScopeSheet || this.randomScopeSaving || (!this.randomScopeAll && !this.randomScopeDraft.length)) { return; }
+    this.randomScopeSaving = true;
+    try {
+      await Library.saveSettingsPreference(SHELF_RANDOM_SCOPE_KEY, encodeRandomReadingScope(this.randomScopeAll, this.randomScopeDraft));
+      this.randomScopeSheet = false;
+    } catch (_) { this.toast('随机阅读范围未保存，请重试'); }
+    finally { this.randomScopeSaving = false; }
+  }
+  private async randomReadingIds(scope: RandomReadingScope, active: () => boolean): Promise<string[]> {
+    if (!active()) { return []; }
+    if (scope.all) {
+      return (await Library.shelfSearchSummaries()).filter((book: Book): boolean => !!book.id && !book.folderUri).map((book: Book): string => book.id);
+    }
+    const known = this.randomFolderOptions();
+    const selected = scope.ids.filter((id: string): boolean => known.some((row: RandomScopeOption): boolean => row.id === id));
+    const ids: string[] = [];
+    const real: string[] = [];
+    const loose = this.rootSnapshot?.books ?? this.books;
+    for (const id of selected) {
+      if (id === SHELF_RANDOM_LOOSE_ROOT) {
+        loose.forEach((book: Book): void => { if (!book.folderUri && book.id) { ids.push(book.id); } });
+      } else if (groupFolderIdFromUri(id)) {
+        ids.push(...groupBookIds(this.groups, groupFolderIdFromUri(id)));
+      } else { real.push(id); }
+    }
+    if (real.length) {
+      let members: Map<string, Book[]> | undefined = undefined;
+      try { members = await Library.shelfFolderMembers(real, active); } catch (_) {}
+      if (!active()) { return []; }
+      for (const root of real) {
+        if (!active()) { return []; }
+        const rows = members?.get(root) ?? await Library.shelfBooks(root);
+        rows.forEach((book: Book): void => { if (!book.folderUri && book.id) { ids.push(book.id); } });
+      }
+    }
+    if (!active() || !ids.length) { return []; }
+    return (await Library.shelfVisibleBooksByIds(ids)).filter((book: Book): boolean => !!book.id && !book.folderUri).map((book: Book): string => book.id);
+  }
+  private async openRandomReading(): Promise<void> {
+    if (!this.showRandomReading || !this.randomReadingAvailable() || this.randomActionBusy) { return; }
+    this.randomActionBusy = true;
+    const host = this.hostGeneration;
+    const active = (): boolean => host === this.hostGeneration && this.randomReadingAvailable();
+    try {
+      const scope = decodeRandomReadingScope(await Library.readSettingsPreference(SHELF_RANDOM_SCOPE_KEY, 'all'));
+      const ids = await this.randomReadingIds(scope, active);
+      if (!active()) { return; }
+      const selected = chooseRandomReadingId(ids, this.lastRandomReadId);
+      if (!selected) { this.toast('所选范围暂无可读书籍，长按重新选择'); return; }
+      const book = await Library.find(selected, true);
+      if (!active()) { return; }
+      if (book && !book.folderUri) { this.lastRandomReadId = selected; this.open(book); }
+      else { this.toast('书籍暂时无法读取，请重试'); }
+    } catch (_) { if (active()) { this.toast('随机阅读暂时不可用，请重试'); } }
+    finally { this.randomActionBusy = false; }
+  }
   private openRecent(): void {
     if (!this.recent.length) { this.toast('还没有最近阅读'); return; }
     this.open(this.recent[0]);
   }
   private openReadingAction(): void {
     if (!this.foreground || !this.route.active() || this.openingReader || this.folderMotion !== 'idle') { return; }
-    this.openRecent();
+    if (this.showRecentReading !== false) { this.openRecent(); }
   }
   private openListeningAction(): void {
     if (!this.foreground || !this.route.active() || this.openingReader || this.folderMotion !== 'idle') { return; }
@@ -3000,7 +3153,9 @@ export struct IndexBody {
       for (const book of books) {
         if (removeLocal) {
           let deleted = false;
-          try { deleted = await Library.deleteLocalBookFile(book); } catch (_) {}
+          try {
+            deleted = await Library.deleteLocalBookFile(book);
+          } catch (_) {}
           if (!deleted) {
             failedLocal++;
             failedIds.push(book.id);
@@ -3058,7 +3213,7 @@ export struct IndexBody {
       this.busy = false;
     }
     this.deleteSheet = false;
-    this.toast(deleteResultMessage(removed, failedLocal, failedRemove));
+    this.toast(deleteResultMessage(removed, failedLocal, failedRemove) + (failedLocal > 0 ? '；系统未授予删除权限或原文件已变化，已保留书架记录' : ''));
     if (!folderChanged && removedIds.length > 0) {
       this.reload().catch((_error: Error): void => {});
     }
@@ -3423,6 +3578,18 @@ export struct IndexBody {
   }
   @Builder readingDock() {
     Column({ space: 6 }) {
+      if (this.showRandomReading) {
+        Button({ type: ButtonType.Circle }) {
+          Stack({ alignContent: Alignment.Center }) {
+            AppIcon({ name: 'shuffle', iconSize: SHELF_DOCK_ICON_SIZE, tone: 'normal' })
+          }.width(SHELF_DOCK_VISUAL_DISC).height(SHELF_DOCK_VISUAL_DISC)
+            .backgroundColor(this.tv().surface).border({ width: 0.5, color: this.tv().border }).borderRadius(SHELF_DOCK_VISUAL_DISC / 2)
+            .shadow({ radius: 10, color: this.tv().dark ? '#66000000' : '#2b1f2b23', offsetY: 3 }).hitTestBehavior(HitTestMode.None)
+        }.id('shelfRandomReading').width(SHELF_DOCK_CIRCLE_SIZE).height(SHELF_DOCK_CIRCLE_SIZE)
+          .padding(0).backgroundColor(Color.Transparent).accessibilityText('随机阅读').accessibilityDescription('长按选择文件夹范围')
+          .onClick(() => { this.openRandomReading(); })
+          .gesture(LongPressGesture({ repeat: false, duration: 500 }).onAction(() => { this.openRandomScope(); }))
+      }
       if (this.dockListening) {
         Button({ type: ButtonType.Circle }) {
           Stack({ alignContent: Alignment.Center }) {
@@ -3436,7 +3603,7 @@ export struct IndexBody {
           .accessibilityText(shelfReadingActionLabel(true))
           .onClick(() => { this.openListeningAction(); })
       }
-      if (this.rootRecent.length > 0) {
+      if (this.showRecentReading && this.rootRecent.length > 0) {
         Button({ type: ButtonType.Circle }) {
           Stack({ alignContent: Alignment.Center }) {
             AppIcon({ name: 'book-open', iconSize: SHELF_DOCK_ICON_SIZE, tone: 'normal' })
@@ -3857,6 +4024,8 @@ export struct IndexBody {
           .transition(folderSortPanelTransition(this.folderSortPanelTravel()))
       }
       // Stable hosts remain mounted across both pages and the group picker.
+      Row().id('randomScopeSheetHost').width(0).height(0).hitTestBehavior(HitTestMode.None)
+        .bindSheet($$this.randomScopeSheet, this.randomScopePanel(), { height: '68%', showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('randomScope'), onWillDisappear: (): void => this.nativeDockedSheetClosing('randomScope'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.randomScopeSaving) { this.randomScopeSheet = false; action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('randomScope') })
       Row().id('shelfSortSheetHost').width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.sortSheet, this.sortPanel(), { height: SHELF_SORT_SHEET_HEIGHT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.sortSheetAppearing(), onWillDisappear: (): void => this.sortSheetWillDisappear(), onDisappear: (): void => this.sortSheetDisappeared() })
       Row().width(0).height(0).hitTestBehavior(HitTestMode.None)
