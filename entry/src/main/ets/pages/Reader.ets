@@ -49,7 +49,7 @@ import { ReaderFontOption, SystemFontCatalog } from '../service/FontCatalog';
 import { ReaderFontStore } from '../service/ReaderFontStore';
 import { DOWNLOADED_READER_FONT_DIR, IMPORTED_READER_FONT_DIR, downloadFontForKey, downloadFontFileName } from '../model/ReaderTypography';
 import { ReadingTimeMeter } from '../service/ReadingTime';
-import { READER_STYLE_FONT_ROW_GAP, READER_STYLE_FONT_ROW_HEIGHT, READER_FONT_ACTION_GAP, readerFontPreviewSlotWidth, readerStyleFieldTextSize, readerStyleActionTextSize, READER_STYLE_GAP, READER_STYLE_PRIMARY_TEXT_Y, READER_STYLE_LABEL_WIDTH, READER_STYLE_GRID_GUTTER, READER_STYLE_PRESET_LINE_HEIGHT, readerPresetIconLineSpace, READER_STYLE_PRESET_LINE_WIDTH, READER_STYLE_PRESET_LINES, READER_STYLE_PRESET_SIZE, readerPresetSelected, readerStyleButtonWidth, readerPrimaryStyleColumns, readerPrimaryFontPickerSize, readerPrimaryFontPickerPadding, readerStyleSwatchLabelWidth, READER_STYLE_BACKGROUND_GUTTER, READER_FONT_PREVIEW_SAMPLE, READER_FONT_PREVIEW_READY_SIZE, READER_FONT_PREVIEW_STILL_WIDTH, READER_FONT_PREVIEW_STILL_HEIGHT, READER_FONT_PREVIEW_SLOT_WIDTH } from '../model/ReaderTypography';
+import { READER_STYLE_FONT_ROW_GAP, READER_STYLE_FONT_ROW_HEIGHT, READER_FONT_ACTION_GAP, readerFontPreviewSlotWidth, readerFontDisplayLabel, readerFontDisplayDetail, readerStyleFieldTextSize, readerStyleActionTextSize, READER_STYLE_GAP, READER_STYLE_PRIMARY_TEXT_Y, READER_STYLE_LABEL_WIDTH, READER_STYLE_GRID_GUTTER, READER_STYLE_PRESET_LINE_HEIGHT, readerPresetIconLineSpace, READER_STYLE_PRESET_LINE_WIDTH, READER_STYLE_PRESET_LINES, READER_STYLE_PRESET_SIZE, readerPresetSelected, readerStyleButtonWidth, readerPrimaryStyleColumns, readerPrimaryFontPickerSize, readerPrimaryFontPickerPadding, readerStyleSwatchLabelWidth, READER_STYLE_BACKGROUND_GUTTER, READER_FONT_PREVIEW_SAMPLE, READER_FONT_PREVIEW_READY_SIZE, READER_FONT_PREVIEW_STILL_WIDTH, READER_FONT_PREVIEW_STILL_HEIGHT, READER_FONT_PREVIEW_SLOT_WIDTH } from '../model/ReaderTypography';
 import { READER_TOOLBAR_HEIGHT, readerHeaderOpacity } from '../model/ReaderChromeLayout';
 import { READER_PRIMARY_PANEL_SCRIM, READER_DIRECTORY_HEIGHT_PERCENT, READER_FLOATING_SHEET_BOTTOM, READER_FLOATING_SHEET_CHROME, READER_FLOATING_SHEET_RADIUS, READER_FLOATING_SHEET_SIDE, READER_FLOATING_SHEET_TOP, READER_FOOTER_ACTION_HEIGHT, READER_FOOTER_CARD_PAD, READER_FOOTER_CARD_GAP, READER_FOOTER_BOTTOM_INSET, ReaderPrimaryPanel, readerFooterCardHeight, READER_MORE_PANEL_HEIGHT, readerStylePanelHeight } from '../model/ReaderPanelLayout';
 import { READER_OVERLAY_BOTTOM, READER_OVERLAY_CARD_PADDING, READER_OVERLAY_CARD_RADIUS, READER_OVERLAY_FORM_GAP, READER_OVERLAY_GUTTER, READER_OVERLAY_SECTION_GAP, READER_OVERLAY_TOP, READER_OVERLAY_TOUCH, READER_OVERLAY_ACTION_VISUAL, READER_OVERLAY_ICON_VISUAL, readerTouchInset } from '../model/ReaderOverlayLayout';
@@ -2593,8 +2593,11 @@ export struct ReaderBody {
     return spans;
   }
   private fontLabel(): string {
-    return SystemFontCatalog.labelFor(this.activeFontAvailable(this.fontFamily) ? this.fontFamily : '', this.fontOptions);
+    const family = this.activeFontAvailable(this.fontFamily) ? this.fontFamily : '';
+    return family ? SystemFontCatalog.labelFor(family, this.fontOptions) : appUiText('系统字体', this.appUiLanguage);
   }
+  private fontOptionLabel(option: ReaderFontOption): string { return readerFontDisplayLabel(option.key, option.label, (label: string): string => appUiText(label, this.appUiLanguage)); }
+  private fontOptionDetail(option: ReaderFontOption): string { return readerFontDisplayDetail(option.key, option.detail, (label: string): string => appUiText(label, this.appUiLanguage)); }
   private isFontOptionSelected(option: ReaderFontOption): boolean {
     return option.family === (this.activeFontAvailable(this.fontFamily) ? this.fontFamily : '');
   }
@@ -4030,10 +4033,10 @@ export struct ReaderBody {
                 Row({ space: 8 }) {
                   Column({ space: 3 }) {
                     Row({ space: 3 }) {
-                      Text(option.label).fontSize(15).fontFamily(this.fontPreviewFamily(option)).fontWeight(this.isFontOptionSelected(option) ? FontWeight.Medium : FontWeight.Regular)
+                      Text(this.fontOptionLabel(option)).fontSize(15).fontFamily(this.fontPreviewFamily(option)).fontWeight(this.isFontOptionSelected(option) ? FontWeight.Medium : FontWeight.Regular)
                         .fontColor(this.fg()).maxLines(1).minFontSize(12).maxFontSize(15).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
                     }.width('100%')
-                    Text(option.registered === false && !option.downloadable ? appUiText('启用后显示字形 · ', this.appUiLanguage) + option.detail : option.detail).fontSize(11).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                    Text(option.registered === false && !option.downloadable ? appUiText('启用后显示字形 · ', this.appUiLanguage) + this.fontOptionDetail(option) : this.fontOptionDetail(option)).fontSize(11).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                   Row() {
                     if ((option.installed === false || option.registered === false) && this.hasStaticFontPreview(option.key)) {
@@ -4043,15 +4046,15 @@ export struct ReaderBody {
                         .colorFilter(new ColorFilter(iconTintMatrix(this.fg(), this.tv().dark))).opacity(0.88)
                         .accessibilityText(READER_FONT_PREVIEW_SAMPLE + (option.installed === false ? appUiText('，原字体样张，未下载', this.appUiLanguage) : appUiText('，原字体样张，已下载未启用', this.appUiLanguage))).draggable(false).hitTestBehavior(HitTestMode.None)
                     } else {
-                      Text(READER_FONT_PREVIEW_SAMPLE).id('readerFontPreview_' + option.key)
+                      Text(option.key === 'system' ? appUiText(READER_FONT_PREVIEW_SAMPLE, this.appUiLanguage) : READER_FONT_PREVIEW_SAMPLE).id('readerFontPreview_' + option.key)
                         .fontSize(option.installed === false ? 15 : READER_FONT_PREVIEW_READY_SIZE).fontFamily(this.fontPreviewFamily(option))
                         .fontColor(this.fg()).opacity(0.9).width(readerFontPreviewSlotWidth(option.downloadable === true && option.installed === false, READER_OVERLAY_TOUCH)).textAlign(TextAlign.Center).maxLines(1)
-                        .accessibilityText(READER_FONT_PREVIEW_SAMPLE + (option.installed === false || option.registered === false ? appUiText('，系统字体示例，启用后显示真实字形', this.appUiLanguage) : appUiText('，真实字体预览', this.appUiLanguage)))
+                        .accessibilityText((option.key === 'system' ? appUiText(READER_FONT_PREVIEW_SAMPLE, this.appUiLanguage) : READER_FONT_PREVIEW_SAMPLE) + (option.installed === false || option.registered === false ? appUiText('，系统字体示例，启用后显示真实字形', this.appUiLanguage) : appUiText('，真实字体预览', this.appUiLanguage)))
                     }
                   }.width(readerFontPreviewSlotWidth(option.downloadable === true && option.installed === false, READER_OVERLAY_TOUCH)).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
 
                 }.height('100%').layoutWeight(1)
-                  .accessibilityText(option.label + '，' + option.detail + (option.downloadable && option.installed !== false ? appUiText('，长按可移除', this.appUiLanguage) : '') + (option.installed === false ? appUiText('，未下载', this.appUiLanguage) : this.isFontOptionSelected(option) ? appUiText('，当前使用', this.appUiLanguage) : ''))
+                  .accessibilityText(this.fontOptionLabel(option) + '，' + this.fontOptionDetail(option) + (option.downloadable && option.installed !== false ? appUiText('，长按可移除', this.appUiLanguage) : '') + (option.installed === false ? appUiText('，未下载', this.appUiLanguage) : this.isFontOptionSelected(option) ? appUiText('，当前使用', this.appUiLanguage) : ''))
                   .borderRadius(12).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(option.installed === false ? Color.Transparent : this.tv().accentSoft) } })
                   .onClick(() => { if (option.installed !== false) { this.chooseFont(option.family); } })
                   .priorityGesture(LongPressGesture({ repeat: false }).onAction(() => {
@@ -4067,7 +4070,7 @@ export struct ReaderBody {
                     }.id('readerFontDownload_' + option.key).width(30).height(30).padding(0)
                       .backgroundColor(Color.Transparent).enabled(!this.fontDownloadKey)
                       .responseRegion({ x: -7, y: -7, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH })
-                      .accessibilityText((this.fontDownloadKey === option.key ? appUiText('正在下载', this.appUiLanguage) : appUiText('下载', this.appUiLanguage)) + option.label).onClick(() => this.downloadReaderFont(option))
+                      .accessibilityText((this.fontDownloadKey === option.key ? appUiText('正在下载', this.appUiLanguage) : appUiText('下载', this.appUiLanguage)) + this.fontOptionLabel(option)).onClick(() => this.downloadReaderFont(option))
 
                   }.id('readerFontAction_' + option.key).width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
                 }

@@ -14,7 +14,7 @@ test('reader four footer controls keep 52vp equal hit cells with pill-shaped acc
 test('reader directory tabs and leaves and font chooser round only press surface, leaving full-width navigation and font gesture',()=>{
  assert.match(idLine(reader,'directoryTab_'),/\.height\(64\).*\.layoutWeight\(1\).*\.borderRadius\(32\)\.stateStyles\(.*\.onClick\(\(\) => this.tabs.changeIndex\(index, true\)\)/);
  const leaf=reader.slice(reader.indexOf('@Builder tocLeafRow('),reader.indexOf('@Builder directoryDetailState('));assert.match(leaf,/\.width\('100%'\)\.borderRadius\(12\)\.stateStyles/);assert.match(leaf,/this.navigateChapter\(entry.chapter, entry.paragraph, entry.character\)/);
- const font=reader.slice(reader.indexOf(".accessibilityText(option.label + '，' + option.detail"),reader.indexOf('// Only pending downloads reserve'));
+ const font=reader.slice(reader.indexOf(".accessibilityText(this.fontOptionLabel(option) + '，' + this.fontOptionDetail(option)"),reader.indexOf('// Only pending downloads reserve'));
  assert.match(font,/\.borderRadius\(12\)\s*\.stateStyles\(.*option.installed === false \? Color.Transparent : this.tv\(\).accentSoft/);assert.match(font,/\.priorityGesture\(LongPressGesture/);
 });
 test('similar shelf and about action surfaces use rounded accent feedback without altering card geometry',()=>{

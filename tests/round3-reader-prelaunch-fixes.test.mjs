@@ -48,7 +48,7 @@ test('Reader controls expose semantic feedback rather than persistent icon frame
  assert.match(reader,/id\('bookSearchSuggestion_'[\s\S]{0,500}?stateStyles\(/);
  const searchResult=reader.split('\n').find(l=>l.includes("'bookSearchResult_'")&&l.includes("'bookSearchChapterResult_'"));
  assert.ok(searchResult);assert.match(searchResult,/stateStyles\(\{ normal: .*pressed: /);
- assert.match(reader,/\.accessibilityText\(option.label[\s\S]{0,350}?stateStyles\(/);
+ assert.match(reader,/\.accessibilityText\(this.fontOptionLabel\(option\)[\s\S]{0,350}?stateStyles\(/);
 });
 
 function actualReader(names,ctx){

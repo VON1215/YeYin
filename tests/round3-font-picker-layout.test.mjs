@@ -10,5 +10,5 @@ test('font picker reserves a right-side touch slot and a separate full preview',
   assert.match(row,/\.responseRegion\(\{ x: -7, y: -7, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH \}\)/);
   assert.match(row,/readerFontAction_[\s\S]*?\.width\(READER_OVERLAY_TOUCH\)\.height\(READER_OVERLAY_TOUCH\)/);
   assert.ok(row.indexOf('readerFontPreview_')<row.indexOf('readerFontDownload_'));
-  assert.match(row,/\(option\.installed === false \|\| option\.registered === false\) && this\.hasStaticFontPreview\(option\.key\)[\s\S]*?Text\(READER_FONT_PREVIEW_SAMPLE\)/);
+  assert.match(row,/\(option\.installed === false \|\| option\.registered === false\) && this\.hasStaticFontPreview\(option\.key\)[\s\S]*?Text\(option.key === 'system' \? appUiText\(READER_FONT_PREVIEW_SAMPLE, this.appUiLanguage\) : READER_FONT_PREVIEW_SAMPLE\)/);
 });

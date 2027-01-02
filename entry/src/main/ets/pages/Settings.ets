@@ -396,6 +396,7 @@ export struct SettingsContent {
     if (this.huaweiAccountBusy && this.huaweiAccountStatus.phase !== 'authorized') {
       return this.t('正在请求华为账号授权…');
     }
+    if (this.huaweiAccountStatus.phase === 'authorized' && this.huaweiAccountStatus.message === '已完成华为账号授权，尚未绑定同步服务') { return this.t('已授权华为账号'); }
     return this.t(this.huaweiAccountStatus.message || '未登录华为账号');
   }
   private cancelProfileLoginContinuation(): void {

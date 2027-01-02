@@ -356,3 +356,20 @@ export const READER_FONT_PREVIEW_SLOT_WIDTH: number = 80;
 export const READER_FONT_CURRENT_LABEL_WIDTH: number = READER_STYLE_MIN_LABEL_WIDTH;
 export const READER_FONT_CURRENT_TRADITIONAL_WIDTH: number = READER_STYLE_ACTION_WIDTH;
 export const READER_FONT_CURRENT_PICKER_WIDTH: number = READER_STYLE_ACTION_WIDTH;
+
+// Translate only application-owned category text; the catalogue and imported
+// font display names remain authoritative and are not rewritten or persisted.
+export function readerFontDisplayLabel(key: string, label: string, display: (source: string) => string): string {
+  return key === 'system' ? display('系统字体') : label;
+}
+export function readerFontDisplayDetail(key: string, detail: string, display: (source: string) => string): string {
+  const divider = ' · ';
+  const cut = detail.indexOf(divider);
+  if (cut < 0) { return detail; }
+  const prefix = detail.substring(0, cut);
+  const bundled = BUNDLED_READER_FONTS.some((font: BundledReaderFont): boolean => font.key === key);
+  if ((bundled && ['宋体','黑体','楷体','仿宋'].includes(prefix)) || prefix === '外部导入') {
+    return display(prefix) + detail.substring(cut);
+  }
+  return detail;
+}

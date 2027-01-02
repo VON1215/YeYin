@@ -34,4 +34,6 @@ test('synthetic authorized, signed-out and long error states preserve real messa
  const sub=vm.runInNewContext(stripTypeScriptTypes('('+method('huaweiAccountSubtitle()','cancelProfileLoginContinuation()')+')'),{});
  for(const phase of ['signedOut','authorized','error']){const ui={t:v=>v,huaweiAccountBusy:false,huaweiAccountStatus:{phase,message:'actual status '+('long message '.repeat(30))}};
  assert.equal(sub.call(ui),ui.huaweiAccountStatus.message);assert.notEqual(title.call(ui),'');}
+ const authorized={t:v=>v,huaweiAccountBusy:false,huaweiAccountStatus:{phase:'authorized',message:'已完成华为账号授权，尚未绑定同步服务'}};
+ assert.equal(sub.call(authorized),'已授权华为账号');
 });

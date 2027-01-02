@@ -1,3 +1,4 @@
+import { readerFontDisplayLabel, readerFontDisplayDetail } from '../entry/src/main/ets/model/ReaderTypography.ts';
 import { readingDuration, readingDateLabel } from '../entry/src/main/ets/service/ReadingTime.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,4 +79,19 @@ test('reading duration and calendar labels translate generated values without ch
  assert.equal(readingDateLabel(0,Date.now(),en),'Not read yet');
  const today=new Date(2026,11,30,9),yesterday=new Date(2026,11,29,10,15);
  assert.equal(readingDateLabel(yesterday.getTime(),today.getTime(),en),'Yesterday 10:15');
+});
+
+test('font picker localizes only app-owned system label and detail categories, not font names or imported file names',()=>{
+ const en=key=>localizeText(key,'en');
+ assert.equal(readerFontDisplayLabel('system','系统字体',en),'System font');
+ assert.equal(readerFontDisplayLabel('custom-font','系统字体',en),'系统字体');
+ assert.equal(readerFontDisplayLabel('wenkai','霞鹜文楷',en),'霞鹜文楷');
+ assert.equal(readerFontDisplayDetail('system','HarmonyOS Sans',en),'HarmonyOS Sans');
+ assert.equal(readerFontDisplayDetail('wenkai','楷体 · LXGW WenKai GB · 9.5 MB · OFL-1.1',en),'Regular script · LXGW WenKai GB · 9.5 MB · OFL-1.1');
+ assert.equal(readerFontDisplayDetail('font-user','外部导入 · 系统字体.ttf',en),'Imported · 系统字体.ttf');
+ assert.equal(readerFontDisplayDetail('font-user','楷体 · My font',en),'楷体 · My font');
+ const r=read('pages/Reader.ets');
+ assert.match(r,/Text\(this.fontOptionLabel\(option\)\)/);
+ assert.match(r,/this.fontOptionDetail\(option\)/);
+ assert.match(r,/return family \? SystemFontCatalog.labelFor\(family, this.fontOptions\) : appUiText\('系统字体', this.appUiLanguage\)/);
 });

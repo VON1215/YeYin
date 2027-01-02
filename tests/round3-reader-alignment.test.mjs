@@ -42,7 +42,7 @@ test('actual controls share aligned columns, with current font single-line cente
 });
 test('font picker still separates preview and download and keeps names readable',()=>{
  const list=reader.slice(reader.indexOf('ForEach(this.fontOptions'),reader.indexOf(".id('readingStylePanel')"));
- assert.match(list,/Text\(option\.label\)[\s\S]{0,400}\.minFontSize\(12\)\.maxFontSize\(15\)/);
+ assert.match(list,/Text\(this\.fontOptionLabel\(option\)\)[\s\S]{0,400}\.minFontSize\(12\)\.maxFontSize\(15\)/);
  assert.match(list,/\.width\(readerFontPreviewSlotWidth\(option\.downloadable === true && option\.installed === false, READER_OVERLAY_TOUCH\)\)\.height\(READER_OVERLAY_TOUCH\)/);
  assert.match(list,/\.id\('readerFontAction_' \+ option\.key\)\.width\(READER_OVERLAY_TOUCH\)\.height\(READER_OVERLAY_TOUCH\)/);
  assert.match(list,/\(option\.installed === false \|\| option\.registered === false\) && this\.hasStaticFontPreview/);

@@ -28,6 +28,15 @@ export const APP_LANGUAGE_OPTIONS: AppLanguageOption[] = [
 ];
 
 const TRANSLATIONS: Record<string, Translation> = {
+  "系统字体": { zhHant: "系統字型", en: "System font" },
+  "宋体": { zhHant: "宋體", en: "Song serif" },
+  "黑体": { zhHant: "黑體", en: "Sans serif" },
+  "楷体": { zhHant: "楷體", en: "Regular script" },
+  "仿宋": { zhHant: "仿宋", en: "FangSong" },
+  "外部导入": { zhHant: "外部匯入", en: "Imported" },
+  "山河一页": { zhHant: "山河一頁", en: "Aa Bb" },
+  "（未下载）": { zhHant: "（未下載）", en: " (not downloaded)" },
+
   "删除书签？": { zhHant: "刪除書籤？", en: "Delete bookmark?" },
   "删除笔记？": { zhHant: "刪除筆記？", en: "Delete note?" },
   "仅删除这条书签，不会更改阅读进度。": { zhHant: "僅刪除這條書籤，不會更改閱讀進度。", en: "Only this bookmark will be removed. Reading progress will not change." },

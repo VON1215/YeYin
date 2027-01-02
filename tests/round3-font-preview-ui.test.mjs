@@ -30,7 +30,7 @@ test('R3 font UI binds current rendered font, shows actual installed preview and
  assert.match(list,/Image\(this\.staticFontPreview\(option\.key\)\)/);
  assert.match(list,/option\.registered === false && !option\.downloadable \? '启用后显示字形/);
  assert.match(list,/this\.isFontOptionSelected\(option\)/);
- assert.match(list,/Text\(READER_FONT_PREVIEW_SAMPLE\)[\s\S]{0,260}\.fontFamily\(this\.fontPreviewFamily\(option\)\)/);
+ assert.match(list,/Text\(option.key === 'system' \? appUiText\(READER_FONT_PREVIEW_SAMPLE, this.appUiLanguage\) : READER_FONT_PREVIEW_SAMPLE\)[\s\S]{0,260}\.fontFamily\(this\.fontPreviewFamily\(option\)\)/);
  assert.match(list,/AppIcon\(\{ name: 'download', iconSize: 16, tone: 'accent' \}\)/);
  assert.match(list,/\.id\('readerFontDownload_' \+ option\.key\)\.width\(30\)\.height\(30\)/);
  assert.match(list,/\.responseRegion\(\{ x: -7, y: -7, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH \}\)/);
@@ -63,10 +63,10 @@ test('R3 active font label always reports the actual renderer before an unavaila
    const end=reader.indexOf('  private '+next+'(',start);
    assert.ok(start>=0&&end>start);
    const mapped=reader.slice(start,end).trim().replace(/^private \w+\(([^)]*)\): (?:string|boolean)/,'function($1)');
-   return vm.runInNewContext(stripTypeScriptTypes('('+mapped+')'),{SystemFontCatalog:catalog});
+   return vm.runInNewContext(stripTypeScriptTypes('('+mapped+')'),{SystemFontCatalog:catalog,appUiText:v=>v});
  };
  const activeFontAvailable=getMethod('activeFontAvailable','renderFontFamily');
- const label=getMethod('fontLabel','isFontOptionSelected');
+ const label=getMethod('fontLabel','fontOptionLabel');
  const isFontOptionSelected=getMethod('isFontOptionSelected','fontPreviewFamily');
  const renderer=getMethod('renderFontFamily','blockFontSize');
  const system=catalog.systemOption();

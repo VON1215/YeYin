@@ -41,7 +41,7 @@ test('progress card is permanently mounted beneath the primary panel slot with c
 });
 
 test('first system row and existing header use identical requested system font name',()=>{
- assert.match(r,/Text\(option.label\)/);
+ assert.match(r,/Text\(this\.fontOptionLabel\(option\)\)/);
  assert.match(read('service/FontCatalog.ets'),/key: 'system', label: '\u7cfb\u7edf\u5b57\u4f53'/u);
- assert.match(r,/private fontLabel\(\): string \{\s*return SystemFontCatalog.labelFor/);
+ assert.match(r,/private fontLabel\(\): string \{[\s\S]*?return family \? SystemFontCatalog.labelFor\(family, this.fontOptions\) : appUiText\('系统字体', this.appUiLanguage\)/);
 });

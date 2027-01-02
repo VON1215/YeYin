@@ -21,7 +21,7 @@ test('4vp card gap retains original row dimensions and shared panel/progress anc
 test('system family is named consistently with no duplicate subtitle or display label',()=>{
  assert.match(catalog,/key: 'system', label: '\u7cfb\u7edf\u5b57\u4f53', family: '', detail: DEFAULT_READER_FONT/u);
  assert.match(catalog,/if \(!family\) \{ return SystemFontCatalog.systemOption\(\).label; \}/);
- assert.match(r,/Text\(option.label\)/);
+ assert.match(r,/Text\(this\.fontOptionLabel\(option\)\)/);
  assert.doesNotMatch(r,/option.key === 'system' \? option.label \+ ' \u00b7 '/);
 });
 
