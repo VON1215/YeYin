@@ -1,9 +1,11 @@
+import { appUiText } from '../service/AppUiText';
 import { appThemeFor } from '../model/AppTheme';
 import { AppIcon } from './AppIcon';
 import { inlineImageGeometry, inlineImagePan, InlineImageGeometry } from '../model/InlineImageGeometry';
 
 @Component
 export struct InlineImagePreview {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop uri:string='';
   @Prop alt:string='';
   @Prop ratio:number=1;
@@ -49,7 +51,7 @@ export struct InlineImagePreview {
           .accessibilityText(this.alt||'插图')
           .bindContextMenu(this.imageSaveMenu(),ResponseType.LongPress)
           .onError(()=>{this.failed=true;})
-      }else if(this.failed){Text('图片无法读取').fontColor('#888888').fontSize(14)}
+      }else if(this.failed){Text(appUiText('图片无法读取', this.appUiLanguage)).fontColor('#888888').fontSize(14)}
       }.id('readerInlineImageZoomSurface').width('100%').height('100%').clip(true)
         .gesture(GestureGroup(GestureMode.Exclusive,
           TapGesture({count:2,fingers:1}).onAction(()=>this.onClose()),
@@ -63,7 +65,7 @@ export struct InlineImagePreview {
         Stack(){AppIcon({name:'x',iconSize:18,themeKey:this.themeKey})}.width(18).height(18).hitTestBehavior(HitTestMode.None)
       }.id('readerInlineImageZoomClose').width(40).height(40).position({x:12,y:this.topInset+8})
         .backgroundColor(appThemeFor(this.themeKey).surface).border({width:0.5,color:appThemeFor(this.themeKey).border})
-        .responseRegion({x:-4,y:-4,width:48,height:48}).zIndex(1).hitTestBehavior(HitTestMode.Block).accessibilityText('关闭图片预览').onClick(()=>this.onClose())
+        .responseRegion({x:-4,y:-4,width:48,height:48}).zIndex(1).hitTestBehavior(HitTestMode.Block).accessibilityText(appUiText('关闭图片预览', this.appUiLanguage)).onClick(()=>this.onClose())
     }.id('readerInlineImageZoom').width('100%').height('100%').backgroundColor(this.paper).clip(true)
       .onAreaChange((_:Area,area:Area)=>this.resize(Number(area.width),Number(area.height)))
       .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)

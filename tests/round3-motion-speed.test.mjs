@@ -72,8 +72,9 @@ test('R3 animation speed: active Reader and shelf call sites actually use the ne
   const index = readFileSync(new URL('../entry/src/main/ets/pages/Index.ets',import.meta.url),'utf8');
   assert.match(reader,/pageTurnMotionPlan\(this\.pageAnimation, interrupted\)/);
   assert.match(reader,/animateTo\(\{ duration: motion\.durationMs, curve:/);
-  assert.match(reader,/this\.animationTimer = setTimeout\([\s\S]+?motion\.cleanupMs\)/);
-  assert.match(reader,/if \(interrupted\) \{ clearTimeout\(this\.animationTimer\); this\.animationTimer = -1; \}/);
+  assert.match(reader,/finishCallbackType: FinishCallbackType\.REMOVED/);
+  assert.doesNotMatch(reader,/this\.animationTimer = setTimeout\(/);
+  assert.match(reader,/if \(interrupted\) \{ this\.animationTimer = -1; \}/);
   assert.match(reader,/if \(interrupted\) \{ this\.getUIContext\(\)\.animateTo\(\{ duration: 0, curve: Curve\.Linear \}, resetMotion\); \}/);
   assert.match(reader,/\.index\(this\.drawerTab\)[^\n]+\.duration\(DIRECTORY_MENU_MS\)/);
   assert.match(reader,/private pagePanFinish\([\s\S]+?animateTo\(\{ duration: READER_TOOLBAR_MS, curve: Curve\.EaseOut \}, \(\) => this\.pullOffset = 0\)/);
@@ -94,7 +95,7 @@ test('R3 rapid page turn runs actual selectPage handler without waiting and old 
   const timers=new Map(); let seq=0;
   const schedule=(fn,ms)=>{timers.set(++seq,{fn,ms}); return seq;};
   const cancel=(id)=>{timers.delete(id);};
-  const fn=new Function('pageTurnMotionPlan','pageTurnFrame','pageTurnEnd','pageTurnShadowStart','pageTurnShadowEnd','bottomAlignmentGap','sourceAnchorOnPage','Curve','setTimeout','clearTimeout',js+';return selectPage;')(page.pageTurnMotionPlan,page.pageTurnFrame,page.pageTurnEnd,page.pageTurnShadowStart,page.pageTurnShadowEnd,()=>0,sourceAnchorOnPage,{EaseOut:'easeOut',FastOutSlowIn:'fastOutSlowIn',Linear:'linear'},schedule,cancel);
+  const fn=new Function('pageTurnMotionPlan','pageTurnFrame','pageTurnEnd','pageTurnShadowStart','pageTurnShadowEnd','bottomAlignmentGap','sourceAnchorOnPage','Curve','setTimeout','clearTimeout','FinishCallbackType',js+';return selectPage;')(page.pageTurnMotionPlan,page.pageTurnFrame,page.pageTurnEnd,page.pageTurnShadowStart,page.pageTurnShadowEnd,()=>0,sourceAnchorOnPage,{EaseOut:'easeOut',FastOutSlowIn:'fastOutSlowIn',Linear:'linear'},schedule,cancel,{REMOVED:0});
   const singleton=source.match(/private singleImagePage\(blocks: PageBlock\[\]\): boolean \{([\s\S]*?)\n  \}/);
   assert.ok(singleton);
   const singleImagePage=new Function(stripTypeScriptTypes('function singleImagePage(blocks: PageBlock[]): boolean {'+singleton[1]+'\n}')+';return singleImagePage;')();
@@ -113,12 +114,69 @@ test('R3 rapid page turn runs actual selectPage handler without waiting and old 
     getUIContext(){return {animateTo:(opts,paint)=>{calls.push(opts);paint();}}}
   };
   fn.call(ctx,1);assert.equal(ctx.page,1);assert.equal(ctx.previousBlocks[0].paragraph,0);
-  const oldTimer=timers.get(ctx.animationTimer); assert.equal(oldTimer.ms,230);
+  const oldFinish=calls[0].onFinish; assert.equal(typeof oldFinish,'function');
   assert.equal(calls[0].duration,220);assert.deepEqual(palettes,[]);
   ctx.turnDirection=1;fn.call(ctx,2);assert.equal(ctx.page,2);
   assert.equal(ctx.animationTimer,-1);assert.deepEqual(ctx.previousBlocks,[]);assert.equal(calls[1].duration,0);assert.deepEqual(palettes,[]);
   ctx.turnDirection=1;fn.call(ctx,3);assert.equal(ctx.page,3);assert.equal(ctx.previousBlocks[0].paragraph,2);
   assert.deepEqual(palettes,[]);assert.equal(singleImagePage(ctx.previousBlocks),true);
-  oldTimer.fn();assert.equal(ctx.previousBlocks[0].paragraph,2);
-  timers.get(ctx.animationTimer).fn();assert.equal(ctx.animationTimer,-1);assert.deepEqual(ctx.previousBlocks,[]);
+  oldFinish();assert.equal(ctx.previousBlocks[0].paragraph,2);
+  calls[2].onFinish();assert.equal(ctx.animationTimer,-1);assert.deepEqual(ctx.previousBlocks,[]);
+  // Actual selectPage must retain the outgoing snapshot until both native animations complete.
+  let released=0,curlEnd;
+  ctx.capturePageCurl=function(){this.curlSnapshot={}};
+  ctx.releasePageCurl=function(){released++;this.curlSnapshot=undefined};
+  ctx.animatePageCurl=(_from,_to,_duration,finish)=>{curlEnd=finish;};
+  ctx.turnDirection=1;fn.call(ctx,4);
+  calls[3].onFinish();assert.equal(ctx.previousBlocks[0].paragraph,3);assert.equal(released,0);
+  curlEnd();assert.equal(ctx.animationTimer,-1);assert.equal(released,1);assert.deepEqual(ctx.previousBlocks,[]);
+  ctx.turnDirection=-1;fn.call(ctx,3);
+  curlEnd();assert.equal(ctx.previousBlocks[0].paragraph,4);assert.equal(released,1);
+  calls[4].onFinish();assert.equal(released,2);assert.equal(ctx.animationTimer,-1);
+  ctx.turnDirection=-1;fn.call(ctx,2);
+  const obsoleteCurl=curlEnd,obsoleteProperty=calls[5].onFinish;
+  ctx.turnDirection=-1;fn.call(ctx,1);assert.equal(released,3);
+  ctx.turnDirection=-1;fn.call(ctx,0);
+  obsoleteCurl();obsoleteProperty();assert.equal(ctx.previousBlocks[0].paragraph,1);assert.equal(released,3);
+  curlEnd();calls[7].onFinish();assert.equal(released,4);
+});
+
+test('native curl animator uses system frames, exact easing, detached stale callbacks, and safe startup fallback', () => {
+  const source=readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const methods=source.slice(source.indexOf('  private animatePageCurl('), source.indexOf('  private turn(direction:'));
+  assert.match(methods,/getUIContext\(\)\.createAnimator/);
+  assert.doesNotMatch(methods,/setTimeout|Date\.now/);
+  const cls=new Function(stripTypeScriptTypes('class Curl {\n'+methods.replace(/^  private /gm,'  ')+'\n}')+';return Curl;')();
+  const created=[],released=[];
+  let mode='normal';
+  const ctx=Object.assign(new cls(),{curlAnimationSequence:0,curlProgress:0,getUIContext(){return {
+    createAnimator(options){
+      if(mode==='create-fail')throw new Error('unavailable');
+      const a={options,play(){if(mode==='play-fail')throw new Error('start failed'); if(mode==='immediate'){this.onFrame(1);this.onFinish();}},
+        finish(){this.onFrame(1);this.onFinish(); this.onCancel();}};
+      created.push(a);return a;
+    }
+  }}});
+  let finished=0;
+  const snapshot=()=>({release(){released.push(true);return Promise.resolve();}});
+  ctx.curlSnapshot=snapshot();
+  ctx.animatePageCurl(.2,1,220,()=>finished++);
+  const first=created.at(-1),staleFrame=first.onFrame,staleEnd=first.onFinish;
+  assert.deepEqual(first.options,{duration:220,easing:'linear',delay:0,fill:'forwards',direction:'normal',iterations:1,begin:0,end:1});
+  first.onFrame(.5);assert.ok(Math.abs(ctx.curlProgress-.8)<1e-9);
+  ctx.animatePageCurl(.8,0,160,()=>finished++);
+  const second=created.at(-1);assert.equal(ctx.curlProgress,.8);assert.equal(finished,0);
+  staleFrame(1);staleEnd();assert.equal(ctx.curlProgress,.8);assert.equal(finished,0);
+  second.onFrame(.5);assert.ok(Math.abs(ctx.curlProgress-.2)<1e-9);
+  second.onFinish();assert.equal(ctx.curlProgress,0);assert.equal(finished,1);
+  assert.equal(ctx.curlAnimator,undefined);assert.equal(ctx.curlSnapshot!==undefined,true);
+  ctx.releasePageCurl();ctx.releasePageCurl();assert.equal(released.length,1);
+  ctx.curlSnapshot=snapshot();ctx.animatePageCurl(0,1,220,()=>finished++);
+  const third=created.at(-1),oldCancel=third.onCancel,oldFrame=third.onFrame;
+  ctx.releasePageCurl();oldFrame(1);oldCancel();assert.equal(finished,1);assert.equal(released.length,2);assert.equal(ctx.curlProgress,0);
+  for(const failing of ['create-fail','play-fail','immediate']){
+    mode=failing;ctx.animatePageCurl(.3,1,220,()=>finished++);
+    assert.equal(ctx.curlProgress,1);assert.equal(ctx.curlAnimator,undefined);
+  }
+  assert.equal(finished,4);
 });

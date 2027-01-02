@@ -38,7 +38,7 @@ test('actual shelf entry chooses only requested visible real and virtual folder 
  const calls=[],writes=[],opens=[],notices=[];
  const books=['loose','joint','real','group','outside'].map(id=>({id,folderUri:''}));
  let raw='all';
- const ctx={...action,groupFolderIdFromUri,groupBookIds,Library:{
+ const ctx={appUiText:v=>v,...action,groupFolderIdFromUri,groupBookIds,Library:{
    readSettingsPreference:async()=>raw,saveSettingsPreference:async(key,value)=>{writes.push([key,value]);raw=value;},
    shelfSearchSummaries:async()=>books,
    shelfFolderMembers:async(roots)=>{calls.push(roots);return new Map([['file://folder',[books[1],books[2]]]])},

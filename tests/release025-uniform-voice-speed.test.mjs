@@ -1,3 +1,4 @@
+import { readUiContractSource } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,17 +22,17 @@ test('batch speed rejects invalid values and duplicate voice identity, leaves hi
  const hidden={id:v.id,hidden:true,speed:0.8};assert.deepEqual(uniformVoiceSpeedProfiles([v],[hidden],1.3),[hidden]);
 });
 test('voice manager uses whole catalog and one transactional voice profile write; role page unchanged',()=>{
- const manager=fs.readFileSync(new URL('../entry/src/main/ets/pages/VoiceManager.ets',import.meta.url),'utf8');
- const lib=fs.readFileSync(new URL('../entry/src/main/ets/service/VoiceLibrary.ets',import.meta.url),'utf8');
+ const manager=readUiContractSource(new URL('../entry/src/main/ets/pages/VoiceManager.ets',import.meta.url),'utf8');
+ const lib=readUiContractSource(new URL('../entry/src/main/ets/service/VoiceLibrary.ets',import.meta.url),'utf8');
  assert.match(manager,/VoiceLibrary\.setAllSpeeds\(this\.voices, speed\)/);
  assert.match(manager,/id\('voiceUniformSpeedApply'\)/);
  assert.match(lib,/uniformVoiceSpeedProfiles\([\s\S]*?VoiceLibrary\.localChangeV3\(state,profiles,state\.order\)/);
- assert.doesNotMatch(fs.readFileSync(new URL('../entry/src/main/ets/components/ListeningPanel.ets',import.meta.url),'utf8'),/voiceUniformSpeedApply/);
+ assert.doesNotMatch(readUiContractSource(new URL('../entry/src/main/ets/components/ListeningPanel.ets',import.meta.url),'utf8'),/voiceUniformSpeedApply/);
 });
 
 test('actual bulk entry commits once without reading or changing credentials, and uses original HTTP flag',async()=>{
  const {stripTypeScriptTypes}=await import('node:module');const vm=await import('node:vm');
- const source=fs.readFileSync(new URL('../entry/src/main/ets/service/VoiceLibrary.ets',import.meta.url),'utf8');
+ const source=readUiContractSource(new URL('../entry/src/main/ets/service/VoiceLibrary.ets',import.meta.url),'utf8');
  const a=source.indexOf('  static setAllSpeeds('),b=source.indexOf('  static order(',a);
  const raw={...voice('custom:fixture','legacy-tts'),endpoint:'http://example.test',voiceId:'fixture',model:'fixture',enabled:true};
  const projected={...raw,enabled:false};
@@ -48,7 +49,7 @@ test('actual bulk entry commits once without reading or changing credentials, an
 
 test('individual speed change uses existing settings sheet, without card number or credential/role mutation',async()=>{
  const {stripTypeScriptTypes}=await import('node:module');const vm=await import('node:vm');
- const src=fs.readFileSync(new URL('../entry/src/main/ets/pages/VoiceManager.ets',import.meta.url),'utf8');
+ const src=readUiContractSource(new URL('../entry/src/main/ets/pages/VoiceManager.ets',import.meta.url),'utf8');
  const a=src.indexOf('  private onlyVoiceSpeedChanged('),b=src.indexOf('  private async applyUniformSpeed()',a);
  const writes=[],updates=[];const v={...voice('custom:fixture','openai',false),endpoint:'https://example.test',model:'fixture',voiceId:'fixture'};
  const ctx={VoiceLibrary:{invalidateImportedFailureLeases(){},async setAllSpeeds(rows,speed){writes.push([rows.map(r=>r.id),speed])},async apply(rows){return rows.map(r=>({...r,speed:1.3}))}},Speech:{refreshVoiceConfig(){updates.push('refresh')}}};
@@ -56,11 +57,11 @@ test('individual speed change uses existing settings sheet, without card number 
  const ui=Object.assign(new ctx.Manager(),{pageShown:true,voices:[v],edited:v,editId:v.id,editName:v.name,editGender:v.gender,editAges:v.ages,editDescription:v.description,editSpeed:1.3,editEndpoint:v.endpoint,editModel:v.model,editVoiceId:v.voiceId,custom:true,editKeyChanged:false,editVisible:true,toast(){},publishVoiceCatalog(rows){updates.push(rows[0].speed)}});
  assert.ok(ui.onlyVoiceSpeedChanged());ui.editKeyChanged=true;assert.equal(ui.onlyVoiceSpeedChanged(),false);ui.editKeyChanged=false;await ui.save();
  assert.deepEqual(JSON.parse(JSON.stringify(writes)),[[['custom:fixture'],1.3]]);assert.deepEqual(updates,['refresh',1.3]);assert.equal(ui.editVisible,false);assert.equal(v.speed,1);
- const card=src.slice(src.indexOf('List({ scroller: this.scroller, space: VOICE_CARD_GAP })'),src.indexOf(".id('voiceCardsList')"));
+ const card=src.slice(src.indexOf('@Builder voiceCard('),src.indexOf('@Builder voiceDeleteAction('));
  assert.doesNotMatch(card,/voiceQuickSpeed_|\.speed\.toFixed/);
  assert.match(src,/Text\('默认语速'\)/);
- const speech=fs.readFileSync(new URL('../entry/src/main/ets/service/Speech.ets',import.meta.url),'utf8');
- const panel=fs.readFileSync(new URL('../entry/src/main/ets/components/ListeningPanel.ets',import.meta.url),'utf8');
+ const speech=readUiContractSource(new URL('../entry/src/main/ets/service/Speech.ets',import.meta.url),'utf8');
+ const panel=readUiContractSource(new URL('../entry/src/main/ets/components/ListeningPanel.ets',import.meta.url),'utf8');
  assert.match(speech,/role\.speed=result\?\.speed\|\|1/);assert.match(speech,/narrator\.speed = selectedNarrator\.speed/);
  assert.match(panel,/role\.speed = this\.roleSpeed/);assert.doesNotMatch(panel,/VoiceLibrary\.setAllSpeeds/);
 });

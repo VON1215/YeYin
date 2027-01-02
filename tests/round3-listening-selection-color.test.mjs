@@ -12,7 +12,7 @@ test('ordinary analysis and management buttons do not look selected by default',
  for(const id of ['listeningAnalyze','listeningManageVoices']){
   const at=panel.indexOf(".id('"+id+"')");
   const block=panel.slice(at,panel.indexOf('.onClick(',at));
-  assert.match(block,/\.backgroundColor\(this\.nestedCardSurface\(\)\)/);
+  assert.match(block,/\.backgroundColor\(this\.roleCardSurface\(\)\)/);
   assert.doesNotMatch(block,/\.backgroundColor\(this\.tv\(\)\.accentSoft\)/);
  }
  for(const fragment of legacy.split('\n').filter(line=>line.includes('Button(this.analyzing ?')||line.includes("url: 'pages/Settings'")&&line.includes('Button('))){

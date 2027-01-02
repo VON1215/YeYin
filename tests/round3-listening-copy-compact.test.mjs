@@ -1,7 +1,8 @@
+import { readUiContractSource } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
+const read=p=>readUiContractSource(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
 test('role footer has no standing annotation; compatibility note and first consent retain exact scope',()=>{
  const panel=read('components/ListeningPanel.ets'),legacy=read('pages/Listening.ets');
  const expected='音色与语速仅用于本书。未分析章节用旁白，联网分析需授权。';

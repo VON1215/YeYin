@@ -24,11 +24,11 @@ test('settings phone cards share the reader footer 10vp exterior gutter and one 
  }
 });
 test('book settings uses full available card width; current row touch sizes and dedicated voices remain independent',()=>{
- const a=s.indexOf('@Builder readingPreferences()'),b=s.indexOf('  private showAbout',a),book=s.slice(a,b);
+ const a=s.indexOf('@Builder readingPreferences()'),b=s.indexOf('  private ',a),book=s.slice(a,b);
  assert.match(book, /\}\s*\.width\('100%'\)\s*\}\s*$/);
  for(const id of ['volumePageSwitch','hideReadingStatusBarCheckbox','screenTimeoutSelect','pageMotionSelect'])assert.ok(book.includes(id),id);
- assert.match(book,/responseRegion\(\{ x: -4, y: -12, width: 48, height: 48 \}\)/);
- assert.match(book,/id\('hideReadingStatusBarCheckbox'\)[\s\S]{0,300}responseRegion\(\{ x: -4, y: -12, width: 48, height: 48 \}\)/);
- assert.match(book,/id\('volumePageSwitch'\)[^\n]*responseRegion\(\{ x: -4, y: -12, width: 48, height: 48 \}\)/);
+ assert.match(book,/responseRegion\(\{ x: -7, y: -14, width: 48, height: 48 \}\)/);
+ assert.match(book,/id\('hideReadingStatusBarCheckbox'\)[\s\S]{0,300}responseRegion\(\{ x: -7, y: -14, width: 48, height: 48 \}\)/);
+ assert.match(book,/id\('volumePageSwitch'\)[^\n]*responseRegion\(\{ x: -7, y: -14, width: 48, height: 48 \}\)/);
  assert.doesNotMatch(book,/maxWidth: 304|onAreaChange/);
 });

@@ -21,7 +21,7 @@ test('R3 lazy immersive material uses effective menu palette, resets on actual c
  const creates=[];const c={deviceInfo:{distributionOSApiVersion:260000,apiAvailable:()=>true},uiMaterial:{isImmersiveMaterialSupported:()=>true,getMaterialInfo:()=>({state:1}),MaterialState:{DISABLE:2},ImmersiveStyle:{THICK:3},ImmersiveMaterial:class{constructor(options){creates.push(options);this.options=options}}}};
  vm.runInNewContext(stripTypeScriptTypes('class H{'+code+'};globalThis.H=H;'),c);
  let theme=APP_UI_THEME_KEY;const h=new c.H();Object.assign(h,{tv:()=>appThemeFor(theme),shelfMenuPalette:'',shelfMenuMaterialProbed:false,shelfMenuMaterialReady:false});
- h.prepareShelfMenuMaterial();h.prepareShelfMenuMaterial();assert.equal(creates.length,1);assert.equal(creates[0].materialColor,'#E6F3F3F3');
+ h.prepareShelfMenuMaterial();h.prepareShelfMenuMaterial();assert.equal(creates.length,1);assert.equal(creates[0].materialColor,'#E6FFFFFF');
  theme=APP_UI_DARK_THEME_KEY;h.resetShelfMenuPalette();assert.equal(h.shelfMenuMaterialReady,false);assert.equal(h.shelfMenuMaterial,undefined);assert.equal(creates.length,1,'appearance change itself does not generate a GPU material');
  h.prepareShelfMenuMaterial();h.prepareShelfMenuMaterial();assert.equal(creates.length,2);assert.equal(creates[1].materialColor,'#E61E1E1E');
  assert.deepEqual(Object.keys(creates[1]).sort(),['materialColor','style']);

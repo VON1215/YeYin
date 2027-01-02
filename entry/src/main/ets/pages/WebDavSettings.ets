@@ -1,3 +1,5 @@
+import { appUiText } from '../service/AppUiText';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { i18n } from '@kit.LocalizationKit';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { APP_LANGUAGE_PREFERENCE_KEY, DEFAULT_APP_LANGUAGE, resolveUiLanguage } from '../service/AppLanguage';
@@ -135,7 +137,7 @@ export struct WebDavSettingsContent {
     const generation = this.begin();
     let changed = false;
     try {
-      const answer = await this.getUIContext().getPromptAction().showDialog({
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title: this.activeProfileId ? this.v3('切换当前服务器？','切換目前伺服器？','Switch server?') : this.v3('设为当前服务器？','設為目前伺服器？','Set current server?'),
         message: this.v3('仅切换本机配置。原自动同步将关闭，新服务器需重新授权，不会连接服务器。','僅切換本機設定。原自動同步將關閉，新伺服器需重新授權，不會連接伺服器。','Switches local settings only. Previous auto-sync stops; the new server requires separate authorization. No server connection.'),
         buttons: [{ text: this.v3('取消','取消','Cancel'), color: $r('app.color.app_dialog_cancel') }, { text: this.v3('确定','確定','Confirm'), color: $r('app.color.app_dialog_positive') }]
@@ -152,7 +154,7 @@ export struct WebDavSettingsContent {
     if (this.busy || this.editingConfig || !this.configLoaded || this.activeProfileId !== profile.id) { return; }
     const generation = this.begin(); let changed = false;
     try {
-      const answer = await this.getUIContext().getPromptAction().showDialog({
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title: this.v3('停用当前服务器？','停用目前伺服器？','Disable current server?'),
         message: this.v3('关闭自动同步并保留本机配置。重新启用后需重新授权。','關閉自動同步並保留本機設定。重新啟用後需重新授權。','Turns off auto-sync and keeps the saved configuration. Reauthorization is needed after enabling again.'),
         buttons: [{ text: this.v3('取消','取消','Cancel'), color: $r('app.color.app_dialog_cancel') }, { text: this.v3('停用','停用','Disable'), color: $r('app.color.app_dialog_positive') }]
@@ -217,11 +219,11 @@ export struct WebDavSettingsContent {
         const status = await WebDavAutoProgress.status();
         if (generation !== this.generation) { return; }
         if (!status.destination || !status.configurationKey) { throw new Error('WebDAV configuration unavailable'); }
-        const answer = await this.getUIContext().getPromptAction().showDialog({
-          title: '开启进度自动同步？',
-          message: '在书架可见或返回书架时，将自动与以下 HTTPS 地址同步书籍内容标识、阅读位置和阅读时长。\n' +
+        const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+          title: appUiText('开启进度自动同步？', this.uiLanguage),
+          message: appUiText('在书架可见或返回书架时，将自动与以下 HTTPS 地址同步书籍内容标识、阅读位置和阅读时长。\n', this.uiLanguage) +
             status.destination + '\n不会发送书签、笔记、引文、常规偏好或原书文件。当前本机进度可能包含此前从其他来源恢复的数据；两个自动同步提供商不能同时开启。JSON 本身未加密，请确认信任此服务器。可随时关闭，阻止后续自动请求。',
-          buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '确认开启', color: $r('app.color.app_dialog_positive') }]
+          buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('确认开启', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
         });
         if (answer.index !== 1 || generation !== this.generation) { return; }
         const updated = await WebDavAutoProgress.setEnabled(true, status.destination, status.configurationKey);
@@ -275,10 +277,10 @@ export struct WebDavSettingsContent {
     const id = this.editingProfileId;
     const generation = this.begin(); let removed = false;
     try {
-      const answer = await this.getUIContext().getPromptAction().showDialog({
-        title: '移除 WebDAV 配置？',
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('移除 WebDAV 配置？', this.uiLanguage),
         message: id === this.activeProfileId ? '仅移除当前本机配置及登录凭据，同时关闭自动同步；不删除服务器备份或本机阅读数据。' : '仅移除这条本机配置及登录凭据，不删除服务器备份或本机阅读数据。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '移除', color: $r('app.color.app_dialog_positive') }]
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('移除', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (answer.index !== 1 || generation !== this.generation) { return; }
       await WebDavSync.removeProfile(id); removed = true;
@@ -302,20 +304,20 @@ export struct WebDavSettingsContent {
     const endpoint = this.savedEndpoint;
     let token: string = '';
     try {
-      const check = await this.getUIContext().getPromptAction().showDialog({
-        title: '检查远端备份？', message: '将使用 WebDAV 登录凭据通过 HTTPS 读取并检查以下远端备份，合并预览后才上传阅读数据。\n' + endpoint,
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '检查', color: $r('app.color.app_dialog_positive') }]
+      const check = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('检查远端备份？', this.uiLanguage), message: appUiText('将使用 WebDAV 登录凭据通过 HTTPS 读取并检查以下远端备份，合并预览后才上传阅读数据。\n', this.uiLanguage) + endpoint,
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('检查', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (check.index !== 1 || generation !== this.generation) { return; }
       const preview = await WebDavSync.prepareUpload(); token = preview.token;
       if (generation !== this.generation) { return; }
-      const answer = await this.getUIContext().getPromptAction().showDialog({
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title: preview.existing ? '合并并上传远端备份？' : '上传阅读数据？',
-        message: '将向以下地址上传 ' + preview.books + ' 本书的进度、时长、' + preview.marks + ' 条书签及 ' + preview.notes +
+        message: appUiText('将向以下地址上传 ', this.uiLanguage) + preview.books + ' 本书的进度、时长、' + preview.marks + ' 条书签及 ' + preview.notes +
           ' 条笔记（含所选引文）与内容标识。\n' + endpoint + '\n不上传书籍原文件、路径、账号、密码、密钥、插件或外发授权。JSON 本身未加密，请确认你信任服务器。' +
           (preview.hasSettings ? '\n备份同时包含可迁移常规偏好（书架样式、阅读排版和翻页等），不含字体文件或背景图片。' : '') +
           (preview.existing ? '\n将与远端已有数据合并后上传，保留远端独有书籍、书签与笔记；如检测到其他设备修改，将停止并提示重新确认。' : ''),
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: preview.existing ? '确认合并上传' : '确认上传', color: $r('app.color.app_dialog_positive') }]
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: preview.existing ? '确认合并上传' : '确认上传', color: $r('app.color.app_dialog_positive') }]
       });
       if (answer.index !== 1 || generation !== this.generation) { return; }
       await WebDavSync.upload(token);
@@ -329,23 +331,23 @@ export struct WebDavSettingsContent {
     const endpoint = this.savedEndpoint;
     let token: string = '';
     try {
-      const check = await this.getUIContext().getPromptAction().showDialog({
-        title: '下载远端备份？', message: '将使用保存的 WebDAV 登录凭据从以下地址读取备份，下载仅用于预览，确认后才合并本机数据。\n' + endpoint,
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '下载预览', color: $r('app.color.app_dialog_positive') }]
+      const check = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('下载远端备份？', this.uiLanguage), message: appUiText('将使用保存的 WebDAV 登录凭据从以下地址读取备份，下载仅用于预览，确认后才合并本机数据。\n', this.uiLanguage) + endpoint,
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('下载预览', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (check.index !== 1 || generation !== this.generation) { return; }
       const preview = await WebDavSync.prepareDownload(); token = preview.token;
       if (generation !== this.generation) { return; }
-      const answer = await this.getUIContext().getPromptAction().showDialog({
-        title: '确认合并阅读数据？', message: this.summary(preview.summary),
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '合并到本机', color: $r('app.color.app_dialog_positive') }]
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('确认合并阅读数据？', this.uiLanguage), message: this.summary(preview.summary),
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('合并到本机', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (answer.index !== 1 || generation !== this.generation) { return; }
       let restoreSettings: boolean = false;
       if (preview.hasSettings) {
-        const choice = await this.getUIContext().getPromptAction().showDialog({
-          title: '是否同步恢复常规偏好？', message: '远端备份包含书架样式、阅读排版、翻页等可迁移偏好。选择保留本机设置只合并阅读数据；恢复偏好将替换这些本机选项。不会修改账号、密码、字体文件或外发授权。',
-          buttons: [{ text: '保留本机设置', color: $r('app.color.app_dialog_cancel') }, { text: '恢复常规偏好', color: $r('app.color.app_dialog_positive') }]
+        const choice = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+          title: appUiText('是否同步恢复常规偏好？', this.uiLanguage), message: appUiText('远端备份包含书架样式、阅读排版、翻页等可迁移偏好。选择保留本机设置只合并阅读数据；恢复偏好将替换这些本机选项。不会修改账号、密码、字体文件或外发授权。', this.uiLanguage),
+          buttons: [{ text: appUiText('保留本机设置', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('恢复常规偏好', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
         });
         if (generation !== this.generation) { return; }
         restoreSettings = choice.index === 1;
@@ -367,10 +369,10 @@ export struct WebDavSettingsContent {
       if (!value) { await WebDavSync.setReadingDataAutoConsent(false,'',''); return; }
       const config = await WebDavSync.readingDataConfiguration();
       if (!config.key || !config.destination || generation !== this.generation) { throw new Error('Missing configuration'); }
-      const answer = await this.getUIContext().getPromptAction().showDialog({
-        title: '开启阅读数据自动同步？', message: '仅在书架可见且没有听书会话时自动同步至：\n'+config.destination+'\n'+readingDataScopeText(this.uiLanguage)+
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('开启阅读数据自动同步？', this.uiLanguage), message: appUiText('仅在书架可见且没有听书会话时自动同步至：\n', this.uiLanguage)+config.destination+'\n'+readingDataScopeText(this.uiLanguage)+
           '\n服务器保存普通未加密 JSON。本机数据可能含先前从其他来源恢复的记录，确认你信任该服务器。旧进度授权不会自动升级。关闭可停止后续同步。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '确认开启', color: $r('app.color.app_dialog_positive') }]
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('确认开启', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (answer.index !== 1 || generation !== this.generation || !this.shown) { return; }
       await WebDavSync.setReadingDataAutoConsent(true,config.destination,config.key);
@@ -384,19 +386,19 @@ export struct WebDavSettingsContent {
     try {
       const c = await WebDavSync.readingDataConfiguration();
       if (!c.key || !c.destination) { throw new Error('Missing configuration'); }
-      const first = await this.getUIContext().getPromptAction().showDialog({
-        title: '读取远端备份？', message: '使用已保存的 WebDAV 凭据读取指定备份，预览合并，不上传：\n'+c.destination,
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '读取预览', color: $r('app.color.app_dialog_positive') }]
+      const first = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('读取远端备份？', this.uiLanguage), message: appUiText('使用已保存的 WebDAV 凭据读取指定备份，预览合并，不上传：\n', this.uiLanguage)+c.destination,
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('读取预览', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (first.index !== 1 || !active()) { return; }
       const local = await ReadingDataOperations.snapshot(active);
       const preview = await WebDavSync.prepareReadingDataUpload(local,c.key,c.destination,active,false); token = preview.token;
       if (!active()) { return; }
-      const second = await this.getUIContext().getPromptAction().showDialog({
-        title: '合并并上传阅读数据？', message: c.destination+'\n'+readingDataScopeText(this.uiLanguage)+
+      const second = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('合并并上传阅读数据？', this.uiLanguage), message: c.destination+'\n'+readingDataScopeText(this.uiLanguage)+
           '\n书籍 '+preview.books+'，分组 '+preview.groups+'，书签 '+preview.marks+'，笔记 '+preview.notes+'，规则 '+preview.rules+'，偏好 '+preview.preferences+
           '\n已与远端数据合并，未加密 JSON 可能含私人笔记。远端已变更时停止，不覆盖。确认信任该目的地。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '确认上传', color: $r('app.color.app_dialog_positive') }]
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('确认上传', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (second.index !== 1 || !active()) { return; }
       const result = await WebDavSync.commitReadingDataUpload(token,c.key,c.destination,active,false);
@@ -412,22 +414,22 @@ export struct WebDavSettingsContent {
       if (!ReadingDataOperations.idle()) { this.fail('请先停止听书，再恢复数据。'); return; }
       const c = await WebDavSync.readingDataConfiguration();
       if (!c.key || !c.destination) { throw new Error('Missing configuration'); }
-      const first = await this.getUIContext().getPromptAction().showDialog({
-        title: '下载阅读数据？', message: '使用已保存的 WebDAV 凭据从下列地址读取，预览后确认合并：\n'+c.destination,
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '读取预览', color: $r('app.color.app_dialog_positive') }]
+      const first = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('下载阅读数据？', this.uiLanguage), message: appUiText('使用已保存的 WebDAV 凭据从下列地址读取，预览后确认合并：\n', this.uiLanguage)+c.destination,
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('读取预览', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (first.index !== 1 || !active()) { return; }
       const downloaded = await WebDavSync.readReadingDataDownload(c.key,c.destination,active); token = downloaded.token;
       const preview = await ReadingDataOperations.preview(downloaded.archive,false,active);
-      const answer = await this.getUIContext().getPromptAction().showDialog({
-        title: '确认合并阅读数据？', message: readingDataPreviewText(preview,this.uiLanguage)+'\n'+readingDataScopeText(this.uiLanguage),
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '确认合并', color: $r('app.color.app_dialog_positive') }]
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('确认合并阅读数据？', this.uiLanguage), message: readingDataPreviewText(preview,this.uiLanguage)+'\n'+readingDataScopeText(this.uiLanguage),
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('确认合并', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (answer.index !== 1 || !active()) { return; }
       let preferences = false;
       if (downloaded.archive.preferences.length) {
-        const choice = await this.getUIContext().getPromptAction().showDialog({ title: '同时恢复可移植偏好？', message: '仅合并可移植偏好，不更改账号、权限或设备文件。',
-          buttons: [{ text: '保留本机', color: $r('app.color.app_dialog_cancel') }, { text: '恢复偏好', color: $r('app.color.app_dialog_positive') }] });
+        const choice = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('同时恢复可移植偏好？', this.uiLanguage), message: appUiText('仅合并可移植偏好，不更改账号、权限或设备文件。', this.uiLanguage),
+          buttons: [{ text: appUiText('保留本机', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('恢复偏好', this.uiLanguage), color: $r('app.color.app_dialog_positive') }] });
         if (!active()) { return; } preferences = choice.index === 1;
       }
       const result = await WebDavSync.applyReadingDataDownload<ReadingDataRestoreResult>(token,c.key,c.destination,active,
@@ -440,7 +442,7 @@ export struct WebDavSettingsContent {
   private async chooseV3(archive:ReadingDataCompositeV3,active:()=>boolean):Promise<CompositeRestoreSelectionV3> {
     const result=new CompositeRestoreSelectionV3();
     if(archive.listening){
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('恢复最近听书记录？','恢復最近聽書記錄？','Restore latest listening record?'),
         message:this.v3('合并位置与时长，不自动播放。','合併位置與時長，不自動播放。','Merge position and time without autoplay.'),
         buttons:[{text:this.v3('保留本机','保留本機','Keep local'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('合并','合併','Merge'),color:$r('app.color.app_dialog_positive')}]
@@ -448,7 +450,7 @@ export struct WebDavSettingsContent {
       if(!active()){throw new Error('Canceled');}result.listening=answer.index===1;
     }
     if(archive.reading.preferences.length||archive.systemVoices||archive.toc||archive.shelfSort){
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('恢复可移植偏好？','恢復可移植偏好？','Restore portable preferences?'),
         message:this.v3('恢复阅读、系统音色、目录、排序偏好；不含账号、文件、第三方配置/授权。','恢復閱讀、系統音色、目錄、排序偏好；不含帳號、檔案、第三方設定/授權。','Restore reading, system voice, TOC and sort preferences; excludes accounts, files and third-party settings/permissions.'),
         buttons:[{text:this.v3('保留本机','保留本機','Keep local'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('恢复偏好','恢復偏好','Restore preferences'),color:$r('app.color.app_dialog_positive')}]
@@ -482,7 +484,7 @@ export struct WebDavSettingsContent {
       if(!value){await WebDavSync.setCompositeV3AutoConsent(false);return;}
       const c=await WebDavSync.compositeV3Configuration();
       if(!c.key||!c.destination||generation!==this.generation){throw new Error('Missing synchronization configuration');}
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('开启自动同步？','開啟自動同步？','Enable auto sync?'),
         message:c.destination+'\n'+compositeV3Scope(this.uiLanguage)+'\n'+this.v3(
           '书架闲置且未听书时合并上传。未加密 JSON，可能含私人笔记及外部恢复数据；仅用可信服务器。与其他自动同步互斥，可随时关闭。',
@@ -515,7 +517,7 @@ export struct WebDavSettingsContent {
     try{
       if(!active()){this.fail(this.v3('请先停止听书。','請先停止聽書。','Stop listening first.'));return;}
       const config=await WebDavSync.compositeV3Configuration();if(!config.key||!config.destination){throw new Error('Missing configuration');}
-      const first=await this.getUIContext().getPromptAction().showDialog({
+      const first=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('读取远端备份？','讀取遠端備份？','Read remote backup?'),
         message:this.v3('使用已保存凭据读取预览，不上传：','使用已儲存憑證讀取預覽，不上傳：','Read-only preview with saved credentials; no upload:')+'\n'+config.destination,
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('读取预览','讀取預覽','Read preview'),color:$r('app.color.app_dialog_positive')}]
@@ -524,7 +526,7 @@ export struct WebDavSettingsContent {
       stage='snapshot';const local=await ReadingDataSyncOperationsV4.snapshot(active);
       stage='read';const preview=await WebDavSync.prepareCompositeV3Upload(local,config.key,config.destination,active);token=preview.token;
       if(!active()){return;}
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('确认上传完整数据？','確認上傳完整資料？','Confirm full data upload?'),
         message:config.destination+'\n'+compositeV3Scope(this.uiLanguage)+'\n'+this.v3('合并后大小：','合併後大小：','Merged size: ')+preview.bytes+' B · '+
           this.v3('未加密 JSON，可能含私人笔记。信任服务器；远端变更不覆盖。','未加密 JSON，可能含私人筆記。信任伺服器；遠端變更不覆蓋。','Unencrypted JSON may contain private notes. Trust server; no overwrite if remote changes.'),
@@ -543,7 +545,7 @@ export struct WebDavSettingsContent {
       const block=await ReadingDataCompositeOperationsV3.restoreBlockReason();
       if(block!=='ready'){this.fail(compositeRestoreBlockText(block,this.uiLanguage));return;}
       const config=await WebDavSync.compositeV3Configuration();if(!config.key||!config.destination){throw new Error('Missing configuration');}
-      const first=await this.getUIContext().getPromptAction().showDialog({
+      const first=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('读取远端备份？','讀取遠端備份？','Read remote backup?'),
         message:config.destination+'\n'+this.v3('仅预览，确认前不修改本机。','僅預覽，確認前不修改本機。','Preview only; confirm before local changes.'),
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('读取预览','讀取預覽','Read preview'),color:$r('app.color.app_dialog_positive')}]
@@ -552,7 +554,7 @@ export struct WebDavSettingsContent {
       const download=await WebDavSync.readCompositeV3Download(config.key,config.destination,active);token=download.token;
       const selection=await this.chooseV3(download.archive.portable,active);
       const preview=await ReadingDataSyncOperationsV4.preview(download.archive,selection,active);
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('确认合并完整数据？','確認合併完整資料？','Confirm complete data merge?'),
         message:compositeV3PreviewText(preview.portable,this.uiLanguage,preview.unresolvedChanges>0),
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('确认合并','確認合併','Confirm merge'),color:$r('app.color.app_dialog_positive')}]
@@ -568,7 +570,7 @@ export struct WebDavSettingsContent {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        PageHeader({ title: 'WebDAV 同步', trailing: (): void => { this.configTrailing(); }, onBack: (): void => this.back() })
+        PageHeader({ title: appUiText('WebDAV 同步', this.uiLanguage), trailing: (): void => { this.configTrailing(); }, onBack: (): void => this.back() })
         Scroll() {
           Column({ space: 12 }) {
             if (this.editingConfig) {
@@ -577,18 +579,18 @@ export struct WebDavSettingsContent {
               Text(this.v3('保存配置不联网；同步需授权。','儲存設定不連網；同步需授權。','Saving settings is offline; syncing requires permission.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%')
               Text(this.v3('配置名称','設定名稱','Configuration name')).fontSize(14).fontColor(this.tv().text).width('100%')
               TextInput({ text: this.profileName, placeholder: this.v3('留空使用服务器域名','留空使用伺服器網域','Default: server domain') }).id('webDavProfileName').height(48).fontSize(15).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => this.profileName = v)
-              Text('HTTPS 备份文件地址（含目录和文件名）').fontSize(14).fontColor(this.tv().text).width('100%')
+              Text(appUiText('HTTPS 备份文件地址（含目录和文件名）', this.uiLanguage)).fontSize(14).fontColor(this.tv().text).width('100%')
               TextInput({ text: this.endpoint, placeholder: 'https://example.invalid/dav/reading-backup.json' }).id('webDavEndpoint').fontSize(14).height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => this.endpoint = v)
-              Text('用户名').fontSize(14).fontColor(this.tv().text).width('100%')
-              TextInput({ text: this.username, placeholder: 'WebDAV 用户名' }).id('webDavUsername').height(48).fontSize(15).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => this.username = v)
-              Text('密码或应用专用密码').fontSize(14).fontColor(this.tv().text).width('100%')
-              TextInput({ text: this.password, placeholder: this.profilePasswordRetained() ? '已保存，留空保留现有密码' : '输入密码' }).id('webDavPassword').height(48).fontSize(15).type(InputType.Password).showPasswordIcon(false).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => this.password = v)
+              Text(appUiText('用户名', this.uiLanguage)).fontSize(14).fontColor(this.tv().text).width('100%')
+              TextInput({ text: this.username, placeholder: appUiText('WebDAV 用户名', this.uiLanguage) }).id('webDavUsername').height(48).fontSize(15).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => this.username = v)
+              Text(appUiText('密码或应用专用密码', this.uiLanguage)).fontSize(14).fontColor(this.tv().text).width('100%')
+              TextInput({ text: this.password, placeholder: this.profilePasswordRetained() ? appUiText('已保存，留空保留现有密码', this.uiLanguage) : appUiText('输入密码', this.uiLanguage) }).id('webDavPassword').height(48).fontSize(15).type(InputType.Password).showPasswordIcon(false).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => this.password = v)
               Row({ space: 8 }) {
                 Button(this.v3('取消','取消','Cancel')).id('webDavCancelEdit').layoutWeight(1).height(48).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(!this.busy).onClick(() => this.cancelConfigEdit())
-                Button('保存本机配置').id('webDavSave').layoutWeight(1).height(48).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(!this.busy).onClick(() => this.save())
+                Button(appUiText('保存本机配置', this.uiLanguage)).id('webDavSave').layoutWeight(1).height(48).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(!this.busy).onClick(() => this.save())
               }.width('100%')
               if (this.editingProfileId) {
-                Button('移除本机配置').id('webDavClear').width('100%').height(44).backgroundColor(Color.Transparent).fontColor(this.tv().dangerText).enabled(!this.busy).onClick(() => this.clear())
+                Button(appUiText('移除本机配置', this.uiLanguage)).id('webDavClear').width('100%').height(44).backgroundColor(Color.Transparent).fontColor(this.tv().dangerText).enabled(!this.busy).onClick(() => this.clear())
               }
             }.id('webDavConfigEditor').padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(14)
             } else if (this.configLoaded && this.profiles.length > 0) {
@@ -628,7 +630,7 @@ export struct WebDavSettingsContent {
                 if (!this.supported) {
                   Text(this.v3('安全同步需 API 23 或更高版本。','安全同步需 API 23 或更高版本。','Secure sync requires API 23 or later.')).id('webDavUnsupported').fontSize(14).fontColor(this.tv().dangerText).lineHeight(22).width('100%')
                 } else if (!this.hasPassword || this.savedEndpoint !== this.endpoint || this.savedUsername !== this.username || this.password) {
-                  Text(this.activeProfileId ? '请先保存完整配置。' : '请先启用要使用的服务器。').fontSize(14).fontColor(this.tv().muted).width('100%')
+                  Text(this.activeProfileId ? appUiText('请先保存完整配置。', this.uiLanguage) : appUiText('请先启用要使用的服务器。', this.uiLanguage)).fontSize(14).fontColor(this.tv().muted).width('100%')
                 }
                 if (this.autoBlockedByHuawei) { Text(this.v3('恢复前先关闭华为自动同步；重新开启需确认。','恢復前先關閉華為自動同步；重新開啟需確認。','Turn off Huawei auto sync before restoring; reconfirm when re-enabling.')).fontSize(14).fontColor(this.tv().muted).lineHeight(22).width('100%') }
                 Row({ space: 12 }) {
@@ -642,7 +644,7 @@ export struct WebDavSettingsContent {
               }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(14)
             }
             if (this.busy) {
-              Row({ space: 8 }) { LoadingProgress().width(24).height(24).color(this.tv().accent); Text('处理中…').fontSize(14).fontColor(this.tv().muted) }.width('100%').justifyContent(FlexAlign.Center)
+              Row({ space: 8 }) { LoadingProgress().width(24).height(24).color(this.tv().accent); Text(appUiText('处理中…', this.uiLanguage)).fontSize(14).fontColor(this.tv().muted) }.width('100%').justifyContent(FlexAlign.Center)
             }
             if (this.status) { Text(this.status).id('webDavStatus').fontSize(14).fontColor(this.statusError ? this.tv().dangerText : this.tv().text).lineHeight(22).padding(12).width('100%').backgroundColor(this.statusError ? this.tv().dangerSoft : this.tv().surface).borderRadius(12) }
           }.padding({ left: 16, right: 16, bottom: 20 }).width('100%')

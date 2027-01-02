@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { Book } from '../model/Books';
 import { AppRouteName, AppRouteParams, AppRoutePort, BoundAppRoute } from '../navigation/AppRoutePort';
 import { Library } from '../service/Library';
@@ -35,6 +36,7 @@ const PLAYER_ROUND_CONTENT_SIZE: number = 36;
 
 @Component
 export struct PlayerBody {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop @Watch('onHostVisibleChanged') hostVisible: boolean = true;
   @Prop params: AppRouteParams = {};
   route: AppRoutePort = new BoundAppRoute({
@@ -100,6 +102,7 @@ export struct PlayerBody {
     this.onHostVisibleChanged();
   }
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
+  private listeningSheetSurface(): string { const t = this.tv(); return t.dark ? t.bg : t.surface; }
   private applyAppearanceWindow(): void {
     if (!this.appAppearanceVisible) { return; }
     const t: AppThemeTokens = this.tv();
@@ -232,10 +235,10 @@ export struct PlayerBody {
     const rgb: string = raw.length === 8 ? raw.substring(2) : raw;
     return '#' + (opaque ? 'ff' : '00') + rgb;
   }
-  private headerBookTitle(): string { return this.book.title || (this.loading ? '正在打开书…' : '暂无正在阅读'); }
+  private headerBookTitle(): string { return this.book.title || appUiText(this.loading ? '正在打开书…' : '暂无正在阅读', this.appUiLanguage); }
   private headerChapterTitle(): string {
     if (this.noBook) { return ''; }
-    if (this.loading && this.loadingChapter >= 0) { return '正在加载：' + this.chapterTitleAt(this.loadingChapter); }
+    if (this.loading && this.loadingChapter >= 0) { return appUiText('正在加载：', this.appUiLanguage) + this.chapterTitleAt(this.loadingChapter); }
     return this.chapterTitle();
   }
   private headerSentenceProgress(): string {
@@ -682,55 +685,55 @@ export struct PlayerBody {
     if (this.book.id) {
       Button({ type: ButtonType.Circle }) {
         Stack({ alignContent: Alignment.Center }) { AppIcon({ themeKey: this.themeKey, name: 'audio-lines', iconSize: PLAYER_SENTENCE_ICON_SIZE }) }.width(PLAYER_ROUND_CONTENT_SIZE).height(PLAYER_ROUND_CONTENT_SIZE)
-      }.id('playerVoiceRoles').width(PLAYER_ROUND_CONTROL_SIZE).height(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).accessibilityText('修改人物分配音色').onClick(() => { this.openVoiceRoles(); })
+      }.id('playerVoiceRoles').width(PLAYER_ROUND_CONTROL_SIZE).height(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).accessibilityText(appUiText('修改人物分配音色', this.appUiLanguage)).onClick(() => { this.openVoiceRoles(); })
     }
   }
   @Builder controls() {
     Row() {
       Button() {
         Stack({ alignContent: Alignment.Center }) { AppIcon({ themeKey: this.themeKey, name: 'player-chapter-previous', iconSize: PLAYER_CHAPTER_ICON_SIZE }) }.height(PLAYER_ROUND_CONTENT_SIZE).width(PLAYER_ROUND_CONTENT_SIZE)
-      }.id('playerPreviousChapter').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canPreviousChapter() && !this.loading).opacity(this.canPreviousChapter() ? 1 : 0.38).accessibilityText('上一章').onClick(() => { this.moveChapter(-1); })
+      }.id('playerPreviousChapter').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canPreviousChapter() && !this.loading).opacity(this.canPreviousChapter() ? 1 : 0.38).accessibilityText(appUiText('上一章', this.appUiLanguage)).onClick(() => { this.moveChapter(-1); })
       Button() {
         Stack({ alignContent: Alignment.Center }) { AppIcon({ themeKey: this.themeKey, name: 'chevron-left', iconSize: PLAYER_SENTENCE_ICON_SIZE, centeredChevron: true }) }.height(PLAYER_ROUND_CONTENT_SIZE).width(PLAYER_ROUND_CONTENT_SIZE)
-      }.id('playerPrevious').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canPrevious() && !this.loading).opacity(this.canPrevious() ? 1 : 0.38).accessibilityText('上一句').onClick(() => { this.moveSentence(-1); })
+      }.id('playerPrevious').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canPrevious() && !this.loading).opacity(this.canPrevious() ? 1 : 0.38).accessibilityText(appUiText('上一句', this.appUiLanguage)).onClick(() => { this.moveSentence(-1); })
       Button() {
         Stack({ alignContent: Alignment.Center }) { AppIcon({ themeKey: this.themeKey, name: this.playing ? 'pause' : 'play', iconSize: 24, tone: this.playing ? 'accent' : 'normal' }) }.height(36).width(56)
-      }.id('playerToggle').type(ButtonType.Capsule).height(48).width(72).padding(0).backgroundColor(this.tv().surface).enabled(!this.loading).opacity(this.loading ? 0.38 : 1).accessibilityText(this.playing ? '暂停朗读' : (this.sessionActive ? '继续朗读' : '开始朗读')).onClick(() => { this.togglePlayback(); })
+      }.id('playerToggle').type(ButtonType.Capsule).height(48).width(72).padding(0).backgroundColor(this.tv().surface).enabled(!this.loading).opacity(this.loading ? 0.38 : 1).accessibilityText(this.playing ? appUiText('暂停朗读', this.appUiLanguage) : (this.sessionActive ? appUiText('继续朗读', this.appUiLanguage) : appUiText('开始朗读', this.appUiLanguage))).onClick(() => { this.togglePlayback(); })
       Button() {
         Stack({ alignContent: Alignment.Center }) { AppIcon({ themeKey: this.themeKey, name: 'chevron-right', iconSize: PLAYER_SENTENCE_ICON_SIZE, centeredChevron: true }) }.height(PLAYER_ROUND_CONTENT_SIZE).width(PLAYER_ROUND_CONTENT_SIZE)
-      }.id('playerNext').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canNext() && !this.loading).opacity(this.canNext() ? 1 : 0.38).accessibilityText('下一句').onClick(() => { this.moveSentence(1); })
+      }.id('playerNext').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canNext() && !this.loading).opacity(this.canNext() ? 1 : 0.38).accessibilityText(appUiText('下一句', this.appUiLanguage)).onClick(() => { this.moveSentence(1); })
       Button() {
         Stack({ alignContent: Alignment.Center }) { AppIcon({ themeKey: this.themeKey, name: 'player-chapter-next', iconSize: PLAYER_CHAPTER_ICON_SIZE }) }.height(PLAYER_ROUND_CONTENT_SIZE).width(PLAYER_ROUND_CONTENT_SIZE)
-      }.id('playerNextChapter').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canNextChapter() && !this.loading).opacity(this.canNextChapter() ? 1 : 0.38).accessibilityText('下一章').onClick(() => { this.moveChapter(1); })
+      }.id('playerNextChapter').type(ButtonType.Circle).height(PLAYER_ROUND_CONTROL_SIZE).width(PLAYER_ROUND_CONTROL_SIZE).padding(0).backgroundColor(this.tv().surface).enabled(this.canNextChapter() && !this.loading).opacity(this.canNextChapter() ? 1 : 0.38).accessibilityText(appUiText('下一章', this.appUiLanguage)).onClick(() => { this.moveChapter(1); })
     }.id('playerControls').width('100%').height(48).justifyContent(FlexAlign.SpaceBetween).alignItems(VerticalAlign.Center).hitTestBehavior(HitTestMode.Transparent)
   }
   build() {
     Stack() {
     Column() {
-      PageHeader({ themeKey: this.themeKey, backSurface: true, backSurfaceSize: PLAYER_ROUND_CONTROL_SIZE, backSurfaceContentSize: PLAYER_ROUND_CONTENT_SIZE, bookInfo: true, title: this.headerBookTitle(), subtitle: this.headerChapterTitle(), progress: this.headerSentenceProgress(), statusLabel: this.noBook ? '' : this.statusView(), statusActive: this.playing, backIconSize: PLAYER_SENTENCE_ICON_SIZE, trailing: (): void => { this.voiceTrailing(); }, onBack: (): void => { this.route.back(); } })
+      PageHeader({ themeKey: this.themeKey, backSurface: true, backSurfaceSize: PLAYER_ROUND_CONTROL_SIZE, backSurfaceContentSize: PLAYER_ROUND_CONTENT_SIZE, bookInfo: true, title: this.headerBookTitle(), subtitle: this.headerChapterTitle(), progress: this.headerSentenceProgress(), statusLabel: this.noBook ? '' : appUiText(this.statusView(), this.appUiLanguage), statusActive: this.playing, backIconSize: PLAYER_SENTENCE_ICON_SIZE, trailing: (): void => { this.voiceTrailing(); }, onBack: (): void => { this.route.back(); } })
       if (this.noBook) {
         Column({ space: 14 }) {
           Stack() { AppIcon({ themeKey: this.themeKey, name: 'headphones', iconSize: 28 }) }.width(56).height(56)
-          Text('还没有可以朗读的书籍').id('playerEmptyTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
-          Text('去书架打开一本书，再回来开始听书。').id('playerEmptyHint').fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(22).width('82%')
-          Button('去书架').id('playerGoShelf').height(44).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => { this.popPlayerRoute(this.fromShelfListening); })
+          Text(appUiText('还没有可以朗读的书籍', this.appUiLanguage)).id('playerEmptyTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+          Text(appUiText('去书架打开一本书，再回来开始听书。', this.appUiLanguage)).id('playerEmptyHint').fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(22).width('82%')
+          Button(appUiText('去书架', this.appUiLanguage)).id('playerGoShelf').height(44).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => { this.popPlayerRoute(this.fromShelfListening); })
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
       } else if (this.error && !this.sentences.length) {
         Column({ space: 14 }) {
           Stack() { AppIcon({ themeKey: this.themeKey, name: 'headphones', iconSize: 28 }) }.width(56).height(56)
-          Text(this.error).id('playerError').fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(22).width('82%')
-          Button('重新加载').id('playerRetry').height(44).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => { this.retryChapter(); })
+          Text(appUiText(this.error, this.appUiLanguage)).id('playerError').fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(22).width('82%')
+          Button(appUiText('重新加载', this.appUiLanguage)).id('playerRetry').height(44).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => { this.retryChapter(); })
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
       } else {
         Stack({ alignContent: Alignment.Bottom }) {
           Column() {
             if (this.loading && !this.sentences.length) {
-              Text('正在准备朗读正文…').id('playerPreparing').fontSize(13).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center).padding({ top: 24 })
+              Text(appUiText('正在准备朗读正文…', this.appUiLanguage)).id('playerPreparing').fontSize(13).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center).padding({ top: 24 })
             }
             if (this.error) {
               Row({ space: 8 }) {
                 Text(this.error).fontSize(12).fontColor(this.tv().dangerText).layoutWeight(1)
-                Button('重试').id('playerInlineRetry').height(44).fontSize(13).backgroundColor(this.tv().field).fontColor(this.tv().text).onClick(() => { this.retryChapter(); })
+                Button(appUiText('重试', this.appUiLanguage)).id('playerInlineRetry').height(44).fontSize(13).backgroundColor(this.tv().field).fontColor(this.tv().text).onClick(() => { this.retryChapter(); })
               }.width('100%').padding({ left: 20, right: 20, bottom: 6 })
             }
             Column() {
@@ -780,7 +783,7 @@ export struct PlayerBody {
             }.width('100%').layoutWeight(1)
           }.width('100%').height('100%')
           Column() {
-            if (this.notice) { Text(this.notice).id('playerNotice').fontSize(12).fontColor(this.tv().dangerText).width('100%').textAlign(TextAlign.Center).padding({ left: 20, right: 20, bottom: 6 }).maxLines(2) }
+            if (this.notice) { Text(appUiText(this.notice, this.appUiLanguage)).id('playerNotice').fontSize(12).fontColor(this.tv().dangerText).width('100%').textAlign(TextAlign.Center).padding({ left: 20, right: 20, bottom: 6 }).maxLines(2) }
             Column() { this.controls() }.width('100%').padding({ left: 20, right: 20, bottom: 12 }).hitTestBehavior(HitTestMode.Transparent)
           }.id('playerFloatingControls').width('100%').alignItems(HorizontalAlign.Center).hitTestBehavior(HitTestMode.Transparent)
             .margin({ bottom: this.bottomInset() })
@@ -801,13 +804,14 @@ export struct PlayerBody {
       .ignoreLayoutSafeArea(!WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaType.SYSTEM] : [], !WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaEdge.BOTTOM] : [])
       .background(this.tv().bg, { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM] })
       .onAreaChange((_:Area,area:Area):void=>{const height=Number(area.height);if(Number.isFinite(height)&&height>0&&Math.abs(height-this.playerViewportHeight)>0.5){this.playerViewportHeight=height;}})
-      .bindSheet($$this.showListening, this.listeningPanel(), { height: listeningPanelHeight(this.listeningColorOpen), showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onDisappear: (): void => this.finishListeningDismiss() })
+      .bindSheet($$this.showListening, this.listeningPanel(), { height: listeningPanelHeight(this.listeningColorOpen), showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE, maskColor: Color.Transparent, backgroundColor: this.listeningSheetSurface(), mode: SheetMode.EMBEDDED, onDisappear: (): void => this.finishListeningDismiss() })
   }
 }
 
 @Entry
 @Component
 struct Player {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State visible: boolean = false;
   @State params: AppRouteParams = {};
   private markedReturn: boolean = false;

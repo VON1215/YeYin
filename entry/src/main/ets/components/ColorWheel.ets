@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { Library } from '../service/Library';
 import { SystemFontCatalog } from '../service/FontCatalog';
 import { contrastRatio, readableTextColor } from '../model/ColorContrast';
@@ -15,6 +16,7 @@ import { APP_UI_THEME_KEY, AppThemeTokens, appThemeFor } from '../model/AppTheme
 // highlighted passage rather than a separate sample chip.
 @Component
 export struct ColorWheel {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop initialColor: string = '#dce6c9';
   @Prop outerInset: number = 16;
   onSave: (color: string) => void = (): void => {};
@@ -69,15 +71,15 @@ export struct ColorWheel {
           .id('highlightColorClose')
           .width(44).height(44)
           .padding(0).backgroundColor(Color.Transparent)
-          .accessibilityText('返回高亮颜色列表')
+          .accessibilityText(appUiText('返回高亮颜色列表', this.appUiLanguage))
           .onClick(() => this.onCancel())
         }
         .id('highlightColorCancel')
         .width(44).height(44)
 
         Column({ space: 2 }) {
-          Text('朗读高亮颜色').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
-          Text('拖动色块选区，滑动明度条调深浅').fontSize(12).fontColor(this.tv().muted)
+          Text(appUiText('朗读高亮颜色', this.appUiLanguage)).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+          Text(appUiText('拖动色块选区，滑动明度条调深浅', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
 
         Button({ type: ButtonType.Circle }) {
@@ -86,7 +88,7 @@ export struct ColorWheel {
         .id('highlightColorSave')
         .width(44).height(44)
         .backgroundColor(this.tv().primary)
-        .accessibilityText('保存朗读高亮颜色')
+        .accessibilityText(appUiText('保存朗读高亮颜色', this.appUiLanguage))
         .onClick(() => this.onSave(this.draftColor))
       }.width('100%').alignItems(VerticalAlign.Center)
 
@@ -118,7 +120,7 @@ export struct ColorWheel {
       .padding({ left: this.previewInset(), right: this.previewInset() })
       .maxLines(3)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .accessibilityText('正在朗读这段文字预览，背景颜色 ' + this.draftColor + '，文字对比度 ' +
+      .accessibilityText(appUiText('正在朗读这段文字预览，背景颜色 ', this.appUiLanguage) + this.draftColor + '，文字对比度 ' +
         this.previewContrastLabel() + '，与正文相同字号行距')
     }
     .id('highlightColorCard')

@@ -1,3 +1,4 @@
+import { simplifiedUiText } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -16,7 +17,7 @@ function helperFixture({verified=false, delayedCheck=false, loginStatus={phase:'
  const source=readFileSync(path,'utf8').replace(/^import[^\n]*\n/gm,'').replace(/^export /gm,'');
  let checks=0,logins=0,refreshes=0,intent=1,checkResolve,dialogResolve,loginResolve,status={phase:'signedOut',message:'未登录华为账号'};
  const dialogs=[],feedback=[],host={id:'fixture'};
- const context={HuaweiAccount:{
+ const context={appUiText:simplifiedUiText,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,HuaweiAccount:{
   loginIntentGeneration:()=>intent,sessionGeneration:()=>7,status:()=>status,
   refreshDisplayAfterLogin(ctx,gen,expected){assert.equal(ctx,host);assert.equal(gen,7);assert.equal(expected,intent);refreshes++;return new Promise(()=>{})},
   async ensureGenerationLogin(ctx){assert.equal(ctx,host);checks++;if(throwCheck)throw Error('synthetic check failure');return delayedCheck?await new Promise(r=>checkResolve=r):verified},

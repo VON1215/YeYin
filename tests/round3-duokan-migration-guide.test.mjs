@@ -47,7 +47,7 @@ test('import detects bytes before routing to strict parser, then shares preview 
 function importHarness({kind='sqlite',uri='fixture.json',cancelPicker=false,approve=false,invalidSchema=false,hideAfterPicker=false,resumeAfter=2,disposeDuringWait=false,unresolvedConflict=0,failUnresolved=false}={}){
  const events=[];let waitCount=0;
  const decoded={archive:{},unresolved:{records:[{}]},legacyVersion:0};
- const context={
+ const context={nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,
    AppServices:{whenReady:async()=>{}},
    setTimeout:(cb)=>{waitCount++;if(disposeDuringWait){h.generation++;}else if(waitCount===resumeAfter){h.pageShown=true;}cb();},
    picker:{DocumentSelectOptions:class{},DocumentViewPicker:class{async select(options){events.push(['picker',options.fileSuffixFilters[0]]);if(hideAfterPicker)h.pageShown=false;return cancelPicker?[]:[uri];}}},

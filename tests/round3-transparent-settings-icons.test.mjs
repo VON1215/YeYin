@@ -31,7 +31,7 @@ test('Language radio check stays unfilled; shelf selection uses full card tint/b
   }
   const shelf=iconRow(s,'@Builder shelfModeCard(','@Builder shelfStylePicker(');
   assert.match(shelf,/Text\(this.t\(mode.label\)\)[^\n]*textAlign\(TextAlign.Center\)/);
-  assert.match(shelf,/backgroundColor\(this.shelfDraft === mode.id \? this.tv\(\)\.accentSoft : this.tv\(\)\.surfaceAlt\)/);
+  assert.match(shelf,/backgroundColor\(this.shelfDraft === mode.id \? this.tv\(\)\.accentSoft : this.selectionCardSurface\(\)\)/);
   assert.match(shelf,/border\(\{ width: 1, color: this.shelfDraft === mode.id \? this.tv\(\)\.accent : this.tv\(\)\.border \}\)/);
   assert.doesNotMatch(shelf,/AppIcon\(|name: 'check'|light: true/);
   assert.match(shelf,/accessibilitySelected\(this.shelfDraft === mode.id\)/);
@@ -53,6 +53,6 @@ test('Voice toolbar, save, reorder and preview glyphs keep unfilled 44vp targets
 });
 test('Cast book glyph plate transparent, row and delete retain target; AppIcon has no internal background',()=>{
   assert.match(line(c,"name: 'book-open'"),/\.width\(34\)\.height\(38\)[\s\S]*backgroundColor\(Color\.Transparent\)/);
-  assert.match(line(c,"id('castDelete_'"),/tone: 'danger'[\s\S]*\.width\(44\)\.height\(44\)/);
+  assert.match(line(c,"id('castDelete_'"),/tone: this.tv\(\).dark \? 'danger' : 'normal'[\s\S]*\.width\(44\)\.height\(44\)\.backgroundColor\(this.tv\(\).dark \? Color.Transparent : this.tv\(\).surface\)/);
   assert.doesNotMatch(src('components/AppIcon.ets'),/\.backgroundColor\(/);
 });

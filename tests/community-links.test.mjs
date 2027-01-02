@@ -8,7 +8,7 @@ const src=fs.readFileSync(new URL('../entry/src/main/ets/pages/Settings.ets',imp
 const about=fs.readFileSync(new URL('../entry/src/main/ets/pages/About.ets',import.meta.url),'utf8');
 function extract(source,method){const a=source.indexOf('  private '+method),b=source.indexOf('\n  }',a);assert.ok(a>=0&&b>a,method);return source.slice(a,b+4).replace(/^  private /,'  ');}
 function harness({failOpen=false,choice=0,pause=false}={}){
- const calls=[];let resolve;const wait=new Promise(r=>resolve=r);const ctx={$r:v=>v};
+ const calls=[];let resolve;const wait=new Promise(r=>resolve=r);const ctx={nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,$r:v=>v};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class P{'+extract(about,'async openCommunityGithub()')+'};globalThis.P=P;'),ctx);
  const open=async (...args)=>{calls.push(['link',...args]);if(failOpen)throw Error('error');};const p=new ctx.P();Object.assign(p,{disposed:false,pageActive:true,accountAppActive:true,pageShown:true,section:'',communityLinkOpening:false,communityLinkGeneration:0,t:s=>s,toast:s=>calls.push(['toast',s]),context:()=>({openLink:open}),getUIContext:()=>({getHostContext:()=>({openLink:open}),getPromptAction:()=>({async showDialog(config){calls.push(['confirm',config.title]);return pause?await wait:{index:choice};}})})});
  return{p,calls,resolve:choice=>resolve({index:choice})};

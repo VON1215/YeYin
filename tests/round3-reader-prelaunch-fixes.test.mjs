@@ -1,3 +1,4 @@
+import { simplifiedUiText } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -52,7 +53,7 @@ test('Reader controls expose semantic feedback rather than persistent icon frame
 
 function actualReader(names,ctx){
  const methods=names.map(name=>{const start=reader.indexOf('  private '+name),end=reader.indexOf('\n  private ',start+3);assert.ok(start>=0,name);return reader.slice(start,end);});
- ctx.$r=name=>name;vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Reader{'+methods.join('\n')+'};globalThis.Reader=Reader;'),ctx);return new ctx.Reader();
+ ctx.appUiText=simplifiedUiText;ctx.$r=name=>name;ctx.nativeDialogBackground=()=>undefined;ctx.nativeDialogBlur=()=>undefined;vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Reader{'+methods.join('\n')+'};globalThis.Reader=Reader;'),ctx);return new ctx.Reader();
 }
 test('Actual editor dismissal preserves drafts, refuses pending saves and returns new replacement to management',async()=>{
  let answer=0,dialogs=0,cleared=0;

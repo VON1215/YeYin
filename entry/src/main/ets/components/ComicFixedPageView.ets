@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { LengthMetrics } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { common } from '@kit.AbilityKit';
@@ -149,6 +150,7 @@ class ComicPageIndexSource implements IDataSource {
  * decoded bytes for the whole comic. Off-window and stale results are released. */
 @Component
 struct ComicScrollPage {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop uri:string='';
   @Prop fingerprint:string='';
   @Prop cacheRoot:string='';
@@ -240,8 +242,8 @@ struct ComicScrollPage {
         .bindContextMenu(this.imageSaveMenu(),ResponseType.LongPress,{onAppear:()=>this.onSaveMenu(true),onDisappear:()=>this.onSaveMenu(false)})}
       else if(this.failed){
         Column({space:8}){
-          Text('此页无法读取').fontSize(14).fontColor('#EEEEEE')
-          Button('重试').onClick(()=>this.refresh())
+          Text(appUiText('此页无法读取', this.appUiLanguage)).fontSize(14).fontColor('#EEEEEE')
+          Button(appUiText('重试', this.appUiLanguage)).onClick(()=>this.refresh())
         }.padding(10)
       }else if(this.decodeActive){LoadingProgress().width(24).height(24).color('#EEEEEE')}
     }.width('100%').height(comicPageHeight(this.pageWidth*this.zoom,this.pageHeight*this.zoom,this.ratio)).clip(true).backgroundColor('#111111')
@@ -250,6 +252,7 @@ struct ComicScrollPage {
 
 @Component
 export struct ComicFixedPageView {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop book:Book=new Book();
   @Prop initialPage:number=0;
   @StorageProp('appUiResolvedThemeKey') appUiThemeKey:string=APP_UI_THEME_KEY;
@@ -516,7 +519,7 @@ export struct ComicFixedPageView {
       const ctx=this.getUIContext().getHostContext() as common.UIAbilityContext;
       const saved=await ComicImageSave.save(ctx,book.uri,book.fingerprint,book.comicDirectoryStart,entry,book.cache,index,active,()=>this.hostActive,toGallery);
       if(saved&&active()){this.getUIContext().getPromptAction().showToast({message:toGallery?'图片已保存到图库':'图片已保存'});}
-    }catch(_){if(active()){this.getUIContext().getPromptAction().showToast({message:'图片保存失败，请重试'});}}
+    }catch(_){if(active()){this.getUIContext().getPromptAction().showToast({message:appUiText('图片保存失败，请重试', this.appUiLanguage)});}}
     finally{this.imageSaving=false;}
   }
   private cancelZoomAnchor():void{if(this.zoomTimer>=0){clearTimeout(this.zoomTimer);this.zoomTimer=-1;}}
@@ -657,7 +660,7 @@ export struct ComicFixedPageView {
           .width(20).height(20).hitTestBehavior(HitTestMode.None)
       }.id('comicReaderBack').width(40).height(40).padding(0).responseRegion({x:-4,y:-4,width:48,height:48})
         .backgroundColor(this.tv().surface).border({width:0.5,color:this.tv().border})
-        .shadow({radius:10,color:'#2b1f2b23',offsetY:3}).accessibilityText('返回书架').onClick(()=>this.onExit())
+        .shadow({radius:10,color:'#2b1f2b23',offsetY:3}).accessibilityText(appUiText('返回书架', this.appUiLanguage)).onClick(()=>this.onExit())
       Row(){
         Row(){
           Text(this.book.title).fontSize(14).fontColor(this.tv().text).flexShrink(1).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
@@ -670,7 +673,7 @@ export struct ComicFixedPageView {
       }.id('comicDirectoryToggle').width(40).height(40).padding(0).responseRegion({x:-4,y:-4,width:48,height:48})
         .backgroundColor(this.tv().surface).border({width:0.5,color:this.tv().border})
         .shadow({radius:10,color:'#2b1f2b23',offsetY:3})
-        .accessibilityText('目录').enabled(this.directoryAvailable&&!this.navigationBusy)
+        .accessibilityText(appUiText('目录', this.appUiLanguage)).enabled(this.directoryAvailable&&!this.navigationBusy)
         .onClick(()=>this.onDirectoryOpen(!this.directoryOpen))
         .bindPopup(this.directoryOpen,{
           builder:this.directoryPopup,placement:Placement.BottomRight,targetSpace:6,
@@ -685,10 +688,10 @@ export struct ComicFixedPageView {
       }
       if(this.chrome&&this.reveal===0&&!this.switching){
         Row({space:8}){
-          Button('上一本').id('comicPreviousBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
+          Button(appUiText('上一本', this.appUiLanguage)).id('comicPreviousBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
           .responseRegion({x:0,y:-readerTouchInset(READER_OVERLAY_ACTION_VISUAL),width:'100%',height:READER_OVERLAY_TOUCH})
           .fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().text)
-          .accessibilityText('上一本').enabled(this.previousAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(-1))
+          .accessibilityText(appUiText('上一本', this.appUiLanguage)).enabled(this.previousAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(-1))
           Slider({value:this.seek,min:0,max:Math.max(1,this.book.chapters.length-1),step:1})
             .layoutWeight(1).height(READER_OVERLAY_TOUCH).trackThickness(2).blockSize({width:14,height:14})
             .selectedColor(this.tv().accent).trackColor(this.tv().border).blockColor(this.tv().accent)
@@ -698,17 +701,17 @@ export struct ComicFixedPageView {
               this.seek=Math.round(value);this.seeking=mode!==SliderChangeMode.End&&mode!==SliderChangeMode.Click;if(!this.seeking){this.seekPage(this.seek);}
             })
           Text((this.seek+1)+' / '+this.book.chapters.length).fontSize(12).fontColor(this.tv().muted).maxLines(1)
-          Button('下一本').id('comicNextBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
+          Button(appUiText('下一本', this.appUiLanguage)).id('comicNextBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
           .responseRegion({x:0,y:-readerTouchInset(READER_OVERLAY_ACTION_VISUAL),width:'100%',height:READER_OVERLAY_TOUCH})
           .fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().text)
-          .accessibilityText('下一本').enabled(this.nextAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(1))
+          .accessibilityText(appUiText('下一本', this.appUiLanguage)).enabled(this.nextAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(1))
         }.width('96%').padding({left:12,right:12,top:1,bottom:1}).borderRadius(18).backgroundColor(this.tv().surface)
           .position({left:'2%',bottom:this.bottomInset+8}).transition(TransitionEffect.OPACITY)
       }
       if(this.nextTitle&&(this.reveal>0||this.switching)){
         Column({space:4}){
           if(this.switching){LoadingProgress().width(22).height(22).color(this.tv().accent)}
-          Text(this.switching?'正在打开下一本':this.dragArmed?'松开打开下一本':'继续上滑并停留').fontSize(12).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center)
+          Text(appUiText(this.switching?'正在打开下一本':this.dragArmed?'松开打开下一本':'继续上滑并停留', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center)
           Text(this.nextTitle).fontSize(16).fontColor(this.tv().text).fontWeight(FontWeight.Medium)
             .width('100%').textAlign(TextAlign.Center).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
         }.id('comicNextPrompt').width('100%').padding({left:14,right:14,top:12,bottom:this.bottomInset+8})

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 const read=p=>readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
@@ -10,11 +10,11 @@ test('ordinary listening cards and action cards use the same neutral surface, fo
  for(const id of ['listeningAnalyze','listeningManageVoices']){
   const at=panel.indexOf(".id('"+id+"')");
   const block=panel.slice(at,panel.indexOf('.onClick(',at));
-  assert.match(block,/\.backgroundColor\(this\.nestedCardSurface\(\)\)/);
+  assert.match(block,/\.backgroundColor\(this\.roleCardSurface\(\)\)/);
  }
  const role=part(panel,'@Builder roleRow(','@Builder listView(');
- assert.match(role,/\.backgroundColor\(this\.nestedCardSurface\(\)\)/);
- assert.match(panel,/\.id\('speechHighlights'\)[^\n]*\.backgroundColor\(this\.nestedCardSurface\(\)\)/);
+ assert.match(role,/\.backgroundColor\(this\.roleCardSurface\(\)\)/);
+ assert.match(panel,/\.id\('speechHighlights'\)[^\n]*\.backgroundColor\(this\.roleCardSurface\(\)\)/);
  assert.match(panel,/\.id\('listeningVoiceSearch'\)[\s\S]*?\.backgroundColor\(this\.tv\(\)\.field\)/);
  assert.match(panel,/\.id\('listeningRoleSave'\)[^\n]*\.backgroundColor\(this\.tv\(\)\.primary\)/);
 });
@@ -24,12 +24,12 @@ test('voice cards use neutral surface until selected; custom category badge not 
  const label=card.split('\n').find(l=>l.includes('fontSize(11)'));
  assert.match(label,/\.fontColor\(this\.tv\(\)\.muted\)\.backgroundColor\(this\.tv\(\)\.surfaceAlt\)/);
  const picker=part(legacy,'@Builder voicePicker()','build()');
- assert.match(picker,/\.backgroundColor\(this\.selectedVoice === voice\.id \? this\.tv\(\)\.accentSoft : this\.tv\(\)\.surface\)/);
- assert.match(picker,/\.padding\(16\)\.width\('100%'\)\.height\('100%'\)\.backgroundColor\(this\.tv\(\)\.bg\)/);
- assert.match(legacy,/\.bindSheet\(\$\$this\.voiceSheet[^\n]*backgroundColor: this\.tv\(\)\.bg/);
+ assert.match(picker,/\.backgroundColor\(this\.selectedVoice === voice\.id \? this\.tv\(\)\.accentSoft : this\.sheetCardSurface\(\)\)/);
+ assert.match(picker,/\.padding\(16\)\.width\('100%'\)\.height\('100%'\)\.backgroundColor\(this\.sheetSurface\(\)\)/);
+ assert.match(legacy,/\.bindSheet\(\$\$this\.voiceSheet[^\n]*backgroundColor: this\.sheetSurface\(\)/);
 });
 test('ordinary related player and cast library cards use neutral surface, active playback retains accent',()=>{
- assert.match(player,/statusLabel: this\.noBook \? '' : this\.statusView\(\), statusActive: this\.playing/);assert.match(read('components/PageHeader.ets'),/\.id\('playerStatus'\)[^\n]*\.backgroundColor\(this\.statusActive \? this\.tv\(\)\.accentSoft : this\.tv\(\)\.surface\)/);
+ assert.match(player,/statusLabel: this\.noBook \? '' : appUiText\(this\.statusView\(\), this.appUiLanguage\), statusActive: this\.playing/);assert.match(read('components/PageHeader.ets'),/\.id\('playerStatus'\)[^\n]*\.backgroundColor\(this\.statusActive \? this\.tv\(\)\.accentSoft : this\.tv\(\)\.surface\)/);
  assert.match(cast,/\.id\('castSettingsCard'\)[^\n]*\.backgroundColor\(this\.tv\(\)\.surface\)/);
  assert.match(cast,/\.id\('castEmptyAction'\)[^\n]*\.backgroundColor\(this\.tv\(\)\.surface\)\.fontColor\(this\.tv\(\)\.text\)/);
  assert.match(legacy,/Text\('\u6717\u8bfb\u9ad8\u4eae'\)[^\n]*\.fontColor\(this\.tv\(\)\.text\)/);

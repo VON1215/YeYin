@@ -1,3 +1,5 @@
+import { appUiText } from '../service/AppUiText';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { AnalysisProfile, ANALYSIS_THINKING_DEFAULT, analysisThinkingOrDefault, analysisRequestHeaders } from '../model/Analysis';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { AnalysisClient } from '../service/AnalysisClient';
@@ -16,6 +18,7 @@ export class AnalysisRouteParams {
 
 @Component
 export struct AnalysisSettingsContent {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop @Watch('activeChanged') active: boolean = false;
   @Prop params: AnalysisRouteParams = new AnalysisRouteParams();
   backGate: ReplacementRulesBackGate = new ReplacementRulesBackGate();
@@ -154,7 +157,7 @@ export struct AnalysisSettingsContent {
       if (!this.disposed) { this.activeId = next; }
     } catch (_) {
       if (!this.disposed) {
-        this.getUIContext().getPromptAction().showToast({ message: '分析模型启用状态保存失败，请重试' });
+        this.getUIContext().getPromptAction().showToast({ message: appUiText('分析模型启用状态保存失败，请重试', this.appUiLanguage) });
         await this.load(); this.activationRevision++;
       }
     } finally { this.saving = false; }
@@ -228,50 +231,50 @@ export struct AnalysisSettingsContent {
     catch (e) { this.statusError = true; this.status = (e as Error).message; }
     finally { this.saving = false; }
   }
-  @Builder field(label: string) { Text(label).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tv().muted).width('100%') }
+  @Builder field(label: string) { Text(appUiText(label, this.appUiLanguage)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tv().muted).width('100%') }
   @Builder trailing() {
-    Button({ type: ButtonType.Circle }) { AppIcon({ name: 'plus', iconSize: 18 }) }.id('analysisNew').width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy && !this.loading && !this.loadError).accessibilityText('添加配置').onClick(() => this.openNew())
+    Button({ type: ButtonType.Circle }) { AppIcon({ name: 'plus', iconSize: 18 }) }.id('analysisNew').width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy && !this.loading && !this.loadError).accessibilityText(appUiText('添加配置', this.appUiLanguage)).onClick(() => this.openNew())
   }
   @Builder editorForm(targetId: string) {
     Column({ space: 8 }) {
       Row() {
-        Text(targetId ? '编辑配置' : '新增配置').id('analysisEditorTitle').fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text).layoutWeight(1)
-        Text(targetId ? '修改后保存' : '填写后保存并启用').id('analysisEditorHint').fontSize(12).fontColor(this.tv().muted)
+        Text(targetId ? appUiText('编辑配置', this.appUiLanguage) : appUiText('新增配置', this.appUiLanguage)).id('analysisEditorTitle').fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text).layoutWeight(1)
+        Text(targetId ? appUiText('修改后保存', this.appUiLanguage) : appUiText('填写后保存并启用', this.appUiLanguage)).id('analysisEditorHint').fontSize(12).fontColor(this.tv().muted)
       }.width('100%').alignItems(VerticalAlign.Center)
       this.field('接口类型')
-      Select([{ value: '自定义兼容接口' }, { value: 'DeepSeek 官方接口' }, { value: 'OpenAI 官方接口' }]).id('analysisProviderSelect').value(this.provider === 'deepseek' ? 'DeepSeek 官方接口' : this.provider === 'openai' ? 'OpenAI 官方接口' : '自定义兼容接口').selected(['custom', 'deepseek', 'openai'].indexOf(this.provider)).height(44).width('100%').backgroundColor(this.tv().field).fontColor(this.tv().text).enabled(!this.busy).onSelect((index: number) => this.preset(['custom', 'deepseek', 'openai'][index]))
+      Select([{ value: appUiText('自定义兼容接口', this.appUiLanguage) }, { value: appUiText('DeepSeek 官方接口', this.appUiLanguage) }, { value: appUiText('OpenAI 官方接口', this.appUiLanguage) }]).id('analysisProviderSelect').value(appUiText(this.provider === 'deepseek' ? 'DeepSeek 官方接口' : this.provider === 'openai' ? 'OpenAI 官方接口' : '自定义兼容接口', this.appUiLanguage)).selected(['custom', 'deepseek', 'openai'].indexOf(this.provider)).height(44).width('100%').backgroundColor(this.tv().field).fontColor(this.tv().text).enabled(!this.busy).onSelect((index: number) => this.preset(['custom', 'deepseek', 'openai'][index]))
       this.field('配置名称')
-      TextInput({ text: this.profileName, placeholder: '给这个模型起个名字' }).id('analysisName').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.profileName = v)
+      TextInput({ text: this.profileName, placeholder: appUiText('给这个模型起个名字', this.appUiLanguage) }).id('analysisName').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.profileName = v)
       this.field('服务地址')
       TextInput({ text: this.base, placeholder: 'https://api.example.com/v1' }).id('analysisBase').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).enabled(!this.busy).onChange((v: string) => { if (this.base !== v) { this.base = v; this.model = ''; this.models = []; this.detachKey(); } })
       this.field('API Key')
       Row() {
-        TextInput({ text: this.credential, placeholder: this.keyPlaceholder() }).id('analysisKey').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).layoutWeight(1).type(this.creating && this.keyVisible ? InputType.Normal : InputType.Password).showPasswordIcon(false).enabled(!this.busy).onChange((v: string) => this.credential = v)
-        if (this.creating) { Button({ type: ButtonType.Circle }) { AppIcon({ name: this.keyVisible ? 'eye-off' : 'eye', iconSize: 18 }) }.id('analysisKeyVisibility').width(44).height(44).backgroundColor(Color.Transparent).accessibilityText(this.keyVisible ? '隐藏 API Key' : '显示 API Key').onClick(() => this.keyVisible = !this.keyVisible) }
+        TextInput({ text: this.credential, placeholder: appUiText(this.keyPlaceholder(), this.appUiLanguage) }).id('analysisKey').height(48).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).layoutWeight(1).type(this.creating && this.keyVisible ? InputType.Normal : InputType.Password).showPasswordIcon(false).enabled(!this.busy).onChange((v: string) => this.credential = v)
+        if (this.creating) { Button({ type: ButtonType.Circle }) { AppIcon({ name: this.keyVisible ? 'eye-off' : 'eye', iconSize: 18 }) }.id('analysisKeyVisibility').width(44).height(44).backgroundColor(Color.Transparent).accessibilityText(this.keyVisible ? appUiText('隐藏 API Key', this.appUiLanguage) : appUiText('显示 API Key', this.appUiLanguage)).onClick(() => this.keyVisible = !this.keyVisible) }
       }.backgroundColor(this.tv().field).borderRadius(14).width('100%')
-      if (!this.creating && this.keyDetached && this.keyStored) { Text(this.keyChangeMessage()).id('analysisKeyHint').fontSize(12).fontColor(this.tv().dangerText).lineHeight(20).width('100%') }
+      if (!this.creating && this.keyDetached && this.keyStored) { Text(appUiText(this.keyChangeMessage(), this.appUiLanguage)).id('analysisKeyHint').fontSize(12).fontColor(this.tv().dangerText).lineHeight(20).width('100%') }
       Divider().color(this.tv().border).margin({ top: 4, bottom: 4 })
-      Row() { Text('模型').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tv().muted).layoutWeight(1); Button() { Row({ space: 5 }) { AppIcon({ name: 'refresh-cw', iconSize: 15 }); Text('刷新列表').fontSize(14).fontColor(this.tv().text) } }.id('analysisRefresh').height(44).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent).enabled(!this.busy).accessibilityText('刷新模型列表').onClick(() => this.refresh()) }.width('100%')
-      Select(this.models.map((id: string): SelectOption => ({ value: id }))).id('analysisModelSelect').value(this.model || (this.busy ? '正在获取模型…' : '刷新列表后选择模型')).selected(this.models.indexOf(this.model)).height(48).backgroundColor(this.tv().field).fontColor(this.tv().text).width('100%').enabled(this.models.length > 0 && !this.busy).onSelect((_: number, id: string) => this.model = id)
+      Row() { Text(appUiText('模型', this.appUiLanguage)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tv().muted).layoutWeight(1); Button() { Row({ space: 5 }) { AppIcon({ name: 'refresh-cw', iconSize: 15 }); Text(appUiText('刷新列表', this.appUiLanguage)).fontSize(14).fontColor(this.tv().text) } }.id('analysisRefresh').height(44).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent).enabled(!this.busy).accessibilityText(appUiText('刷新模型列表', this.appUiLanguage)).onClick(() => this.refresh()) }.width('100%')
+      Select(this.models.map((id: string): SelectOption => ({ value: id }))).id('analysisModelSelect').value(this.model || appUiText(this.busy ? '正在获取模型…' : '刷新列表后选择模型', this.appUiLanguage)).selected(this.models.indexOf(this.model)).height(48).backgroundColor(this.tv().field).fontColor(this.tv().text).width('100%').enabled(this.models.length > 0 && !this.busy).onSelect((_: number, id: string) => this.model = id)
       if (this.provider === 'deepseek') {
         this.field('思考强度')
         Row({ space: 4 }) { ForEach(['off', 'low', 'high', 'max'], (effort: string, index: number) => {
-          Button(['关闭', '低', '高', '最高'][index], { type: ButtonType.Normal }).fontSize(14).fontColor(this.thinking === effort ? this.tv().onPrimary : this.tv().muted).layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(22).constraintSize({ minHeight: 44 }).backgroundColor(this.thinking === effort ? this.tv().primary : Color.Transparent).onClick(() => this.thinking = effort)
+          Button([appUiText('关闭', this.appUiLanguage), appUiText('低', this.appUiLanguage), appUiText('高', this.appUiLanguage), appUiText('最高', this.appUiLanguage)][index], { type: ButtonType.Normal }).fontSize(14).fontColor(this.thinking === effort ? this.tv().onPrimary : this.tv().muted).layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(22).constraintSize({ minHeight: 44 }).backgroundColor(this.thinking === effort ? this.tv().primary : Color.Transparent).onClick(() => this.thinking = effort)
         }) }.width('100%').padding(4).backgroundColor(this.tv().field).borderRadius(26)
       }
       if (this.status) { Text(this.status).id('analysisStatus').fontSize(13).fontColor(this.statusError ? this.tv().dangerText : this.tv().muted).lineHeight(22).width('100%') }
       Row({ space: 8 }) {
-        Button(this.busy ? '测试中…' : '测试角色识别').id('analysisTest').layoutWeight(1).height(48).fontSize(15).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(!this.busy && !this.saving).onClick(() => this.runTest())
-        Button(this.saving ? '保存中…' : (this.creating ? '保存并启用' : '保存')).id('analysisSave').layoutWeight(1).height(48).fontSize(15).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(!this.busy && !this.saving).onClick(() => this.save())
+        Button(this.busy ? appUiText('测试中…', this.appUiLanguage) : appUiText('测试角色识别', this.appUiLanguage)).id('analysisTest').layoutWeight(1).height(48).fontSize(15).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(!this.busy && !this.saving).onClick(() => this.runTest())
+        Button(this.saving ? appUiText('保存中…', this.appUiLanguage) : (this.creating ? appUiText('保存并启用', this.appUiLanguage) : appUiText('保存', this.appUiLanguage))).id('analysisSave').layoutWeight(1).height(48).fontSize(15).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(!this.busy && !this.saving).onClick(() => this.save())
       }.width('100%')
-      Text('测试只发送内置示例。分析书籍时，仅发送你主动选择的章节；密钥保存在系统安全存储。').fontSize(12).fontColor(this.tv().muted).lineHeight(22)
-      if (targetId) { Button('删除此配置').id('analysisDelete').height(44).fontSize(14).fontColor(this.tv().dangerText).backgroundColor(Color.Transparent).accessibilityText('删除此分析配置').enabled(!this.busy).onClick(async () => {
+      Text(appUiText('测试只发送内置示例。分析书籍时，仅发送你主动选择的章节；密钥保存在系统安全存储。', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).lineHeight(22)
+      if (targetId) { Button(appUiText('删除此配置', this.appUiLanguage)).id('analysisDelete').height(44).fontSize(14).fontColor(this.tv().dangerText).backgroundColor(Color.Transparent).accessibilityText(appUiText('删除此分析配置', this.appUiLanguage)).enabled(!this.busy).onClick(async () => {
         if (this.busy || this.saving) { return; }
         this.busy = true;
         try {
-          const result = await this.getUIContext().getPromptAction().showDialog({ title: '删除此分析配置？', message: '会从本机删除该配置的地址、模型与密钥，已识别的人物档案保留。', buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '删除', color: $r('app.color.app_dialog_danger') }] });
+          const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('删除此分析配置？', this.appUiLanguage), message: appUiText('会从本机删除该配置的地址、模型与密钥，已识别的人物档案保留。', this.appUiLanguage), buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('删除', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }] });
         if (result.index !== 1) { return; }
-          await AnalysisClient.remove(targetId); this.profileId = ''; this.credential = ''; this.editingId = ''; this.getUIContext().getPromptAction().showToast({ message: '配置已删除' }); this.onCommitExit(); }
+          await AnalysisClient.remove(targetId); this.profileId = ''; this.credential = ''; this.editingId = ''; this.getUIContext().getPromptAction().showToast({ message: appUiText('配置已删除', this.appUiLanguage) }); this.onCommitExit(); }
         catch (e) { this.statusError = true; this.status = (e as Error).message; }
         finally { this.busy = false; }
       }) }
@@ -281,18 +284,18 @@ export struct AnalysisSettingsContent {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        PageHeader({ title: '分析模型', subtitle: '识别人物，让对话有不同的声音', trailing: (): void => { if (!this.isEditor) { this.trailing(); } }, onBack: (): void => { if (!this.consumeBack()) { this.onExit(); } } })
+        PageHeader({ title: appUiText('分析模型', this.appUiLanguage), subtitle: appUiText('识别人物，让对话有不同的声音', this.appUiLanguage), trailing: (): void => { if (!this.isEditor) { this.trailing(); } }, onBack: (): void => { if (!this.consumeBack()) { this.onExit(); } } })
         Scroll(this.scroller) {
           Column({ space: 8 }) {
             if (this.loading && (this.isEditor || this.profiles.length === 0)) {
               Column({ space: 8 }) {
                 LoadingProgress().width(28).height(28).color(this.tv().accent)
-                Text('正在加载配置').fontSize(14).fontColor(this.tv().muted)
+                Text(appUiText('正在加载配置', this.appUiLanguage)).fontSize(14).fontColor(this.tv().muted)
               }.id('analysisLoading').width('100%').padding({ top: 24, bottom: 24 }).backgroundColor(this.tv().surface).borderRadius(14).alignItems(HorizontalAlign.Center)
             } else if (this.loadError) {
               Column({ space: 8 }) {
                 Text(this.loadError).id('analysisLoadError').fontSize(14).fontColor(this.tv().dangerText).lineHeight(22).width('100%').textAlign(TextAlign.Center)
-                Button('重试').id('analysisRetry').height(44).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).accessibilityText('重试加载分析配置').onClick(() => this.load())
+                Button(appUiText('重试', this.appUiLanguage)).id('analysisRetry').height(44).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).accessibilityText(appUiText('重试加载分析配置', this.appUiLanguage)).onClick(() => this.load())
               }.width('100%').padding({ left: 16, right: 16, top: 20, bottom: 20 }).backgroundColor(this.tv().surface).borderRadius(14).alignItems(HorizontalAlign.Center)
             } else if (this.isEditor) {
               Column() { this.editorForm(this.creating ? '' : this.editingId) }.width('100%').padding(12).backgroundColor(this.tv().surface).borderRadius(14)
@@ -304,21 +307,21 @@ export struct AnalysisSettingsContent {
                     Row({ space: 8 }) {
                       Column({ space: 4 }) {
                         Text(p.name).id('analysisCardName_' + p.id).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                        Text(p.model || '未配置模型').id('analysisCardModel_' + p.id).fontSize(13).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                        if (p.id === this.activeId) { Text('当前使用').id('analysisCurrent_' + p.id).fontSize(11).fontColor(this.tv().accent).fontWeight(FontWeight.Medium) }
+                        Text(p.model || appUiText('未配置模型', this.appUiLanguage)).id('analysisCardModel_' + p.id).fontSize(13).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                        if (p.id === this.activeId) { Text(appUiText('当前使用', this.appUiLanguage)).id('analysisCurrent_' + p.id).fontSize(11).fontColor(this.tv().accent).fontWeight(FontWeight.Medium) }
                       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                       Toggle({ type: ToggleType.Switch, isOn: p.id === this.activeId }).id('analysisActive_' + p.id)
                         .selectedColor(this.tv().accent).width(32).height(20).margin(0)
                         .responseRegion({ x: -6, y: -12, width: 44, height: 44 })
                         .enabled(!this.busy && !this.saving && !this.loading && !this.loadError)
-                        .accessibilityText('启用配置 ' + p.name)
+                        .accessibilityText(appUiText('启用配置 ', this.appUiLanguage) + p.name)
                         .onChange((enabled: boolean) => this.changeActive(p, enabled))
-                      Button({ type: ButtonType.Circle }) { AppIcon({ name: 'square-pen', iconSize: 18 }) }.id('analysisEdit_' + p.id).width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy && !this.saving && !this.loading).accessibilityText('编辑配置 ' + p.name).onClick(() => this.openEdit(p))
+                      Button({ type: ButtonType.Circle }) { AppIcon({ name: 'square-pen', iconSize: 18 }) }.id('analysisEdit_' + p.id).width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy && !this.saving && !this.loading).accessibilityText(appUiText('编辑配置 ', this.appUiLanguage) + p.name).onClick(() => this.openEdit(p))
                     }.width('100%').padding({ left: 12, right: 8, top: 6, bottom: 6 }).alignItems(VerticalAlign.Center)
                   }.id('analysisProfile_' + p.id).width('100%').backgroundColor(p.id === this.activeId ? this.tv().accentSoft : this.tv().surface).borderRadius(14)
                 }, (p: AnalysisProfile) => p.id + ':' + p.name + ':' + p.model + ':' + (p.id === this.activeId ? 'active' : 'idle') + ':' + this.activationRevision) }.width('100%')
               } else {
-                Text('还没有分析配置，点右上角 + 添加模型').id('analysisEmptyHint').fontSize(13).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center).padding({ top: 24, bottom: 24 })
+                Text(appUiText('还没有分析配置，点右上角 + 添加模型', this.appUiLanguage)).id('analysisEmptyHint').fontSize(13).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center).padding({ top: 24, bottom: 24 })
               }
             }
           }.padding({ left: 16, right: 16, bottom: 16 }).width('100%')
@@ -333,6 +336,7 @@ export struct AnalysisSettingsContent {
 @Entry
 @Component
 struct AnalysisSettings {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State visible: boolean = false;
   @State params: AnalysisRouteParams = new AnalysisRouteParams();
   private gate: ReplacementRulesBackGate = new ReplacementRulesBackGate();

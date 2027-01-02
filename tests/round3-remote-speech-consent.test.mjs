@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import * as cloudSelection from '../entry/src/main/ets/model/CloudSelectionDictionary.ts';
 import {officialOpenAiRouteFixture} from './official-openai-voice-route-fixture.mjs';
 import {voiceResponseDiagnostic,voiceResponseMessage,voiceNetworkFailureMessage} from '../entry/src/main/ets/service/VoiceResponseDiagnostic.ts';
 import {pluginRouteFixture} from './plugin-network-route-fixture.mjs';
@@ -338,4 +340,55 @@ test('retired persisted network-off restores capability only; no old grants, req
  }
  const future=harness();future.map.set('remoteSpeechConsentV1',JSON.stringify({enabled:false,capabilityDefaultVersion:999,grants:[]}));
  await assert.rejects(future.gate.requireNetworkEnabled());
+});
+
+function cloudSelectionHarness(){
+ const h=harness(),g=h.gate,requests=[],destroyed=[];let credentials=0,profileReads=0,accountChecks=0,validAccount=true,profile={id:'cloud-a',provider:'custom',model:'fixture',baseUrl:'https://fixture.test/v1',thinking:'off'},responseWait;
+ const binding=async(p,endpoint)=>createHash('sha256').update(cloudSelection.cloudSelectionBindingInput(p.id,p.provider,p.model,endpoint)).digest('hex');
+ const answer=JSON.stringify({choices:[{message:{content:JSON.stringify({definition:'original meaning',translation:'原创译义',pronunciation:'/'})}}]});
+ const http={RequestMethod:{POST:'POST'},HttpDataType:{STRING:'string'},createHttp(){return {async request(url,opts){requests.push({url,opts});if(responseWait)await responseWait;return {responseCode:200,result:answer};},destroy(){destroyed.push(true);}};}};
+ const client=actual('AnalysisClient',{...analysis,...cloudSelection,cloudSelectionBinding:binding,http,RemoteSpeechConsent:g,setInterval,clearInterval,SecureStore:{async get(){credentials++;return 'synthetic-key';}},GeneratedServiceGate:{async require(){accountChecks++;if(!validAccount)throw Error('login required');return 1},assert(){},subscribe(){},watch(){return()=>{}}}});
+ client.active=async()=>{profileReads++;if(!profile)throw Error('not configured');return {...profile};};
+ const service=actual('CloudSelectionDictionary',{...cloudSelection,AnalysisClient:client,RemoteSpeechConsent:g,cloudSelectionBinding:binding});
+ return {g,h,service,client,requests,destroyed,counts:()=>({credentials,profileReads,accountChecks}),change(next){profile=next;},account(valid){validAccount=valid;},wait(p){responseWait=p;}};
+}
+test('cloud selection never borrows analysis or legacy translation, explicit disclosed binding enables only that exact BYOK profile',async()=>{
+ const c=cloudSelectionHarness(),origin='https://fixture.test';
+ await approve(c.g,'analysis',origin);await approve(c.g,'translation',origin);
+ const initial=await c.service.lookup('ORIGINAL FIXTURE','zh-Hans',()=>true);
+ assert.equal(initial.status,'permission');assert.equal(initial.origin,origin);assert.equal(c.requests.length,0);assert.equal(c.counts().credentials,0);assert.equal(c.counts().accountChecks,0);
+ const wrong=await c.service.lookup('ORIGINAL FIXTURE','zh-Hans',()=>true,'invalid');
+ assert.equal(wrong.status,'permission');assert.equal(c.requests.length,0);
+ const enabled=await c.service.lookup('ORIGINAL FIXTURE','zh-Hans',()=>true,initial.approvalTicket);
+ assert.equal(enabled.status,'success');assert.equal(enabled.entry.definition,'original meaning');assert.equal(c.requests.length,1);
+ const opts=c.requests[0].opts,payload=JSON.parse(opts.extraData);
+ assert.equal(c.requests[0].url,'https://fixture.test/v1/chat/completions');
+ assert.equal(opts.maxRedirects,0);assert.equal(opts.maxLimit,65536);assert.equal(payload.max_tokens,1024);
+ assert.equal(payload.messages.length,2);assert.equal(payload.messages[1].content,'ORIGINAL FIXTURE');assert.equal(c.counts().accountChecks,1);
+ const bound=initial.approvalTicket.split(':')[0];
+ assert.equal(await c.g.allowed('translation',origin,bound),true);assert.equal(await c.g.allowed('analysis',origin,bound),false);assert.equal(await c.g.allowed('tts',origin,bound),false);
+ assert.ok([...c.h.map.values()].every(s=>!s.includes('ORIGINAL FIXTURE')&&!s.includes('synthetic-key')&&!s.includes('/chat/completions')));
+ const subsequent=await c.service.lookup('NEXT FIXTURE','en',()=>true);assert.equal(subsequent.status,'success');assert.equal(c.requests.length,2);
+ c.change({id:'cloud-a',provider:'custom',model:'fixture',baseUrl:'https://fixture.test/v2',thinking:'off'});
+ const switched=await c.service.lookup('NEW TEXT','en',()=>true,initial.approvalTicket);
+ assert.equal(switched.status,'permission');assert.notEqual(switched.approvalTicket,initial.approvalTicket);assert.equal(c.requests.length,2);
+});
+test('cloud selection rejects stale disclosure after revoke, no-model, over-limit, absent account and obsolete result',async()=>{
+ const c=cloudSelectionHarness();
+ const punctuation=await c.service.lookup('。','en',()=>true);assert.equal(punctuation.status,'empty');assert.equal(c.counts().profileReads,0);assert.equal(c.requests.length,0);
+ const first=await c.service.lookup('FIRST','en',()=>true);assert.equal(first.status,'permission');
+ await c.g.revokeAll();
+ const stale=await c.service.lookup('FIRST','en',()=>true,first.approvalTicket);
+ assert.equal(stale.status,'permission');assert.notEqual(stale.approvalTicket,first.approvalTicket);assert.equal(c.requests.length,0);
+ const long=await c.service.lookup('x'.repeat(321),'en',()=>true);assert.equal(long.status,'tooLong');
+ const inactive=await c.service.lookup('FIRST','en',()=>false,stale.approvalTicket);assert.equal(inactive.status,'cancelled');
+ c.account(false);
+ const denied=await c.service.lookup('FIRST','en',()=>true,stale.approvalTicket);assert.equal(denied.status,'unavailable');assert.equal(c.requests.length,0);
+ c.account(true);let live=true,release;
+ c.wait(new Promise(r=>release=r));
+ const pending=c.service.lookup('FIRST','en',()=>live);
+ while(!c.requests.length)await new Promise(r=>setTimeout(r,2));
+ live=false;await new Promise(r=>setTimeout(r,130));assert.ok(c.destroyed.length>=1);release();
+ assert.equal((await pending).status,'cancelled');
+ c.change(undefined);assert.equal((await c.service.lookup('FIRST','en',()=>true)).status,'unconfigured');assert.equal(c.requests.length,1);
 });

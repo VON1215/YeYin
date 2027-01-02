@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {

@@ -1,3 +1,4 @@
+import { shelfImportResultText, shelfImportProgressText } from '../entry/src/main/ets/service/AppLanguage.ts';
 import * as quality from '../entry/src/main/ets/model/CoverQuality.ts';
 import {REIMPORT_BATCH_SIZE,REIMPORT_PROOF_MS,ShelfImportControl,ShelfImportLookahead} from '../entry/src/main/ets/service/ShelfImport.ts';
 import * as formats from '../entry/src/main/ets/model/BookFormats.ts';
@@ -100,7 +101,7 @@ test('R3 repeat of an unchanged visible, current same-source book preserves prog
 test('R3 actual import loop cancellation publishes successfully processed items exactly once',async()=>{
  const source=method(index,'  private async importPlan(','  private async importFiles(');
  let h,now=0,imports=0,refreshes=0;const messages=[];
- const context={REIMPORT_BATCH_SIZE,REIMPORT_PROOF_MS,ShelfImportControl,ShelfImportLookahead,Date:class extends Date{static now(){return now}},console:{info(){},warn(){}},Library:{import:async()=>{imports++;now+=900;if(imports===3)h.cancelled=true;return{id:'fixture'+imports}}}};
+ const context={shelfImportResultText,shelfImportProgressText,REIMPORT_BATCH_SIZE,REIMPORT_PROOF_MS,ShelfImportControl,ShelfImportLookahead,Date:class extends Date{static now(){return now}},console:{info(){},warn(){}},Library:{import:async()=>{imports++;now+=900;if(imports===3)h.cancelled=true;return{id:'fixture'+imports}}}};
  vm.runInNewContext(stripTypeScriptTypes('class Harness{'+source+'};globalThis.Harness=Harness;'),context);h=new context.Harness();
  Object.assign(h,{busy:false,cancelled:false,groups:[],status:'',reload:async()=>{refreshes++;return true;},toast:message=>messages.push(message)});
  await h.importPlan(Array.from({length:10},(_,i)=>({uri:'fixture'+i+'.txt',sourceRoot:'',folderName:''})),false);

@@ -32,7 +32,7 @@ test('sort sits immediately before analysis; dedicated sort list persists only d
  assert.match(panel,/Library\.setSetting\('roleDisplayOrder:' \+ id, JSON\.stringify\(next\)\)/);
  assert.match(panel,/Library\.readSettingsPreference\('roleDisplayOrder:' \+ id/);
  assert.doesNotMatch(panel,/listeningAiAnalysisResult/);
- assert.match(panel,/if \(this\.previewPlaying\) \{\s*Text\('AI生成'\)/);
+ assert.match(panel,/if \(this\.previewPlaying\) \{\s*Text\(appUiText\('AI生成', this\.appUiLanguage\)\)/);
 });
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
@@ -40,7 +40,7 @@ test('real sort handler persists a book-local preference and changes rows only a
  const a=panel.indexOf('  private async moveRoleCard('),b=panel.indexOf('  private startEdit(',a);
  const writes=[],moves=[],replacements=[],toasts=[];
  let fail=false, release;
- const context={normalizeListeningRoleOrder,moveListeningRoleOrder,listeningRoleRows,Library:{async setSetting(key,value){
+ const context={appUiText:v=>v,normalizeListeningRoleOrder,moveListeningRoleOrder,listeningRoleRows,Library:{async setSetting(key,value){
   writes.push([key,JSON.parse(value)]);if(fail)throw Error('write failed');await new Promise(r=>{release=r});
  }}};
  vm.runInNewContext(stripTypeScriptTypes('class Panel {'+panel.slice(a,b)+'};globalThis.Panel=Panel;'),context);

@@ -1,3 +1,4 @@
+import { simplifiedUiText } from './ui-contract-source.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ function method(name){
 }
 function harness(){
  const writes=[],scroll=[],jumps=[],dialogs=[];
- const ctx={BOOKMARK_PAGE_SENTENCE_KEY:'bookmarkPageSentenceStart',DirectoryScrollPosition,directoryPositionIndex,tocEntryContainsChapter,LengthMetrics:{vp:v=>v},ScrollAlign:{START:1},
+ const ctx={appUiText:simplifiedUiText,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,BOOKMARK_PAGE_SENTENCE_KEY:'bookmarkPageSentenceStart',DirectoryScrollPosition,directoryPositionIndex,tocEntryContainsChapter,LengthMetrics:{vp:v=>v},ScrollAlign:{START:1},
    DIRECTORY_MENU_MS:120,Curve:{FastOutSlowIn:1},$r:x=>x,
    Library:{readSettingsPreference:async()=> 'false',deleteMark:async id=>writes.push(['mark',id]),deleteNote:async id=>writes.push(['note',id]),
      marks:async()=>r.marks.filter(item=>!writes.some(write=>write[0]==='mark'&&write[1]===item.id)),notes:async()=>r.notes.filter(item=>!writes.some(write=>write[0]==='note'&&write[1]===item.id)),mark:async(book,quote)=>writes.push(['mark-add',book.id,quote])}};
@@ -102,7 +103,7 @@ test('reader destructive confirmation uses the existing reading-record prompt ex
  const records=readFileSync(new URL('../entry/src/main/ets/pages/ReadingRecords.ets',import.meta.url),'utf8');
  const match=records.match(/getPromptAction\(\)\.showDialog\((\{[\s\S]*?\n\s*\})\);/);assert.ok(match);
  for(const name of ['书签','笔记']){
-   const reference=vm.runInNewContext('('+match[1]+')',{name,$r:x=>x});
+   const reference=vm.runInNewContext('('+match[1]+')',{name,$r:x=>x,appUiText:simplifiedUiText,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined});
    assert.equal(await r.confirmDirectoryDelete(name),false);
    assert.deepEqual(JSON.parse(JSON.stringify(dialogs.at(-1))),JSON.parse(JSON.stringify(reference)));
  }

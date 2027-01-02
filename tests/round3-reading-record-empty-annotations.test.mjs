@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 const source=readFileSync(new URL('../entry/src/main/ets/pages/ReadingRecords.ets',import.meta.url),'utf8');
 const details=source.slice(source.indexOf('@Builder annotationDetails('),source.indexOf('@Builder emptyView('));
 test('R3 empty bookmark or note panel centres its label in exactly the normal remaining content area',()=>{

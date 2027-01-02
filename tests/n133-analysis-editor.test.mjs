@@ -43,7 +43,7 @@ test('N133: editing keeps the stored key private and never prefills it into the 
   assert.ok(!analysis.includes('已保存（输入新密钥可替换）'), 'the old misleading placeholder is gone');
 
   const input = lineOf(analysis, "id('analysisKey')");
-  assert.ok(input.includes('TextInput({ text: this.credential, placeholder: this.keyPlaceholder() })'));
+  assert.ok(input.includes('TextInput({ text: this.credential, placeholder: appUiText(this.keyPlaceholder(), this.appUiLanguage) })'));
   assert.ok(input.includes('this.creating && this.keyVisible ? InputType.Normal : InputType.Password'));
   const eye = lineOf(analysis, "id('analysisKeyVisibility')");
   assert.ok(eye.includes('if (this.creating) {'), 'only a brand-new profile can reveal a typed key');
@@ -87,7 +87,7 @@ test('N133: changing provider or base clears the in-memory key and requires a fr
 
 test('N133: detached edits show an explicit re-entry hint and only block when an old key actually existed', () => {
   const editor = methodBlock(analysis, '@Builder editorForm(', 'build() {');
-  assert.ok(editor.includes('if (!this.creating && this.keyDetached && this.keyStored) { Text(this.keyChangeMessage()).id(\'analysisKeyHint\')'));
+  assert.ok(editor.includes('if (!this.creating && this.keyDetached && this.keyStored) { Text(appUiText(this.keyChangeMessage(), this.appUiLanguage)).id(\'analysisKeyHint\')'));
   assert.ok(editor.includes("this.field('API Key')"));
   const message = methodBlock(analysis, 'private keyChangeMessage(): string {', 'private detachKey()');
   assert.ok(message.includes("'接口类型或服务地址已变更，请重新输入 API Key'"));

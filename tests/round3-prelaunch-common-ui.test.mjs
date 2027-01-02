@@ -42,7 +42,7 @@ test('fixed-sample voice preview does not request private-text consent and stale
 });
 test('voice editor keeps one reachable save action and a separately scrollable validation message',()=>{
  const source=src('VoiceManager');
- const editor=source.slice(source.indexOf('@Builder editor()'),source.indexOf('  build()'));
+ const editor=source.slice(source.indexOf('@Builder editor()'),source.indexOf('@Builder voiceCard('));
  const formStart=editor.indexOf('Scroll()');
  const formEnd=editor.indexOf('constraintSize({ maxHeight: this.voiceEditorBodyMaxHeight() })');
  const error=editor.indexOf(".id('voiceEditError')");
@@ -57,5 +57,5 @@ test('voice editor keeps one reachable save action and a separately scrollable v
  assert.match(errorBody,/constraintSize\(\{ maxHeight: 84 \}\)/);
  assert.doesNotMatch(errorBody,/maxLines\(|TextOverflow.Ellipsis/);
  assert.match(source,/\.bindSheet\(\$\$this.editVisible, this.editor\(\), \{ height: SheetSize.FIT_CONTENT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE/);
- assert.match(source,/onWillDismiss: \(action: DismissSheetAction\): void => \{ if \(!this.editSaving\) \{ action.dismiss\(\); \} \}/);
+ assert.match(source,/onWillDismiss: \(action: DismissSheetAction\): void => \{ if \(!this.editSaving\) \{ this.editVisible = false; action.dismiss\(\); \} \}/);
 });

@@ -1,3 +1,5 @@
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
+import { feedbackFormUrl } from '../model/FeedbackForm';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { privacyManager } from '@kit.AppGalleryKit';
@@ -132,7 +134,7 @@ export struct AboutContent {
     if (this.disposed || !this.pageShown || this.section !== '' || this.communityLinkOpening) { return; }
     this.communityLinkOpening=true;const generation=this.communityLinkGeneration;
     try {
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.t('确认跳转'), message:this.t('即将打开 GitHub 仓库，是否继续？'),
         buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('确认'),color:$r('app.color.app_dialog_positive')}]
       });
@@ -172,14 +174,17 @@ export struct AboutContent {
             Text(this.t('长按插图或漫画图片可保存原图。保存到图库须经系统单次授权，保存到文件由系统选择器授权；应用不索取图库全局读写权限。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
           }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
           Column({ space: 8 }) {
-            Text(this.t('本地词典、网络分析与远程音色')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
-            Text(this.t('长按选中文字仅自动查询设备内置中英词典，不联网发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择的服务，请先确认服务方的数据处理规则。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
+            Text(this.t('云端释义与翻译、网络分析和远程音色')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
+            Text(this.t('云端释义与翻译须先在选字卡片中明确启用。启用后，长按选中的文字会自动发送至当前已配置的模型服务获取释义与翻译，结果由 AI 生成；更换服务或撤回授权后须重新启用。未启用不发送选中文字。使用网络分析或远程音色时，相关分析文字、待合成句子及必要请求参数会发送至你选择的服务，请先确认服务方的数据处理规则。系统音色与本地离线音色不会因合成而向远程语音服务发送正文。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
             Text(this.t('联网能力默认可用。主动测试或使用已选择、配置的服务时，允许必要请求。仅打开设置或保存配置不会自动发送正文。主动点击试听仅发送固定示例文字，不发送书籍正文。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('HTTP兼容仅限单独授权的固定来源，朗读文字明文直连，可能被查看或篡改；可在音色管理撤销。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
           }.padding(16).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
           Column({ space: 8 }) {
             Text(this.t('插件及资源下载')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%')
             Text(this.t('主动使用网络插件时，插件可能向其声明的服务发送必要请求，登录由相应第三方提供，取消登录不影响本地阅读。字体或模型下载会访问相应资源来源。')).fontSize(14).fontColor(this.tv().text).lineHeight(23).width('100%')
+            if (feedbackFormUrl()) {
+              Text(this.t('主动打开问题反馈时，飞书公开表单会接收你自行填写并提交的内容，可能按其规则处理访问网络信息。应用不会附带原书、日志、账号、凭据或设备标识；请勿填写敏感内容。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
+            }
             Text(this.t('华为账号通过系统服务授权；账号授权不代表开启同步。应用内不持久化保存登录凭据，仅保存主动授权后的本地恢复许可，以及系统直接返回账号标识时生成的不可逆摘要，用于验证是否同一账号。无法确认同一账号时，旧华为云自动同步许可不再使用。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('基本阅读和普通听书（含多角色朗读、系统、离线及用户已授权音色）无需华为账号登录。独立试听仍需华为账号登录；使用自行配置的AI分析服务无需华为账号登录。账号状态由系统核验；页音不单独获取手机号或身份证件。退出登录或授权失效停止需账号的功能。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')
             Text(this.t('头像与昵称由系统单独授权，仅用于本次账号资料显示，不加入备份或同步；清除本地授权后立即不再显示。')).fontSize(13).fontColor(this.tv().muted).lineHeight(21).width('100%')

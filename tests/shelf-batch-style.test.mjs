@@ -2,7 +2,7 @@
 // Pure source assertions; no device or native build is involved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 
 const index=readFileSync(new URL('../entry/src/main/ets/pages/Index.ets',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const at=(marker,from=0)=>{const position=index.indexOf(marker,from);assert.ok(position>=0,'missing marker: '+marker);return position;};

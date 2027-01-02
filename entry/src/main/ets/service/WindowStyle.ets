@@ -5,7 +5,7 @@ import { WindowColorQueue, WindowColorState } from '../model/WindowColorQueue';
 export class WindowStyle {
   private static colors: WindowColorQueue = new WindowColorQueue();
   private static awakeQueue: ScreenAwakeQueue = new ScreenAwakeQueue();
-  private static wanted: WindowColorState = { background: '#ffffff', foreground: '#34392e', navigation: '#ffffff', navigationForeground: '#34392e', statusVisible: true };
+  private static wanted: WindowColorState = { background: '#f1f3f5', foreground: '#1a1a1a', navigation: '#f1f3f5', navigationForeground: '#1a1a1a', statusVisible: true, windowBackground: '#f1f3f5' };
   private static statusWindowId: number = -1;
   private static appliedStatusVisible: boolean | undefined = undefined;
   private static statusTopPx: number = 0;

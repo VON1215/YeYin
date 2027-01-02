@@ -422,9 +422,12 @@ export interface GroupMoveCopy {
 }
 
 /** “移动图书到文件夹…”目标选择界面的标题与已选数量/文件夹跳过提示（纯文案，便于测试）。 */
-export function moveGroupCopy(bookCount: number, folderCount: number = 0): GroupMoveCopy {
+export function moveGroupCopy(bookCount: number, folderCount: number = 0, language: string = 'zh-Hans'): GroupMoveCopy {
   const count: number = bookCount > 0 && bookCount < 100000 ? Math.floor(bookCount) : 0;
   const folders: number = folderCount > 0 && folderCount < 100000 ? Math.floor(folderCount) : 0;
+  if (language === 'en') {
+    return { title: 'Move books to folder…', hint: (count > 0 ? 'Selected ' + count + (count === 1 ? ' book' : ' books') : 'Select books to move') + (folders > 0 ? ' · Will skip ' + folders + (folders === 1 ? ' folder' : ' folders') : '') };
+  }
   let hint: string = count > 0 ? '已选 ' + count + ' 本图书' : '请选择要移动的图书';
   if (folders > 0) {
     hint += ' · 文件夹不参与移动，将跳过 ' + folders + ' 个';

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import * as rhythm from '../entry/src/main/ets/service/ShelfRhythm.ts';
 import * as mode from '../entry/src/main/ets/service/ShelfModes.ts';
 import { recentShelfLayout } from '../entry/src/main/ets/service/RecentShelf.ts';

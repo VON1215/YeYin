@@ -10,7 +10,7 @@ function handoff(){
  let now=1,calls=[],timers=new Map(),next=1;
  const methods=section(library,'  static beginReaderOpen(', '  static async prepare(');
  const fields=section(library,'  private static readerOpenSerial','  static context:');
- const c={Date:{now:()=>now},setTimeout(fn){const id=next++;timers.set(id,fn);return id},clearTimeout(id){timers.delete(id)},prepare(id){let resolve,reject;const task=new Promise((y,n)=>{resolve=y;reject=n});calls.push({id,task,resolve,reject});return task}};
+ const c={appUiText:v=>v,Date:{now:()=>now},setTimeout(fn){const id=next++;timers.set(id,fn);return id},clearTimeout(id){timers.delete(id)},prepare(id){let resolve,reject;const task=new Promise((y,n)=>{resolve=y;reject=n});calls.push({id,task,resolve,reject});return task}};
  vm.runInNewContext(stripTypeScriptTypes('class Library{'+fields+methods+'static prepare(id){return prepare(id)}}globalThis.Library=Library;'),c);
  return {L:c.Library,calls,expire:(ms=>{now+=ms;for(const fn of [...timers.values()])fn()})};
 }
@@ -29,7 +29,7 @@ test('R3 direct entry, expired, cancelled, rapid switch and rejected preparation
  L.beginReaderOpen('a');const different=L.consumeReaderOpen('z');assert.equal(calls.at(-1).id,'z');calls.at(-1).resolve('z');await different;
 });
 test('R3 Index only begins clicked non-folder book, blocks duplicate taps and unwinds failed routes before retry',async()=>{
- const events=[];const autoUpdates=[];let reject;const c={Library:{current:{id:'previous'},beginReaderOpen(id){events.push('begin:'+id);return 3},cancelReaderOpen(token){events.push('cancel:'+token)}},pushUrl(){events.push('route');return new Promise((_,no)=>{reject=no})}};
+ const events=[];const autoUpdates=[];let reject;const c={appUiText:v=>v,Library:{current:{id:'previous'},beginReaderOpen(id){events.push('begin:'+id);return 3},cancelReaderOpen(token){events.push('cancel:'+token)}},pushUrl(){events.push('route');return new Promise((_,no)=>{reject=no})}};
  const methods=section(index,'  private open(book: Book): void {','  private openRecent(): void {');
  vm.runInNewContext(stripTypeScriptTypes('class H{'+methods+'}globalThis.H=H;'),c);
  const h=new c.H();Object.assign(h,{foreground:true,latestShelfBook:b=>b,openingReader:false,folderMotion:'idle',queryController:{stopEditing(){}},route:{active:()=>true,push:c.pushUrl},openFolderWithMotion:b=>events.push('folder:'+b.id),toast:()=>events.push('toast'),updateAutoSyncVisibility(){autoUpdates.push(this.openingReader)}});

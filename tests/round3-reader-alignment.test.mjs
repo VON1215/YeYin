@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import * as typography from '../entry/src/main/ets/model/ReaderTypography.ts';
 import * as panel from '../entry/src/main/ets/model/ReaderPanelLayout.ts';
 import * as overlay from '../entry/src/main/ets/model/ReaderOverlayLayout.ts';
@@ -32,7 +32,7 @@ test('actual controls share aligned columns, with current font single-line cente
  assert.match(font,/\.textAlign\(TextAlign\.Center\)/);
  assert.match(font,/\.fontFamily\(this\.renderFontFamily\(\)\)/);
  assert.doesNotMatch(font,/TextOverflow\.Ellipsis/);
- assert.match(reader,/Text\(label\)[^\n]*\.width\(kind === 0 \? this\.styleRowLabelWidth\(\) : READER_STYLE_LABEL_WIDTH\)/);
+ assert.match(reader,/Text\(appUiText\(label, this.appUiLanguage\)\)[^\n]*\.width\(kind === 0 \? this\.styleRowLabelWidth\(\) : READER_STYLE_LABEL_WIDTH\)/);
  for(const label of ['字体','排版','背景'])assert.match(reader,new RegExp("Text\\('"+label+"'\\)[^\\n]*\\.width\\(this\\.styleRowLabelWidth\\(\\)\\)"));
  assert.deepEqual(typography.READER_STYLE_PRESET_LINES.map(lines=>lines.length),[4,3,2]);
  assert.deepEqual([0,1,2].map(typography.readerPresetIconLineSpace),[3,4,5]);

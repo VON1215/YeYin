@@ -1,3 +1,7 @@
+import { appUiText } from '../service/AppUiText';
+import { ReaderSelectionIntent, ReaderSelectionPlacement, readerSelectionPlacement, readerNativeSelectionRange } from '../model/ReaderSelectionIntent';
+import { text as graphicsText } from '@kit.ArkGraphics2D';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { ImageLocalSave, ImageSaveSource } from '../service/ImageLocalSave';
 import { InlineImagePreview } from '../components/InlineImagePreview';
 import { BookmarkPreviewLoader } from '../service/BookmarkPreviewLoader';
@@ -23,12 +27,12 @@ import { AppIcon } from '../components/AppIcon';
 import { ListeningPanel } from '../components/ListeningPanel';
 import { ReaderPageCurl } from '../components/ReaderPageCurl';
 import { image } from '@kit.ImageKit';
-import { LengthMetrics, KeyboardAvoidMode as PageKeyboardAvoidMode } from '@kit.ArkUI';
+import { AnimatorResult, FrameCallback, LengthMetrics, KeyboardAvoidMode as PageKeyboardAvoidMode } from '@kit.ArkUI';
 import { pasteboard, deviceInfo } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
-import { Dictionary } from '../service/Dictionary';
-import { DictionaryEntry, dictionaryPinyinLabel } from '../service/DictionaryIndex';
+import { CloudSelectionDictionary } from '../service/CloudSelectionDictionary';
+import { CLOUD_SELECTION_DEBOUNCE_MS, CLOUD_SELECTION_MAX, CloudSelectionEntry, cloudSelectionInput } from '../model/CloudSelectionDictionary';
 import { i18n } from '@kit.LocalizationKit';
 import { localizeText, normalizeUiLanguage } from '../service/AppLanguage';
 import { manualReplacement, replaceText, ReplacementRule } from '../service/Replacements';
@@ -53,7 +57,7 @@ import { searchSuggestionTerms } from '../service/SearchSuggestions';
 import { PageTurnState, pageTurnEnd, pageTurnShadowEnd, pageTurnShadowStart, pageTurnFrame, pageTurnMotionPlan, pageTurnIncomingOnTop, pageTurnDragDirection, pageTurnProgress } from '../model/PageTurn';
 import { listeningPanelHeight } from '../model/ListeningPanelLayout';
 import { SCREEN_TIMEOUT_DEFAULT, normalizeScreenTimeout } from '../model/ScreenTimeout';
-import { READER_IMAGE_DIRECTORY, READER_IMAGE_INK, READER_IMAGE_MAX_BYTES, READER_IMAGE_SCRIM, READER_IMAGE_WINDOW_BG, READER_PURE_THEMES, READER_TEXTURE_THEMES, readerBackgroundAbsolutePath, readerBackgroundFileName, readerBackgroundStoredPath, readerThemeColor, readerPreferredPaper, readerThemeForAppearance, readerThemeIsCustom, readerThemeIsDark, readerThemePalette, readerThemeTransitionDuration, readerTextureKey } from '../model/ReaderTheme';
+import { READER_IMAGE_DIRECTORY, READER_IMAGE_INK, READER_IMAGE_MAX_BYTES, READER_IMAGE_SCRIM, READER_IMAGE_WINDOW_BG, READER_PURE_THEMES, READER_TEXTURE_THEMES, readerBackgroundAbsolutePath, readerBackgroundFileName, readerBackgroundStoredPath, readerThemeColor, readerPreferredPaper, readerThemeForAppearance, readerThemeIsCustom, readerThemeIsDark, readerThemePalette, readerThemeTransitionDuration, readerTextureIsFullPage, readerTextureKey } from '../model/ReaderTheme';
 import { normalizeReaderHex } from '../model/HsvColorLayout';
 import { contrastRatio, speechHighlightBackground, speechHighlightInk } from '../model/ColorContrast';
 import { APP_THEME_DEFAULT, APP_UI_THEME_KEY, AppThemeTokens, appThemeFor, ensureThemeContrast, scrimOver, iconTintMatrix } from '../model/AppTheme';
@@ -65,8 +69,14 @@ import { EpubVisualResume, epubVisualResumeKey, captureEpubVisualResume, parseEp
 import { AppRouteName, AppRouteParams, AppRoutePort, BoundAppRoute, validateAppRoute } from '../navigation/AppRoutePort';
 class ChapterPages { paragraphs: string[] = []; anchors: number[][] = []; pages: ReadingPage[] = []; diskRestored: boolean = false; memoryRestored: boolean = false; cacheDependencies: string[] = []; geometryKey: string = ''; headingParagraph: number = -1; measureCalls: number = 0; }
 const richOpenMemory = new RichOpenMemory<ChapterPages>();
+class ReaderSelectionCleanupFrame extends FrameCallback {
+  private run: () => void;
+  constructor(run: () => void) { super(); this.run = run; }
+  onFrame(_frameTimeInNano: number): void { this.run(); }
+}
 @Component
 export struct ReaderBody {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   route: AppRoutePort = new BoundAppRoute({
     active: (): boolean => false,
     push: async (_name: AppRouteName, _params: AppRouteParams): Promise<void> => { throw new Error('Reader route unavailable'); },
@@ -125,7 +135,9 @@ export struct ReaderBody {
   @State noteSaving: boolean = false;
   private editorClosePrompt: boolean = false;
   @State selectedText: string = '';
-  @State definitions: DictionaryEntry[] = [];
+  @State selectionCloudEntry: CloudSelectionEntry | undefined = undefined;
+  @State selectionCloudApprovalTicket: string = '';
+  @State selectionCloudOrigin: string = '';
   @State selectionStatus: string = '';
   @State selectionLanguage: string = 'zh-Hans';
   @State @Watch('onReaderOverlayChanged') showReplace: boolean = false;
@@ -226,7 +238,8 @@ export struct ReaderBody {
   @State dragFraction: number = 0;
   private gestureAxis: number = 0;
   private turnDragFraction: number = 0;
-  private curlFrameTimer: number = -1;
+  private curlAnimator: AnimatorResult | undefined = undefined;
+  private curlAnimationSequence: number = 0;
   @State tocCollapsed: string[] = [];
   private tocPersistGeneration: number = 0;
   private tocSource: ListSource<EpubTocEntry> = new ListSource();
@@ -303,6 +316,7 @@ export struct ReaderBody {
   private resizeTimer: number = -1;
   private chapterGeometryTimer: number = -1;
   private dictionaryTimer: number = -1;
+  private selectionLookupInFlight: number = -1;
   private selectionGeneration: number = 0;
   private progressSeekDragging: boolean = false;
   private progressSeekTimer: number = -1;
@@ -323,6 +337,14 @@ export struct ReaderBody {
   private selectedCharacter: number = 0;
   private textControllers: Map<string, TextController> = new Map();
   private activeTextController?: TextController;
+  private selectionIntent: ReaderSelectionIntent = new ReaderSelectionIntent();
+  private selectionRejectSerial: number = 0;
+  private selectionPendingRejects: Map<string, number> = new Map();
+  private selectionTouchWindowY: number = -1;
+  private selectionRangeKey: string = '';
+  private selectionRangeStart: number = -1;
+  private selectionRangeEnd: number = -1;
+  @State selectionPlacement: ReaderSelectionPlacement = new ReaderSelectionPlacement(true, 6, 260, false);
   private tabs: SwiperController = new SwiperController();
   // Independent List controllers and stable row positions survive the floating
   // directory being destroyed by navigation; they never affect reading geometry.
@@ -336,6 +358,7 @@ export struct ReaderBody {
   private suppressTapUntil: number = 0;
   private epubLinkRequest: number = 0;
   private turnDirection: number = 0;
+  // Active native turn sequence (-1 when idle), not a wall-clock timer.
   private animationTimer: number = -1;
   private animationSequence: number = 0;
   private listeningTimer: number = -1;
@@ -581,7 +604,7 @@ export struct ReaderBody {
       this.bookSettingsNavigationPending = true;
       this.route.push('Settings', { section: 'reader' }).catch((): void => {
         this.bookSettingsNavigationPending = false;
-        if (this.pageVisible) { this.toast('无法打开书籍设置'); }
+        if (this.pageVisible) { this.toast(appUiText('无法打开书籍设置', this.appUiLanguage)); }
       });
     } else if (action === 'replacement') {
       this.clearReaderPrimaryFlags(); this.controls = false; this.applyWindowStyle();
@@ -702,9 +725,9 @@ export struct ReaderBody {
     }
     catch (e) { this.toast((e as Error).message); } finally { this.replacementSaving = false; }
   }
-  private hideReaderPage(): void { this.inlineZoomUri=''; this.pageVisible = false; this.stopReaderViewportObserver(); if (this.chapterGeometryTimer >= 0) { clearTimeout(this.chapterGeometryTimer); this.chapterGeometryTimer = -1; } this.readerPreferenceEpoch++; this.bookmarkPreviewLoader?.cancel(); this.visibleBookmarkPreviewKeys?.clear(); this.cancelProgressSeek(); this.cancelSearchGeometryHold(); this.selectionGeneration++; if (this.dictionaryTimer >= 0) { clearTimeout(this.dictionaryTimer); this.dictionaryTimer = -1; } this.cancelStatusGeometryHold(); this.moreHandoff.cancel(); this.replacementSheetFlow = false; this.replacementToolbarFlow = false; this.pageVisible = false; this.pauseReadingTime(); this.persistCounts(true); this.cancelSearch(); this.volumeKeys.disable(); this.save(); this.clearListeningTimer(); this.clearListenPulse(); this.releasePageCurl(); this.dragBlocks = []; this.dragDirection = 0; this.dragFraction = 0; this.releaseReaderSpeechCallbacks(); if (this.awakeTimer >= 0) { clearTimeout(this.awakeTimer); } WindowStyle.awake(false); }
+  private hideReaderPage(): void { this.inlineZoomUri=''; this.pageVisible = false; this.stopReaderViewportObserver(); if (this.chapterGeometryTimer >= 0) { clearTimeout(this.chapterGeometryTimer); this.chapterGeometryTimer = -1; } this.readerPreferenceEpoch++; this.bookmarkPreviewLoader?.cancel(); this.visibleBookmarkPreviewKeys?.clear(); this.cancelProgressSeek(); this.cancelSearchGeometryHold(); this.selectionIntent.reset(); this.selectionPendingRejects.clear(); this.selectionTouchWindowY = -1; this.selectionActive = false; this.hasSelection = false; this.selectionCloudEntry = undefined; this.selectionCloudApprovalTicket = ''; this.selectionCloudOrigin = ''; this.selectionGeneration++; if (this.dictionaryTimer >= 0) { clearTimeout(this.dictionaryTimer); this.dictionaryTimer = -1; } this.cancelStatusGeometryHold(); this.moreHandoff.cancel(); this.replacementSheetFlow = false; this.replacementToolbarFlow = false; this.pageVisible = false; this.pauseReadingTime(); this.persistCounts(true); this.cancelSearch(); this.volumeKeys.disable(); this.save(); this.clearListeningTimer(); this.clearListenPulse(); this.animationSequence++; this.animationTimer = -1; this.previousBlocks = []; this.previousShade = 0; this.curlGutterShade = 0; this.releasePageCurl(); this.dragBlocks = []; this.dragDirection = 0; this.dragFraction = 0; this.releaseReaderSpeechCallbacks(); if (this.awakeTimer >= 0) { clearTimeout(this.awakeTimer); } WindowStyle.awake(false); }
   private releaseReaderSpeechCallbacks(): void { if (Speech.onChange === this.readerSpeechChangeHandler) { Speech.onChange = undefined; } if (Speech.onPosition === this.readerSpeechPositionHandler) { Speech.onPosition = undefined; } this.readerSpeechChangeHandler = undefined; this.readerSpeechPositionHandler = undefined; }
-  aboutToDisappear(): void { this.inlineZoomUri=''; this.bookmarkPreviewLoader?.cancel(); this.visibleBookmarkPreviewKeys?.clear(); const wasVisible = this.pageVisible; this.route.setBackHandler(undefined); this.releaseReaderSpeechCallbacks(); this.pageVisible = false; this.stopReaderViewportObserver(); if (this.chapterGeometryTimer >= 0) { clearTimeout(this.chapterGeometryTimer); this.chapterGeometryTimer = -1; } this.cancelProgressSeek(); this.cancelSearch(); this.cancelSearchGeometryHold(); this.cancelStatusGeometryHold(); this.readerDisposed = true; this.pendingListen = false; this.moreHandoff.cancel(); this.replacementSheetFlow = false; this.replacementToolbarFlow = false; this.pageVisible = false; this.pauseReadingTime(); this.persistCounts(true); this.volumeKeys.disable(); this.generation++; this.layoutGeneration++; this.selectionGeneration++; this.save(); this.clearListeningTimer(); this.clearListenPulse(); this.releasePageCurl(); this.dragBlocks = []; this.dragDirection = 0; this.dragFraction = 0; if (this.resizeTimer >= 0) { clearTimeout(this.resizeTimer); } if (this.dictionaryTimer >= 0) { clearTimeout(this.dictionaryTimer); } if (this.awakeTimer >= 0) { clearTimeout(this.awakeTimer); } if (this.animationTimer >= 0) { clearTimeout(this.animationTimer); } if (this.searchFocusTimer >= 0) { clearTimeout(this.searchFocusTimer); this.searchFocusTimer = -1; } if (wasVisible) { WindowStyle.awake(false); } }
+  aboutToDisappear(): void { this.inlineZoomUri=''; this.bookmarkPreviewLoader?.cancel(); this.visibleBookmarkPreviewKeys?.clear(); const wasVisible = this.pageVisible; this.route.setBackHandler(undefined); this.releaseReaderSpeechCallbacks(); this.pageVisible = false; this.stopReaderViewportObserver(); if (this.chapterGeometryTimer >= 0) { clearTimeout(this.chapterGeometryTimer); this.chapterGeometryTimer = -1; } this.cancelProgressSeek(); this.cancelSearch(); this.cancelSearchGeometryHold(); this.cancelStatusGeometryHold(); this.readerDisposed = true; this.pendingListen = false; this.moreHandoff.cancel(); this.replacementSheetFlow = false; this.replacementToolbarFlow = false; this.pageVisible = false; this.pauseReadingTime(); this.persistCounts(true); this.volumeKeys.disable(); this.generation++; this.layoutGeneration++; this.selectionIntent.reset(); this.selectionPendingRejects.clear(); this.selectionTouchWindowY = -1; this.selectionActive = false; this.hasSelection = false; this.selectionCloudEntry = undefined; this.selectionCloudApprovalTicket = ''; this.selectionCloudOrigin = ''; this.selectionGeneration++; this.save(); this.clearListeningTimer(); this.clearListenPulse(); this.animationSequence++; this.animationTimer = -1; this.previousBlocks = []; this.previousShade = 0; this.curlGutterShade = 0; this.releasePageCurl(); this.dragBlocks = []; this.dragDirection = 0; this.dragFraction = 0; if (this.resizeTimer >= 0) { clearTimeout(this.resizeTimer); } if (this.dictionaryTimer >= 0) { clearTimeout(this.dictionaryTimer); } if (this.awakeTimer >= 0) { clearTimeout(this.awakeTimer); }  if (this.searchFocusTimer >= 0) { clearTimeout(this.searchFocusTimer); this.searchFocusTimer = -1; } if (wasVisible) { WindowStyle.awake(false); } }
   private consumeReaderBack(): boolean {
     if (this.exitingReaderRoute) { return true; }
     if(this.inlineZoomUri){this.closeInlineZoom();return true;}
@@ -803,7 +826,7 @@ export struct ReaderBody {
     });
     this.appearanceSwitchTail = task.catch(() => {});
     task.catch((): void => {
-      if (!this.readerDisposed && this.appearanceRequestId === request) { this.toast('主题偏好未保存，请重试'); }
+      if (!this.readerDisposed && this.appearanceRequestId === request) { this.toast(appUiText('主题偏好未保存，请重试', this.appUiLanguage)); }
     }).finally((): void => {
       if (this.appearanceRequestId === request) { this.appearanceRequestTarget = ''; }
     });
@@ -841,8 +864,8 @@ export struct ReaderBody {
   private searchGoldDisabledColor(): string { return this.tv().muted; }
   @Builder panelHeader(title: string, close: () => void) {
     Row() {
-      Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
-      Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), y: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('关闭' + title).onClick(close)
+      Text(appUiText(title, this.appUiLanguage)).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
+      Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), y: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('关闭', this.appUiLanguage) + appUiText(title, this.appUiLanguage)).onClick(close)
     }.width('100%').height(40)
   }
   private updateReaderNativeViewport(widthPx: number, heightPx: number, keyboardPx: number): void {
@@ -1038,7 +1061,7 @@ export struct ReaderBody {
       let session: Book | undefined = Speech.sessionBook();
       if (!session) { try { session = await Library.find(activeId); } catch (_) {} }
       if (!this.pageVisible || this.readerDisposed || epoch !== this.readerPreferenceEpoch || Speech.activeBookId !== activeId) { return; }
-      if (!session) { this.toast('听书会话暂不可用，请先停止'); return; }
+      if (!session) { this.toast(appUiText('听书会话暂不可用，请先停止', this.appUiLanguage)); return; }
       target = JSON.parse(JSON.stringify(session)) as Book;
     }
     try { await Speech.toggle(target); } catch (e) { this.toast((e as Error).message); }
@@ -1059,7 +1082,7 @@ export struct ReaderBody {
       const session: Book | undefined = Speech.sessionBook();
       this.pendingPlayerAnchor = session ? JSON.parse(JSON.stringify(session)) as Book : undefined;
       if (!Speech.playing) { this.toggleAuthorizedSpeech().catch((): void => {}); }
-      try { await this.openPlayerFromFloating(); } catch (_) { this.toast('暂时无法打开听书界面，请稍后重试'); }
+      try { await this.openPlayerFromFloating(); } catch (_) { this.toast(appUiText('暂时无法打开听书界面，请稍后重试', this.appUiLanguage)); }
       this.speechOpening = false; this.openingPlayer = false;
       return;
     }
@@ -1072,7 +1095,7 @@ export struct ReaderBody {
     Library.copyAccountReadingOwner(this.book, target);
     Speech.start(target,true).catch((error: Error): void => {
       startError = (error as Error).message || '请稍后重试';
-      this.toast('无法开始朗读：' + startError);
+      this.toast(appUiText('无法开始朗读：', this.appUiLanguage) + startError);
     });
     for (let attempt = 0; attempt < 80 && !Speech.activeBookId && !startError && this.pageVisible; attempt++) {
       await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 50); });
@@ -1084,13 +1107,13 @@ export struct ReaderBody {
     }
     if (Speech.activeBookId !== this.book.id) {
       this.speechOpening = false; this.openingPlayer = false;
-      if (!startError) { this.toast('无法开始朗读，请稍后重试'); }
+      if (!startError) { this.toast(appUiText('无法开始朗读，请稍后重试', this.appUiLanguage)); }
       return;
     }
     try {
       await this.openPlayerFromFloating();
     } catch (_) {
-      this.toast('暂时无法打开听书界面，请稍后重试');
+      this.toast(appUiText('暂时无法打开听书界面，请稍后重试', this.appUiLanguage));
       this.openingPlayer = false;
     }
     this.speechOpening = false;
@@ -1113,7 +1136,7 @@ export struct ReaderBody {
         }
       }
     } catch (e) {
-      this.toast('停止朗读失败：' + ((e as Error).message || '请稍后重试'));
+      this.toast(appUiText('停止朗读失败：', this.appUiLanguage) + ((e as Error).message || '请稍后重试'));
     }
   }
   private async handleFloatingListen(): Promise<void> {
@@ -1184,22 +1207,22 @@ export struct ReaderBody {
   private listeningProgressLabel(): string {
     const session = this.isSpeechSession() ? Speech.sessionBook() : undefined;
     const chapters = session?.chapters.length || this.book.chapters.length; if (!chapters) { return '暂无可听章节'; }
-    return '第 ' + (this.listeningChapterIndex() + 1) + ' / ' + chapters + ' 章';
+    return appUiText('第 {index} / {total} 章', this.appUiLanguage).replace('{index}', String(this.listeningChapterIndex() + 1)).replace('{total}', String(chapters));
   }
   private listeningDurationLabel(ms: number): string {
     const seconds = Math.max(0, Math.floor(ms / 1000)); if (seconds < 1) { return ''; }
-    if (seconds < 60) { return seconds + ' 秒'; }
-    const minutes = Math.floor(seconds / 60); if (minutes < 60) { return minutes + ' 分钟'; }
+    if (seconds < 60) { return seconds + appUiText(' 秒', this.appUiLanguage); }
+    const minutes = Math.floor(seconds / 60); if (minutes < 60) { return minutes + appUiText(' 分钟', this.appUiLanguage); }
     const hours = Math.floor(minutes / 60); const rest = minutes % 60;
-    return rest > 0 ? hours + ' 小时 ' + rest + ' 分钟' : hours + ' 小时';
+    return rest > 0 ? hours + appUiText(' 小时 ', this.appUiLanguage) + rest + appUiText(' 分钟', this.appUiLanguage) : hours + appUiText(' 小时', this.appUiLanguage);
   }
   private listeningMeta(): string {
     const parts: string[] = [this.listeningProgressLabel()];
     const total = this.listeningTotalMs();
-    if (total >= 1000) { parts.push('已听 ' + this.listeningDurationLabel(total)); }
+    if (total >= 1000) { parts.push(appUiText('已听 ', this.appUiLanguage) + this.listeningDurationLabel(total)); }
     return parts.join(' · ');
   }
-  private floatingTitle(): string { if (this.isSpeechSession()) { return this.sessionTitle || (Speech.activeBookId === this.book.id ? this.book.title : '') || '听书会话'; } return this.book.title || '当前书籍'; }
+  private floatingTitle(): string { if (this.isSpeechSession()) { return this.sessionTitle || (Speech.activeBookId === this.book.id ? this.book.title : '') || appUiText('听书会话', this.appUiLanguage); } return this.book.title || appUiText('当前书籍', this.appUiLanguage); }
   private floatingToggleLabel(): string { return this.sessionPlaying ? '暂停' : this.isSpeechSession() ? '继续' : '开始'; }
   private async openPlayerFromFloating(): Promise<void> {
     const pending: Book | undefined = this.pendingPlayerAnchor;
@@ -1225,7 +1248,7 @@ export struct ReaderBody {
     if (!this.pageVisible || this.readerDisposed) { return; }
     const session = this.isSpeechSession() ? Speech.sessionBook() : undefined;
     const source = session && session.id !== this.book.id ? session : this.book;
-    Speech.skipSentence(JSON.parse(JSON.stringify(source)) as Book, direction).catch((error: Error): void => { this.toast('切换句子失败：' + (error.message || '请稍后重试')); });
+    Speech.skipSentence(JSON.parse(JSON.stringify(source)) as Book, direction).catch((error: Error): void => { this.toast(appUiText('切换句子失败：', this.appUiLanguage) + (error.message || '请稍后重试')); });
   }
   private sameSpeechSource(session: Book | undefined): boolean {
     return !!session && Speech.activeBookId===this.book.id && session.id===this.book.id &&
@@ -1781,10 +1804,10 @@ export struct ReaderBody {
     try {
       const target = await BookTasks.link(this.book, chapter, href);
       if (request !== this.epubLinkRequest || generation !== this.generation || !this.pageVisible || bookId !== this.book.id) { return; }
-      if (!target) { this.toast('本书未收录这个目录目标'); return; }
+      if (!target) { this.toast(appUiText('本书未收录这个目录目标', this.appUiLanguage)); return; }
       this.pauseBackground(); this.controls = false; this.navigateChapter(target.chapter, target.paragraph, target.character);
     } catch (_) {
-      if (request === this.epubLinkRequest && generation === this.generation && this.pageVisible) { this.toast('目录跳转暂时失败，请重试'); }
+      if (request === this.epubLinkRequest && generation === this.generation && this.pageVisible) { this.toast(appUiText('目录跳转暂时失败，请重试', this.appUiLanguage)); }
     }
   }
   private displayChapter(index: number, entry: ChapterPages, paragraph: number, character: number, last: boolean, localPage: number = -1, preferText: boolean = false): void {
@@ -2004,7 +2027,7 @@ export struct ReaderBody {
     const motion = pageTurnMotionPlan(this.pageAnimation, interrupted);
     const animate = this.pageAnimation !== 'scroll' && motion.durationMs > 0 && this.turnDirection !== 0 && this.blocks.length > 0 && this.pageFontSize === this.fontSize;
     const oldGap = this.bottomGap;
-    if (interrupted) { clearTimeout(this.animationTimer); this.animationTimer = -1; }
+    if (interrupted) { this.animationTimer = -1; }
     const dragProgress = this.turnDragFraction;
     this.turnDragFraction = 0;
     if (this.pageAnimation === 'curl' && animate) { this.capturePageCurl(); }
@@ -2061,8 +2084,20 @@ export struct ReaderBody {
       this.previousCenterX = start.previousOriginX; this.previousHingeOnRight = shadeStart.hingeOnTrailingEdge;
       this.previousShade = shadeStart.previousShade; this.curlGutterShade = shadeStart.gutterShade;
       this.turningFromDirection = direction;
-      if (this.curlSnapshot) { this.animatePageCurl(dragProgress, 1, motion.durationMs); }
-      this.getUIContext().animateTo({ duration: motion.durationMs, curve: motion.curve === 'easeOut' ? Curve.EaseOut : Curve.FastOutSlowIn }, () => {
+      this.animationTimer = animationSequence;
+      let propertyFinished: boolean = false;
+      let curlFinished: boolean = !this.curlSnapshot;
+      const completeTurn = (): void => {
+        if (!propertyFinished || !curlFinished || animationSequence !== this.animationSequence || this.animationTimer !== animationSequence) { return; }
+        this.animationTimer = -1;
+        this.previousBlocks = []; this.previousShade = 0; this.curlGutterShade = 0;
+        if (this.curlSnapshot) { this.releasePageCurl(); }
+      };
+      if (this.curlSnapshot) {
+        this.animatePageCurl(dragProgress, 1, motion.durationMs, () => { curlFinished = true; completeTurn(); });
+      }
+      this.getUIContext().animateTo({ duration: motion.durationMs, curve: motion.curve === 'easeOut' ? Curve.EaseOut : Curve.FastOutSlowIn,
+        finishCallbackType: FinishCallbackType.REMOVED, onFinish: () => { propertyFinished = true; completeTurn(); } }, () => {
         this.pageOpacity = end.pageOpacity; this.pageShift = end.pageShift;
         this.pageY = end.pageY;
         this.previousShift = end.previousShift;
@@ -2071,12 +2106,7 @@ export struct ReaderBody {
         this.previousOpacity = end.previousOpacity;
         this.previousShade = shadeEnd.previousShade; this.curlGutterShade = shadeEnd.gutterShade;
       });
-      this.animationTimer = setTimeout(() => {
-        if (animationSequence !== this.animationSequence) { return; }
-        this.animationTimer = -1;
-        this.previousBlocks = []; this.previousShade = 0; this.curlGutterShade = 0;
-        if (this.curlSnapshot) { this.releasePageCurl(); }
-      }, motion.cleanupMs);
+
     } else {
       const resetMotion = (): void => {
         this.pageOpacity = 1; this.previousOpacity = 1;
@@ -2096,18 +2126,55 @@ export struct ReaderBody {
     } catch (_) {}
   }
   private animatePageCurl(from: number, to: number, duration: number, finished?: () => void): void {
-    const started = Date.now();
+    this.stopPageCurlAnimator();
+    const sequence: number = ++this.curlAnimationSequence;
     this.curlProgress = from;
-    const tick = (): void => {
-      const elapsed = Math.min(1, (Date.now() - started) / duration);
-      this.curlProgress = from + (to - from) * (1 - (1 - elapsed) * (1 - elapsed));
-      this.curlFrameTimer = elapsed < 1 ? setTimeout(tick, 16) : -1;
-      if (elapsed === 1) { finished?.(); }
-    };
-    this.curlFrameTimer = setTimeout(tick, 16);
+    try {
+      const animation: AnimatorResult = this.getUIContext().createAnimator({
+        duration: duration, easing: 'linear', delay: 0, fill: 'forwards',
+        direction: 'normal', iterations: 1, begin: 0, end: 1
+      });
+      this.curlAnimator = animation;
+      animation.onFrame = (progress: number): void => {
+        if (sequence !== this.curlAnimationSequence || this.curlAnimator !== animation) { return; }
+        const elapsed: number = Math.max(0, Math.min(1, progress));
+        this.curlProgress = from + (to - from) * (1 - (1 - elapsed) * (1 - elapsed));
+      };
+      const settle = (): void => {
+        if (sequence !== this.curlAnimationSequence || this.curlAnimator !== animation) { return; }
+        this.curlAnimationSequence++;
+        this.curlAnimator = undefined;
+        this.detachPageCurlAnimator(animation);
+        this.curlProgress = to;
+        finished?.();
+      };
+      animation.onFinish = settle;
+      animation.onCancel = settle;
+      animation.play();
+    } catch (_) {
+      // Rendering still completes if the platform cannot create/start a frame animation.
+      if (sequence !== this.curlAnimationSequence) { return; }
+      this.stopPageCurlAnimator();
+      this.curlProgress = to;
+      finished?.();
+    }
+  }
+  private detachPageCurlAnimator(animation: AnimatorResult): void {
+    animation.onFrame = (_progress: number): void => {};
+    animation.onFinish = (): void => {};
+    animation.onCancel = (): void => {};
+  }
+  private stopPageCurlAnimator(): void {
+    this.curlAnimationSequence++;
+    const animation = this.curlAnimator;
+    this.curlAnimator = undefined;
+    if (!animation) { return; }
+    // finish() may issue a terminal frame; disconnect callbacks before it can touch a new snapshot.
+    this.detachPageCurlAnimator(animation);
+    try { animation.finish(); } catch (_) {}
   }
   private releasePageCurl(): void {
-    if (this.curlFrameTimer >= 0) { clearTimeout(this.curlFrameTimer); this.curlFrameTimer = -1; }
+    this.stopPageCurlAnimator();
     const snapshot = this.curlSnapshot;
     this.curlSnapshot = undefined;
     snapshot?.release().catch((): void => {});
@@ -2325,7 +2392,7 @@ export struct ReaderBody {
     this.bookmarkBusy = true;
     try {
     const generation = this.generation; const page = this.page; const chapter = this.book.chapter; const bookId = this.book.id;
-    if (!await this.ensureReaderDetails(1)) { this.toast('书签暂时无法读取，请重试'); return; }
+    if (!await this.ensureReaderDetails(1)) { this.toast(appUiText('书签暂时无法读取，请重试', this.appUiLanguage)); return; }
     if (this.readerDisposed || bookId !== this.book.id || generation !== this.generation || page !== this.page || chapter !== this.book.chapter || this.loading) { return; }
     // The body gesture/page flag is a direct toggle. Only list deletion asks for confirmation.
     const existing = this.marks.filter((mark: Mark) => this.hasAnchor(mark));
@@ -2356,7 +2423,7 @@ export struct ReaderBody {
     if (!this.readerDisposed && bookId === this.book.id) {
       this.publishMarks(marks); this.updateMarked(); this.toast(existing.length ? '已删除本页书签' : '已添加本页书签');
     }
-    } catch (_) { this.toast('书签操作失败，请重试'); } finally { this.bookmarkBusy = false; }
+    } catch (_) { this.toast(appUiText('书签操作失败，请重试', this.appUiLanguage)); } finally { this.bookmarkBusy = false; }
   }
   private paginationFontIdentity(): string {
     const family = this.renderFontFamily();
@@ -2557,18 +2624,18 @@ export struct ReaderBody {
   private context(): common.UIAbilityContext { return this.getUIContext().getHostContext() as common.UIAbilityContext; }
   private headerTitle(): string { return this.page === 0 ? this.displayText(this.book.title) : this.displayText(this.book.chapters[this.book.chapter]?.title || ''); }
   private async chooseFont(family: string): Promise<void> {
-    if (!SystemFontCatalog.supports(family, this.fontOptions)) { this.toast('该字体当前不可用'); return; }
+    if (!SystemFontCatalog.supports(family, this.fontOptions)) { this.toast(appUiText('该字体当前不可用', this.appUiLanguage)); return; }
     const request = ++this.fontChoiceGeneration;
     if (family === this.fontFamily && this.activeFontAvailable(family)) { this.styleSection = 0; return; }
     try {
       const selected = await ReaderFontStore.restoreSelected(this.getUIContext().getFont(), this.context().filesDir, family);
       if (this.readerDisposed || request !== this.fontChoiceGeneration) { return; }
       const ready = selected.find((option: ReaderFontOption) => option.family === family && option.installed !== false && option.registered !== false);
-      if (!ready) { this.toast('字体启用失败，仍使用原字体'); return; }
+      if (!ready) { this.toast(appUiText('字体启用失败，仍使用原字体', this.appUiLanguage)); return; }
       this.fontOptions = this.fontOptions.map((option: ReaderFontOption) => option.family === family ? ready : option);
       this.fontFamily = family; this.styleSection = 0;
       await this.repaginate();
-    } catch (_) { if (!this.readerDisposed && request === this.fontChoiceGeneration) { this.toast('字体启用失败，仍使用原字体'); } }
+    } catch (_) { if (!this.readerDisposed && request === this.fontChoiceGeneration) { this.toast(appUiText('字体启用失败，仍使用原字体', this.appUiLanguage)); } }
   }
   private removeBackgroundFile(stored: string): void {
     const path: string = readerBackgroundAbsolutePath(this.context().filesDir, stored);
@@ -2622,7 +2689,7 @@ export struct ReaderBody {
       srcFd = fs.openSync(source, fs.OpenMode.READ_ONLY).fd;
       const size: number = fs.statSync(srcFd).size;
       if (size <= 0 || size > READER_IMAGE_MAX_BYTES) {
-        this.toast('图片超过 25 MB 或内容为空，请重新选择');
+        this.toast(appUiText('图片超过 25 MB 或内容为空，请重新选择', this.appUiLanguage));
         return;
       }
       const dir: string = this.context().filesDir + '/' + READER_IMAGE_DIRECTORY;
@@ -2652,10 +2719,10 @@ export struct ReaderBody {
       if (previous && previous !== stored) { this.removeBackgroundFile(previous); }
       this.styleSection = 0;
       this.closeReaderPrimaryPanel();
-      this.toast('已应用图片背景');
+      this.toast(appUiText('已应用图片背景', this.appUiLanguage));
     } catch (_) {
       if (stored && !committed) { this.removeBackgroundFile(stored); }
-      this.toast('图片背景导入失败，请重试');
+      this.toast(appUiText('图片背景导入失败，请重试', this.appUiLanguage));
     } finally {
       if (destFd >= 0) { try { fs.closeSync(destFd); } catch (_) { /* already closed */ } }
       if (srcFd >= 0) { try { fs.closeSync(srcFd); } catch (_) { /* already closed */ } }
@@ -2671,19 +2738,19 @@ export struct ReaderBody {
       // Installation alone never changes the actual face in this page.
       // A deliberate picker selection activates the downloaded alias.
       this.fontOptions = this.fontOptions.map((value: ReaderFontOption) => value.key === option.key ? result.option : value);
-      if (this.pageVisible) { this.toast('字体已下载，点击使用'); }
+      if (this.pageVisible) { this.toast(appUiText('字体已下载，点击使用', this.appUiLanguage)); }
     } finally { this.fontDownloadKey = ''; }
   }
 
   private async removeReaderFont(option: ReaderFontOption): Promise<void> {
     if (!option.downloadable || option.installed === false || this.fontDownloadKey) { return; }
     try {
-      const confirm = await this.getUIContext().getPromptAction().showDialog({ title: '移除' + option.label + '？',
-        message: '仅移除下载的字体文件，可随时重新下载。书籍和阅读记录不会删除。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '移除', color: $r('app.color.app_dialog_danger') }] });
+      const confirm = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('移除{label}？', this.appUiLanguage).replace('{label}', option.label),
+        message: appUiText('仅移除下载的字体文件，可随时重新下载。书籍和阅读记录不会删除。', this.appUiLanguage),
+        buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('移除', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }] });
       if (confirm.index !== 1 || this.fontDownloadKey) { return; }
       this.fontChoiceGeneration++;
-      if (!ReaderFontStore.removeDownloaded(option.key, this.context().filesDir)) { this.toast('字体移除失败，请重试'); return; }
+      if (!ReaderFontStore.removeDownloaded(option.key, this.context().filesDir)) { this.toast(appUiText('字体移除失败，请重试', this.appUiLanguage)); return; }
       const catalog = await SystemFontCatalog.available();
       const unavailable = catalog.find((value: ReaderFontOption) => value.key === option.key);
       if (unavailable) {
@@ -2694,8 +2761,8 @@ export struct ReaderBody {
         if (this.pageVisible && this.prepared) { await this.repaginate(); }
         else { await Library.styleSave(); this.fontNeedsRepaginate = true; }
       }
-      if (this.pageVisible) { this.toast('字体已移除'); }
-    } catch (_) { if (this.pageVisible) { this.toast('字体移除未完成'); } }
+      if (this.pageVisible) { this.toast(appUiText('字体已移除', this.appUiLanguage)); }
+    } catch (_) { if (this.pageVisible) { this.toast(appUiText('字体移除未完成', this.appUiLanguage)); } }
   }
 
   private async importFont(): Promise<void> {
@@ -2712,10 +2779,10 @@ export struct ReaderBody {
       this.fontOptions = this.fontOptions.concat([result.option]);
       this.fontFamily = result.option.family;
       this.styleSection = 0;
-      this.toast('已导入字体「' + result.option.label + '」');
+      this.toast(appUiText('已导入字体「', this.appUiLanguage) + result.option.label + '」');
       await this.repaginate();
     } catch (_) {
-      this.toast('字体导入失败，请重试');
+      this.toast(appUiText('字体导入失败，请重试', this.appUiLanguage));
     } finally {
       this.fontImporting = false;
     }
@@ -2823,10 +2890,10 @@ export struct ReaderBody {
     try {
       // Match ReadingRecords.deleteAnnotation's native prompt, including the
       // same text, button ordering and themed resource colors for one list item.
-      const result = await this.getUIContext().getPromptAction().showDialog({
-        title: '删除' + label + '？',
-        message: '仅删除这条' + label + '，不会更改阅读进度。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '删除', color: $r('app.color.app_dialog_danger') }]
+      const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText(label === '书签' ? '删除书签？' : '删除笔记？', this.appUiLanguage),
+        message: appUiText(label === '书签' ? '仅删除这条书签，不会更改阅读进度。' : '仅删除这条笔记，不会更改阅读进度。', this.appUiLanguage),
+        buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('删除', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }]
       });
       return result.index === 1;
     } catch (_) { return false; }
@@ -2848,7 +2915,7 @@ export struct ReaderBody {
         const marks = await Library.marks(bookId);
         if (!this.readerDisposed && bookId === this.book.id) { this.publishMarks(marks); this.updateMarked(); }
       }
-    } catch (_) { this.toast('删除失败，请重试'); }
+    } catch (_) { this.toast(appUiText('删除失败，请重试', this.appUiLanguage)); }
     finally { this.directoryDeleteBusy = false; }
   }
   private tocInitialIndex(): number {
@@ -2917,36 +2984,163 @@ export struct ReaderBody {
     } catch (_) { this.selectionLanguage = 'zh-Hans'; }
   }
   private selectionT(value: string): string { return localizeText(value, this.selectionLanguage); }
+  private selectionBlockKey(block: PageBlock): string {
+    return this.book.id + ':' + this.book.chapter + ':' + this.page + ':' + this.pageLayoutGeneration + ':' + this.selectionEpoch + ':' + block.paragraph + ':' + block.start;
+  }
+  private observeSelectionTouch(block: PageBlock, event: TouchEvent): void {
+    const key: string = this.selectionBlockKey(block);
+    if (event.touches.length > 1) { this.selectionIntent.cancel(); return; }
+    if (event.type === TouchType.Cancel) { this.selectionIntent.cancel(Date.now()); return; }
+    const point = event.changedTouches[0] || event.touches[0];
+    if (!point) { this.selectionIntent.cancel(); return; }
+    if (event.type === TouchType.Down) {
+      this.selectionTouchWindowY = point.windowY;
+      this.selectionIntent.down(key, point.id, point.windowX, point.windowY, Date.now());
+    } else if (event.type === TouchType.Move) {
+      this.selectionIntent.move(key, point.id, point.windowX, point.windowY);
+    } else if (event.type === TouchType.Up) {
+      if (this.selectionIntent.up(key, point.id, point.windowX, point.windowY, Date.now())) {
+        // Native Text internally counts taps and may reuse the same selection
+        // range without another change callback. Reset the actual controller.
+        this.rejectNativeSelection(block, key);
+      }
+    }
+  }
+  private rejectNativeSelection(block: PageBlock, key: string): void {
+    const controller = this.textController(block);
+    const serial = ++this.selectionRejectSerial;
+    this.selectionPendingRejects.set(key, serial);
+    const current = (): boolean => this.pageVisible && !this.readerDisposed && key === this.selectionBlockKey(block) &&
+      this.selectionPendingRejects.get(key) === serial && !this.selectionIntent.allowsMenu(key);
+    const clear = (): void => {
+      if (!current()) { return; }
+      // MenuPolicy.HIDE by itself only hides a menu; the collapsed range
+      // actually clears native highlight and both handles.
+      try { controller.closeSelectionMenu(); } catch (_) {}
+      try { controller.setTextSelection(0, 0, { menuPolicy: MenuPolicy.HIDE }); } catch (_) {}
+    };
+    const finish = (): void => {
+      clear();
+      if (this.selectionPendingRejects.get(key) === serial) { this.selectionPendingRejects.delete(key); }
+    };
+    // Native Text may finish constructing its double-tap overlay after
+    // selection-change (or emit no duplicate event). Clear after the event
+    // and once in the next native frame; generation gates protect new holds.
+    Promise.resolve().then((): void => {
+      if (!current()) { finish(); return; }
+      clear();
+      try { this.getUIContext().postFrameCallback(new ReaderSelectionCleanupFrame(finish)); }
+      catch (_) { finish(); }
+    });
+  }
+  private updateSelectionPlacement(block: PageBlock, start: number, end: number): void {
+    const ui = this.getUIContext();
+    const stableHeight = this.readerStableContentHeight();
+    let viewport: number = typeof stableHeight === 'number' ? stableHeight : this.bodyHeight;
+    let top: number = this.selectionTouchWindowY >= 0 ? this.selectionTouchWindowY - this.readerStatusInset - this.blockLineHeight(block) : viewport / 2;
+    let bottom: number = top + this.blockLineHeight(block) * 2;
+    try {
+      const chrome = ui.getComponentUtils().getRectangleById('readerChromeSafeFrame');
+      const chromeTop: number = ui.px2vp(chrome.windowOffset.y) + this.readerStatusInset;
+      const height: number = ui.px2vp(chrome.size.height) - this.readerStatusInset - this.readerChromeBottomInset();
+      if (height > 0) { viewport = height; }
+      const row = ui.getComponentUtils().getRectangleById('paragraph_' + block.paragraph + '_' + block.start);
+      const rowTop: number = ui.px2vp(row.windowOffset.y) - chromeTop;
+      // Bounds of the actual native Text range, not estimated line wrapping.
+      const manager = this.textController(block).getLayoutManager();
+      const boxes = manager?.getRectsForRange({ start: start, end: end }, graphicsText.RectWidthStyle.TIGHT, graphicsText.RectHeightStyle.MAX);
+      if (boxes && boxes.length > 0) {
+        let first: number = Number.POSITIVE_INFINITY;
+        let last: number = Number.NEGATIVE_INFINITY;
+        for (const box of boxes) {
+          first = Math.min(first, box.rect.top);
+          last = Math.max(last, box.rect.bottom);
+        }
+        if (Number.isFinite(first) && Number.isFinite(last) && last > first) {
+          top = rowTop + ui.px2vp(first); bottom = rowTop + ui.px2vp(last);
+        } else { top = rowTop; bottom = rowTop + ui.px2vp(row.size.height); }
+      } else { top = rowTop; bottom = rowTop + ui.px2vp(row.size.height); }
+    } catch (_) { /* Unmounted range: use the original touch location only. */ }
+    this.selectionPlacement = readerSelectionPlacement(viewport, top, bottom);
+  }
+  private selectionMenuAppeared(block: PageBlock): void {
+    const key = this.selectionBlockKey(block);
+    if (!this.hasSelection || !this.selectionIntent.allowsMenu(key)) { this.rejectNativeSelection(block, key); return; }
+    this.selectionActive = true; this.controls = false;
+    if (this.dictionaryTimer < 0 && this.selectionLookupInFlight !== this.selectionGeneration && !this.selectionCloudEntry && !this.selectionCloudApprovalTicket) { this.lookupSelection(); }
+  }
+  private selectionMenuDisappeared(block: PageBlock): void {
+    if (this.activeTextController !== this.textController(block)) { return; }
+    this.selectionActive = false;
+    // Native handles may temporarily hide the menu while dragging. Cancel a
+    // previous query; reopening starts a fresh stable selection interval.
+    this.selectionGeneration++;
+    if (this.dictionaryTimer >= 0) { clearTimeout(this.dictionaryTimer); this.dictionaryTimer = -1; }
+    this.selectionCloudEntry = undefined; this.selectionCloudApprovalTicket = ''; this.selectionCloudOrigin = '';
+    this.applyWindowStyle();
+  }
   private selectText(block: PageBlock, start: number, end: number): void {
-    start = Math.min(block.text.length, start); end = Math.min(block.text.length, end);
-    if (start < 0 || end <= start) { return; }
+    if (!this.pageVisible || this.readerDisposed) { return; }
+    const key = this.selectionBlockKey(block);
+    const range = readerNativeSelectionRange(block.text, start, end);
+    if (range.action === 'ignore') { return; }
+    if (range.action === 'reject' || this.readerOverlayActive()) {
+      if (this.selectionIntent.allowsMenu(key)) { this.clearSelection(); }
+      this.rejectNativeSelection(block, key); return;
+    }
+    start = range.start; end = range.end;
+    if (!this.selectionIntent.accept(key, Date.now())) { this.rejectNativeSelection(block, key); return; }
+    if (this.hasSelection && this.selectionRangeKey === key && this.selectionRangeStart === start && this.selectionRangeEnd === end) {
+      this.updateSelectionPlacement(block, start, end); return;
+    }
+    this.selectionRangeKey = key; this.selectionRangeStart = start; this.selectionRangeEnd = end;
     this.hasSelection = true;
     this.pauseBackground();
     this.selectedText = block.text.substring(start, end); this.selectedParagraph = block.paragraph;
     this.activeTextController = this.textController(block);
     this.selectedCharacter = this.currentEntry?.anchors[block.paragraph]?.[block.start + start] ?? block.start + start;
     this.refreshSelectionLanguage();
+    this.updateSelectionPlacement(block, start, end);
     this.lookupSelection();
   }
-  private lookupSelection(immediate: boolean = false): void {
+  private lookupSelection(immediate: boolean = false, approvedTicket: string = ''): void {
     if (!this.pageVisible || !this.hasSelection || this.readerDisposed) { return; }
-    this.definitions = []; this.selectionStatus = '正在查词…'; const token = ++this.selectionGeneration;
+    this.selectionCloudEntry = undefined; this.selectionCloudApprovalTicket = ''; this.selectionCloudOrigin = '';
+    this.selectionStatus = '正在云端查询…'; const token = ++this.selectionGeneration;
     const selected = this.selectedText;
     if (this.dictionaryTimer >= 0) { clearTimeout(this.dictionaryTimer); this.dictionaryTimer = -1; }
-    if (selected.trim().length > 24) { this.selectionStatus = '本地词典仅支持 24 字以内的词语'; return; }
-    const active = (): boolean => token === this.selectionGeneration && this.pageVisible && this.hasSelection && !this.readerDisposed;
+    if (selected.length > CLOUD_SELECTION_MAX) { this.selectionStatus = '云端查询最多支持320个字符。'; return; }
+    if (!cloudSelectionInput(selected)) { this.selectionStatus = ''; return; }
+    const active = (): boolean => token === this.selectionGeneration && this.pageVisible && this.hasSelection &&
+      this.selectionActive && !this.readerDisposed && !this.readerOverlayActive();
+    const language = this.selectionLanguage;
     this.dictionaryTimer = setTimeout(async (): Promise<void> => {
-      if (!active()) { return; }
+      if (token !== this.selectionGeneration) { return; }
       this.dictionaryTimer = -1;
+      if (!active()) { return; }
+      this.selectionLookupInFlight = token;
       try {
-        const rows = await Dictionary.lookup(selected);
+        const result = await CloudSelectionDictionary.lookup(selected, language, active, approvedTicket);
         if (!active()) { return; }
-        this.definitions = rows;
-        this.selectionStatus = rows.length ? '' : /^[A-Za-z][A-Za-z0-9' -]*$/.test(selected.trim()) ? '本地词典未找到匹配词条，当前词典以中文查词为主' : '本地词典未找到匹配词条';
-      } catch (_) { if (active()) { this.selectionStatus = '本地词典暂时不可用'; } }
-    }, immediate ? 0 : 120);
+        if (result.status === 'success' && result.entry) {
+          this.selectionCloudEntry = result.entry; this.selectionStatus = '';
+        } else if (result.status === 'permission' && result.approvalTicket) {
+          this.selectionCloudApprovalTicket = result.approvalTicket; this.selectionCloudOrigin = result.origin;
+          this.selectionStatus = '启用后，选中文字将自动发送至当前已配置模型获取释义和翻译。';
+        } else if (result.status === 'unconfigured') { this.selectionStatus = '请先配置并启用分析模型。'; }
+        else if (result.status === 'tooLong') { this.selectionStatus = '云端查询最多支持320个字符。'; }
+        else if (result.status === 'empty') { this.selectionStatus = ''; }
+        else if (result.status === 'cancelled') { this.selectionStatus = '查询已取消，请重新选择文字。'; }
+        else { this.selectionStatus = '云端查询暂不可用，请检查模型、登录与网络。'; }
+      } catch (_) { if (active()) { this.selectionStatus = '云端查询暂不可用，请检查模型、登录与网络。'; } }
+      finally { if (this.selectionLookupInFlight === token) { this.selectionLookupInFlight = -1; } }
+    }, immediate ? 0 : CLOUD_SELECTION_DEBOUNCE_MS);
   }
   private clearSelection(): void {
+    this.selectionIntent.reset();
+    this.selectionTouchWindowY = -1;
+    this.selectionRangeKey = ''; this.selectionRangeStart = -1; this.selectionRangeEnd = -1;
+    this.selectionCloudEntry = undefined; this.selectionCloudApprovalTicket = ''; this.selectionCloudOrigin = '';
     this.selectionGeneration++;
     if (this.dictionaryTimer >= 0) { clearTimeout(this.dictionaryTimer); this.dictionaryTimer = -1; }
     this.activeTextController?.closeSelectionMenu();
@@ -2975,7 +3169,7 @@ export struct ReaderBody {
     // Persistence has succeeded; a later refresh failure is not a failed
     // save and must not roll the committed rules back in the visible list.
     try { await this.loadReplacements(); if (previousVersion !== this.replacementVersion) { await this.repaginate(); Speech.refreshReplacements(id); } }
-    catch (_) { this.toast('规则已保存，请稍后重试刷新'); }
+    catch (_) { this.toast(appUiText('规则已保存，请稍后重试刷新', this.appUiLanguage)); }
   }
   private async deleteReplacement(index: number): Promise<void> {
     if (this.replacementSaving || index < 0 || index >= this.replacements.length) { return; }
@@ -2989,9 +3183,9 @@ export struct ReaderBody {
   private async confirmDiscardEditorDraft(): Promise<boolean> {
     if (this.editorClosePrompt) { return false; } this.editorClosePrompt = true;
     try {
-      const result = await this.getUIContext().getPromptAction().showDialog({ title: '放弃未保存的内容？',
-        message: '尚未保存的输入将不会保留。',
-        buttons: [{ text: '继续编辑', color: $r('app.color.app_dialog_cancel') }, { text: '放弃', color: $r('app.color.app_dialog_danger') }] });
+      const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('放弃未保存的内容？', this.appUiLanguage),
+        message: appUiText('尚未保存的输入将不会保留。', this.appUiLanguage),
+        buttons: [{ text: appUiText('继续编辑', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('放弃', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }] });
       return result.index === 1;
     } catch (_) { return false; } finally { this.editorClosePrompt = false; }
   }
@@ -3032,8 +3226,8 @@ export struct ReaderBody {
   private async applyReplacement(): Promise<void> {
     if (this.replacementSaving) { return; }
     const source = this.replacementSourceValue();
-    if (!source || source.length > 200) { this.toast('要替换的文字需为 1–200 字'); return; }
-    if (this.replacementText.length > 200) { this.toast('替换文字不能超过 200 字'); return; }
+    if (!source || source.length > 200) { this.toast(appUiText('要替换的文字需为 1–200 字', this.appUiLanguage)); return; }
+    if (this.replacementText.length > 200) { this.toast(appUiText('替换文字不能超过 200 字', this.appUiLanguage)); return; }
     this.replacementSaving = true;
     try {
       const rule = manualReplacement(source, this.replacementText);
@@ -3041,8 +3235,8 @@ export struct ReaderBody {
       await this.persistReplacements(next);
       if (this.creatingReplacement) {
         this.creatingReplacement = false; this.replacementSourceInput = ''; this.replacementText = '';
-        this.manageReplacements = true; this.toast('已新建本书文字替换规则');
-      } else { this.closeReplacementSheet(); this.toast('已应用本书文字替换'); }
+        this.manageReplacements = true; this.toast(appUiText('已新建本书文字替换规则', this.appUiLanguage));
+      } else { this.closeReplacementSheet(); this.toast(appUiText('已应用本书文字替换', this.appUiLanguage)); }
     } catch (e) { this.toast((e as Error).message); }
     finally { this.replacementSaving = false; }
   }
@@ -3306,7 +3500,7 @@ export struct ReaderBody {
   }
   @Builder searchSuggestionsBlock() {
     Column({ space: READER_OVERLAY_SECTION_GAP }) {
-      Text('猜你想搜').id('bookSearchSuggestTitle').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.searchInkColor()).width('100%')
+      Text(appUiText('猜你想搜', this.appUiLanguage)).id('bookSearchSuggestTitle').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.searchInkColor()).width('100%')
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.searchSuggestions, (term: string, index: number) => {
           Text(term).id('bookSearchSuggestion_' + index).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.searchInkColor())
@@ -3325,29 +3519,29 @@ export struct ReaderBody {
         Row().width(24).height(3).borderRadius(2).backgroundColor(this.searchMutedColor()).opacity(0.35)
       }.width('100%').height(12).justifyContent(FlexAlign.Center)
       Row({ space: 2 }) {
-        Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 20 }) }.id('bookSearchBack').width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('关闭书内搜索').onClick(() => this.closeSearch())
+        Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 20 }) }.id('bookSearchBack').width(44).height(44).backgroundColor(Color.Transparent).accessibilityText(appUiText('关闭书内搜索', this.appUiLanguage)).onClick(() => this.closeSearch())
         Row({ space: 3 }) {
           AppIcon({ name: 'search', iconSize: 18 })
-          TextInput({ text: this.searchQuery, placeholder: '搜索全文中的句子、章节、角色名', controller: this.searchInputController }).id('bookSearchQuery').layoutWeight(1).height(44).maxLength(100).onAreaChange((_: Area, area: Area): void => this.onSearchInputLayout(Number(area.width), Number(area.height))).fontSize(16).fontColor(this.searchInkColor()).placeholderColor(this.searchMutedColor()).placeholderFont({ size: 14 }).backgroundColor(Color.Transparent).padding({ left: 2, right: 2 }).enterKeyType(EnterKeyType.Search).onChange((value: string) => {
+          TextInput({ text: this.searchQuery, placeholder: appUiText('搜索全文中的句子、章节、角色名', this.appUiLanguage), controller: this.searchInputController }).id('bookSearchQuery').layoutWeight(1).height(44).maxLength(100).onAreaChange((_: Area, area: Area): void => this.onSearchInputLayout(Number(area.width), Number(area.height))).fontSize(16).fontColor(this.searchInkColor()).placeholderColor(this.searchMutedColor()).placeholderFont({ size: 14 }).backgroundColor(Color.Transparent).padding({ left: 2, right: 2 }).enterKeyType(EnterKeyType.Search).onChange((value: string) => {
             this.changeSearchQuery(value);
           }).onSubmit(() => this.searchBook())
           if (this.searchQuery.length > 0) {
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 14 }) }.id('bookSearchClear').width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).backgroundColor(Color.Transparent).accessibilityText('清空检索关键词').onClick(() => this.changeSearchQuery(''))
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 14 }) }.id('bookSearchClear').width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).backgroundColor(Color.Transparent).accessibilityText(appUiText('清空检索关键词', this.appUiLanguage)).onClick(() => this.changeSearchQuery(''))
           }
         }.layoutWeight(1).height(44).backgroundColor(this.searchFieldColor()).borderRadius(18).padding({ left: 8, right: 2 }).alignItems(VerticalAlign.Center)
-        Button(this.searchRunning ? '停止' : '搜索').id('bookSearchSubmit').width(44).height(44).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.searchQuery.trim().length > 0 || this.searchRunning ? this.searchGoldColor() : this.searchGoldDisabledColor()).backgroundColor(Color.Transparent).padding({ left: 2, right: 2 }).enabled(this.searchQuery.trim().length > 0 || this.searchRunning).onClick(() => { if (this.searchRunning) { this.cancelSearch(); } else { this.searchBook(); } })
+        Button(this.searchRunning ? appUiText('停止', this.appUiLanguage) : appUiText('搜索', this.appUiLanguage)).id('bookSearchSubmit').width(44).height(44).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.searchQuery.trim().length > 0 || this.searchRunning ? this.searchGoldColor() : this.searchGoldDisabledColor()).backgroundColor(Color.Transparent).padding({ left: 2, right: 2 }).enabled(this.searchQuery.trim().length > 0 || this.searchRunning).onClick(() => { if (this.searchRunning) { this.cancelSearch(); } else { this.searchBook(); } })
       }.width('100%').alignItems(VerticalAlign.Center)
       if (this.searchSuggestionsVisible()) {
         Scroll() { this.searchSuggestionsBlock() }.layoutWeight(1).width('100%').scrollBar(BarState.Off).align(Alignment.TopStart)
       } else {
         if (this.searchStatusVisible()) {
-          Text(this.searchStatus).id('bookSearchStatus').fontSize(12).fontColor(this.searchMutedColor()).width('100%').lineHeight(20).margin({ top: 12 })
+          Text(appUiText(this.searchStatus, this.appUiLanguage)).id('bookSearchStatus').fontSize(12).fontColor(this.searchMutedColor()).width('100%').lineHeight(20).margin({ top: 12 })
         }
         List({ space: READER_OVERLAY_SECTION_GAP }) {
           LazyForEach(this.searchSource, (hit: SearchHit) => {
             ListItem() {
               Column({ space: READER_OVERLAY_SECTION_GAP }) {
-                Text(hit.isChapterTitle ? '章节' : (this.book.chapters[hit.chapter]?.title || '正文')).fontSize(12).fontColor(this.searchMutedColor()).width('100%')
+                Text(hit.isChapterTitle ? appUiText('章节', this.appUiLanguage) : (this.book.chapters[hit.chapter]?.title || appUiText('正文', this.appUiLanguage))).fontSize(12).fontColor(this.searchMutedColor()).width('100%')
                 Text() { Span(hit.before); Span(hit.match).fontWeight(FontWeight.Bold).fontColor(this.tv().accent); Span(hit.after) }.fontSize(15).fontColor(this.searchInkColor()).lineHeight(25).width('100%')
               }.id((hit.isChapterTitle ? 'bookSearchChapterResult_' : 'bookSearchResult_') + hit.chapter + '_' + hit.paragraph + '_' + hit.character).padding(READER_OVERLAY_CARD_PADDING).width('100%').backgroundColor(this.searchFieldColor()).borderRadius(READER_OVERLAY_CARD_RADIUS).stateStyles({ normal: { .backgroundColor(this.searchFieldColor()) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => { this.closeSearch(); this.controls = false; this.navigateChapter(hit.chapter, hit.paragraph, hit.character); })
             }
@@ -3364,35 +3558,58 @@ export struct ReaderBody {
   @Builder selectionMenu() {
     Column({ space: READER_OVERLAY_SECTION_GAP }) {
       Row() {
-        Button(this.selectionT('词典')).id('selectionDictionary').layoutWeight(1).height(READER_OVERLAY_TOUCH).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).accessibilityText(this.selectionT('词典')).onClick(() => this.lookupSelection(true))
-        Button(this.selectionT('笔记')).id('selectionNote').layoutWeight(1).height(READER_OVERLAY_TOUCH).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => { this.clearSelection(); this.noteText = ''; this.showNote = true; })
-        Button(this.selectionT('复制')).id('selectionCopy').layoutWeight(1).height(READER_OVERLAY_TOUCH).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.copySelection())
-        Button(this.selectionT('替换')).id('selectionReplace').layoutWeight(1).height(READER_OVERLAY_TOUCH).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => { this.clearSelection(); this.manageReplacements = false; this.creatingReplacement = false; this.replacementSourceInput = ''; this.replacementText = ''; this.beginReplacementSheetFlow(false); this.showReplace = true; })
-      }.width('100%').border({ width: { bottom: 0.5 }, color: this.tv().border })
-      Text() {
-        Span(this.selectedText).fontColor(this.tv().accent)
-        if (this.definitions.length > 0 && this.definitions[0].pinyin) {
-          Span('  ' + dictionaryPinyinLabel(this.definitions[0].pinyin)).fontSize(13).fontColor(this.tv().muted)
-        }
-      }.id('selectionText').fontSize(17).width('100%').maxLines(2)
+        Button() {
+          Column({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.doc_text_on_doc_text')).fontSize(20).fontColor([this.tv().text])
+            Text(this.selectionT('复制')).fontSize(11).fontColor(this.tv().text).maxLines(1)
+          }.justifyContent(FlexAlign.Center)
+        }.id('selectionCopy').layoutWeight(1).height(48).constraintSize({ minWidth: 48 }).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.selectionT('复制')).onClick(() => this.copySelection())
+        Button() {
+          Column({ space: 3 }) {
+            AppIcon({ name: 'notebook-pen', iconSize: 20, themeKey: this.appUiThemeKey })
+            Text(this.selectionT('笔记')).fontSize(11).fontColor(this.tv().text).maxLines(1)
+          }.justifyContent(FlexAlign.Center)
+        }.id('selectionNote').layoutWeight(1).height(48).constraintSize({ minWidth: 48 }).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.selectionT('笔记')).onClick(() => { this.clearSelection(); this.noteText = ''; this.showNote = true; })
+        Button() {
+          Column({ space: 3 }) {
+            AppIcon({ name: 'book-open', iconSize: 20, themeKey: this.appUiThemeKey })
+            Text(this.selectionT('词典')).fontSize(11).minFontSize(8).maxFontSize(11).heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).fontColor(this.tv().text).maxLines(2).textAlign(TextAlign.Center).width('100%')
+          }.justifyContent(FlexAlign.Center)
+        }.id('selectionDictionary').layoutWeight(1).height(48).constraintSize({ minWidth: 48 }).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.selectionT('词典')).onClick(() => this.lookupSelection(true))
+        Button() {
+          Column({ space: 3 }) {
+            AppIcon({ name: 'refresh-cw', iconSize: 20, themeKey: this.appUiThemeKey })
+            Text(this.selectionT('替换')).fontSize(11).fontColor(this.tv().text).maxLines(1)
+          }.justifyContent(FlexAlign.Center)
+        }.id('selectionReplace').layoutWeight(1).height(48).constraintSize({ minWidth: 48 }).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.selectionT('替换')).onClick(() => { this.clearSelection(); this.manageReplacements = false; this.creatingReplacement = false; this.replacementSourceInput = ''; this.replacementText = ''; this.beginReplacementSheetFlow(false); this.showReplace = true; })
+      }.width('100%').border({ width: { bottom: this.selectionPlacement.compact ? 0 : 0.5 }, color: this.tv().border })
+      if (!this.selectionPlacement.compact) {
       Scroll() {
         Column({ space: 6 }) {
-          ForEach(this.definitions, (entry: DictionaryEntry, index: number) => {
-            Column({ space: 5 }) {
-              if (index > 0 && entry.pinyin && entry.pinyin !== this.definitions[index - 1].pinyin) {
-                Text() {
-                  Span(this.selectedText).fontColor(this.tv().accent)
-                  Span('  ' + dictionaryPinyinLabel(entry.pinyin)).fontColor(this.tv().muted)
-                }.id('selectionPinyin_' + index).fontSize(13).width('100%')
-              }
-              Text(entry.meaning).fontSize(14).lineHeight(22).fontColor(this.tv().text).width('100%')
-            }.width('100%')
-          })
+          Text() {
+            Span(this.selectedText).fontColor(this.tv().accent)
+            if (this.selectionCloudEntry?.pronunciation) {
+              Span('  ' + this.selectionCloudEntry.pronunciation).fontSize(13).fontColor(this.tv().muted)
+            }
+          }.id('selectionText').fontSize(17).width('100%')
+          if (this.selectionCloudEntry) {
+            Text(this.selectionT('释义')).fontSize(12).fontColor(this.tv().muted).width('100%')
+            Text(this.selectionCloudEntry.definition).fontSize(14).lineHeight(22).fontColor(this.tv().text).width('100%')
+            Text(this.selectionT('翻译')).fontSize(12).fontColor(this.tv().muted).width('100%')
+            Text(this.selectionCloudEntry.translation).fontSize(14).lineHeight(22).fontColor(this.tv().text).width('100%')
+          }
           if (this.selectionStatus) { Text(this.selectionT(this.selectionStatus)).fontSize(13).lineHeight(22).fontColor(this.tv().text).width('100%') }
+          if (this.selectionCloudApprovalTicket) {
+            Text(this.selectionCloudOrigin).fontSize(11).fontColor(this.tv().muted).width('100%')
+            Button(this.selectionT('启用云端查询')).id('selectionEnableCloud').height(48).width('100%')
+              .backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary)
+              .onClick(() => this.lookupSelection(true, this.selectionCloudApprovalTicket))
+          }
         }.width('100%')
-      }.constraintSize({ maxHeight: 210 }).width('100%')
-      Text(this.selectionT('CC-CEDICT · 本地中英词典')).fontSize(10).fontColor(this.tv().muted).width('100%')
-    }.id('readerSelectionCard').width('100%').constraintSize({ maxWidth: 360 }).padding(READER_OVERLAY_CARD_PADDING)
+      }.constraintSize({ maxHeight: Math.max(22, Math.min(210, this.selectionPlacement.height - 100)) }).width('100%')
+      if (this.selectionCloudEntry) { Text(this.selectionT('AI生成')).fontSize(10).fontColor(this.tv().muted).width('100%') }
+      }
+    }.id('readerSelectionCard').width('100%').constraintSize({ maxWidth: 360, maxHeight: this.selectionPlacement.height }).padding(this.selectionPlacement.compact ? 8 : READER_OVERLAY_CARD_PADDING)
       .backgroundColor(this.surface()).borderRadius(READER_OVERLAY_CARD_RADIUS)
       .border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 })
   }
@@ -3400,32 +3617,32 @@ export struct ReaderBody {
     Column() {
     Column({ space: READER_OVERLAY_FORM_GAP }) {
       Row({ space: 8 }) {
-        Text(this.creatingReplacement ? '新建替换规则' : (this.manageReplacements ? '本书替换规则' : '替换选中文字')).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
-        if (!this.manageReplacements || this.creatingReplacement) { Button('应用').id('replacementApply').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(this.canApplyReplacement()).onClick(() => this.applyReplacement()) }
-        Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.id('replacementClose').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).responseRegion({ x: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), y: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).accessibilityText('关闭替换规则').enabled(!this.replacementSaving).onClick(() => { this.requestCloseReplacement(); })
+        Text(this.creatingReplacement ? appUiText('新建替换规则', this.appUiLanguage) : (this.manageReplacements ? appUiText('本书替换规则', this.appUiLanguage) : appUiText('替换选中文字', this.appUiLanguage))).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
+        if (!this.manageReplacements || this.creatingReplacement) { Button(appUiText('应用', this.appUiLanguage)).id('replacementApply').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).enabled(this.canApplyReplacement()).onClick(() => this.applyReplacement()) }
+        Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.id('replacementClose').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).responseRegion({ x: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), y: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).accessibilityText(appUiText('关闭替换规则', this.appUiLanguage)).enabled(!this.replacementSaving).onClick(() => { this.requestCloseReplacement(); })
       }.width('100%').height(READER_OVERLAY_TOUCH)
       if (!this.manageReplacements || this.creatingReplacement) {
         if (this.creatingReplacement) {
-          TextInput({ text: this.replacementSourceInput, placeholder: '要替换的文字（1–200 字）' }).id('replacementSourceInput').maxLength(200).fontColor(this.fg()).placeholderColor(this.tv().muted).backgroundColor(this.buttonBg()).onChange((value: string) => this.replacementSourceInput = value)
+          TextInput({ text: this.replacementSourceInput, placeholder: appUiText('要替换的文字（1–200 字）', this.appUiLanguage) }).id('replacementSourceInput').maxLength(200).fontColor(this.fg()).placeholderColor(this.tv().muted).backgroundColor(this.buttonBg()).onChange((value: string) => this.replacementSourceInput = value)
         } else {
           Text(this.selectedText).fontSize(15).fontColor(this.fg()).width('100%').maxLines(3)
         }
-        TextInput({ text: this.replacementText, placeholder: '替换为（留空表示隐藏）' }).id('replacementInput').maxLength(200).fontColor(this.fg()).placeholderColor(this.tv().muted).backgroundColor(this.buttonBg()).onChange((value: string) => this.replacementText = value)
+        TextInput({ text: this.replacementText, placeholder: appUiText('替换为（留空表示隐藏）', this.appUiLanguage) }).id('replacementInput').maxLength(200).fontColor(this.fg()).placeholderColor(this.tv().muted).backgroundColor(this.buttonBg()).onChange((value: string) => this.replacementText = value)
         Blank().layoutWeight(1)
       } else {
         Row({ space: 8 }) {
           Row() {
             Checkbox({ name: 'globalReplacements' }).id('useGlobalReplacements').width(24).height(24).responseRegion({ x: -10, y: -10, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).select(this.useGlobalReplacements).selectedColor(this.tv().primary).enabled(!this.replacementSaving).onChange((value: boolean) => this.toggleGlobalReplacements(value))
           }.width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-          Text('启用全局替换规则').fontSize(15).fontColor(this.fg()).layoutWeight(1)
+          Text(appUiText('启用全局替换规则', this.appUiLanguage)).fontSize(15).fontColor(this.fg()).layoutWeight(1)
         }.width('100%')
         List() { LazyForEach(this.replacementSource, (rule: ReplacementRule, index: number) => {
-          ListItem() { Row() { Text(rule.from + ' → ' + (rule.to || '隐藏')).fontSize(14).fontColor(this.fg()).layoutWeight(1).maxLines(2); Button('删除').id('replacementDelete_' + index).height(READER_OVERLAY_TOUCH).fontSize(12).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).enabled(!this.replacementSaving).onClick(() => this.deleteReplacement(index)) }.padding({ left: 10, right: 10, top: 2, bottom: 2 }) }
+          ListItem() { Row() { Text(rule.from + ' → ' + (rule.to || appUiText('隐藏', this.appUiLanguage))).fontSize(14).fontColor(this.fg()).layoutWeight(1).maxLines(2); Button(appUiText('删除', this.appUiLanguage)).id('replacementDelete_' + index).height(READER_OVERLAY_TOUCH).fontSize(12).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).enabled(!this.replacementSaving).onClick(() => this.deleteReplacement(index)) }.padding({ left: 10, right: 10, top: 2, bottom: 2 }) }
         }, (rule: ReplacementRule, index: number): string => JSON.stringify([index, rule.from, rule.to])) }.layoutWeight(1).width('100%').cachedCount(2)
-        if (!this.replacements.length) { Text('还没有文字替换规则').fontColor(this.fg()).fontSize(14) }
-        Button('新建').id('replacementNew').width('100%').height(READER_OVERLAY_TOUCH).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).borderRadius(READER_OVERLAY_CARD_RADIUS).accessibilityText('新建本书文字替换规则').onClick(() => this.beginNewReplacement())
+        if (!this.replacements.length) { Text(appUiText('还没有文字替换规则', this.appUiLanguage)).fontColor(this.fg()).fontSize(14) }
+        Button(appUiText('新建', this.appUiLanguage)).id('replacementNew').width('100%').height(READER_OVERLAY_TOUCH).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).borderRadius(READER_OVERLAY_CARD_RADIUS).accessibilityText(appUiText('新建本书文字替换规则', this.appUiLanguage)).onClick(() => this.beginNewReplacement())
       }
-      Text('规则只用于本书的阅读显示和听书，不修改原始文件。').fontSize(12).fontColor(this.tv().muted).width('100%')
+      Text(appUiText('规则只用于本书的阅读显示和听书，不修改原始文件。', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).width('100%')
 }.id('replacementPanel').padding({ left: READER_OVERLAY_GUTTER, right: READER_OVERLAY_GUTTER, top: READER_OVERLAY_TOP, bottom: READER_OVERLAY_BOTTOM }).width('100%').height('100%').backgroundColor(this.surface()).borderRadius(READER_FLOATING_SHEET_RADIUS).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).clip(true)
     }.width('100%').height('100%').padding({ left: READER_FLOATING_SHEET_SIDE, right: READER_FLOATING_SHEET_SIDE, top: READER_FLOATING_SHEET_TOP, bottom: READER_FLOATING_SHEET_BOTTOM })
 }
@@ -3440,12 +3657,12 @@ export struct ReaderBody {
       .height(44)
       .backgroundColor(Color.Transparent)
       .rotate({ angle: this.tocGroupExpanded(entry.id) ? 0 : -90 }).animation({ duration: SETTINGS_ACCORDION_MS, curve: Curve.EaseOut })
-      .accessibilityText((this.tocGroupExpanded(entry.id) ? '收起分组：' : '展开分组：') + this.displayText(entry.title))
+      .accessibilityText((this.tocGroupExpanded(entry.id) ? appUiText('收起分组：', this.appUiLanguage) : appUiText('展开分组：', this.appUiLanguage)) + this.displayText(entry.title))
       .onClick(() => this.toggleTocGroup(entry.id))
       Column({ space: 4 }) {
         Row({ space: 8 }) {
           Text(this.displayText(entry.title)).id('tocGroupTitle_' + entry.id).fontSize(15).fontWeight(FontWeight.Medium).fontColor(tocEntryContainsChapter(entry, this.book.chapter) ? this.tv().accent : this.fg()).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).accessibilityText(this.displayText(entry.title))
-          Text(entry.chapter >= 0 ? entry.childCount + ' 章 · ' + this.tocPageLabel(entry.chapter) : entry.childCount + ' 章').fontSize(12).fontColor(this.tv().muted)
+          Text(entry.chapter >= 0 ? entry.childCount + appUiText(' 章 · ', this.appUiLanguage, entry.childCount) + this.tocPageLabel(entry.chapter) : entry.childCount + appUiText(' 章', this.appUiLanguage, entry.childCount)).fontSize(12).fontColor(this.tv().muted)
         }.width('100%')
       }.layoutWeight(1).constraintSize({ minHeight: READER_OVERLAY_TOUCH }).justifyContent(FlexAlign.Center).padding({ top: 8, bottom: 8 }).onClick(() => {
         if (entry.chapter >= 0) { this.closeDirectory(); this.navigateChapter(entry.chapter, entry.paragraph, entry.character); }
@@ -3469,14 +3686,14 @@ export struct ReaderBody {
   @Builder directoryDetailState(tab: number) {
     Column({ space: 8 }) {
       if (this.detailsError[tab]) {
-        Text(this.detailsError[tab]).fontSize(13).fontColor(this.tv().muted)
-        Button('重试').height(44).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().accent).onClick(() => this.ensureReaderDetails(tab))
-      } else { LoadingProgress().width(20).height(20).color(this.tv().accent); Text('正在读取' + ['目录', '书签', '笔记'][tab]).fontSize(13).fontColor(this.tv().muted) }
+        Text(appUiText(this.detailsError[tab], this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted)
+        Button(appUiText('重试', this.appUiLanguage)).height(44).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().accent).onClick(() => this.ensureReaderDetails(tab))
+      } else { LoadingProgress().width(20).height(20).color(this.tv().accent); Text(appUiText('正在读取', this.appUiLanguage) + [appUiText('目录', this.appUiLanguage), appUiText('书签', this.appUiLanguage), appUiText('笔记', this.appUiLanguage)][tab]).fontSize(13).fontColor(this.tv().muted) }
     }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
   }
   private directoryNoteChapterLabel(note: Note): string {
     return Number.isInteger(note.chapter) && note.chapter >= 0 && note.chapter < this.book.chapters.length
-      ? '第' + (note.chapter + 1) + '章' : '章节未知';
+      ? appUiText('第{index}章', this.appUiLanguage).replace('{index}', String(note.chapter + 1)) : appUiText('章节未知', this.appUiLanguage);
   }
   @Builder catalog() {
     Column() {
@@ -3485,9 +3702,9 @@ export struct ReaderBody {
         ForEach(['目录', '书签', '笔记'], (title: string, index: number) => {
           Column({ space: 4 }) {
             AppIcon({ name: ['list', 'bookmark', 'notebook-pen'][index], iconSize: 18, tone: this.drawerTab === index ? 'accent' : 'normal' })
-            Text(title).fontSize(12).fontColor(this.drawerTab === index ? this.tv().accent : this.tv().muted)
+            Text(appUiText(title, this.appUiLanguage)).fontSize(12).fontColor(this.drawerTab === index ? this.tv().accent : this.tv().muted)
             Row().width(16).height(2).borderRadius(2).backgroundColor(this.drawerTab === index ? this.tv().accent : Color.Transparent)
-          }.id('directoryTab_' + index).height(64).justifyContent(FlexAlign.Center).layoutWeight(1).accessibilityText(title + (this.drawerTab === index ? '，已选中' : '')).borderRadius(32).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.tabs.changeIndex(index, true))
+          }.id('directoryTab_' + index).height(64).justifyContent(FlexAlign.Center).layoutWeight(1).accessibilityText(appUiText(title, this.appUiLanguage) + (this.drawerTab === index ? appUiText('，已选中', this.appUiLanguage) : '')).borderRadius(32).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.tabs.changeIndex(index, true))
         })
       }.width('100%').backgroundColor(this.surface())
       Swiper(this.tabs) {
@@ -3512,11 +3729,11 @@ export struct ReaderBody {
         }.id('directoryContents_0').height('100%').width('100%')
         Column() {
         if (!this.detailsReady[1]) { this.directoryDetailState(1) } else {
-        if (!this.marks.length) { Text('向下滑动正文，添加或移除本页书签').fontSize(14).fontColor(this.tv().muted).padding(16) }
+        if (!this.marks.length) { Text(appUiText('向下滑动正文，添加或移除本页书签', this.appUiLanguage)).fontSize(14).fontColor(this.tv().muted).padding(16) }
         List({ initialIndex: this.savedDirectoryIndex(1, 0), scroller: this.directoryScrollers[1] }) { LazyForEach(this.markSource, (mark: Mark) => {
           ListItem() { Row({ space: ANNOTATION_ACTION_GAP }) {
-            Column({ space: 6 }) { Text(this.book.chapters[mark.chapter]?.title || '正文').fontSize(14).fontColor(this.fg()); Text(formatBookmarkPreviewText(this.bookmarkPreviewQuotes.get(bookmarkPreviewKey(this.book.id,this.book.fingerprint,this.book.parserVersion,mark)) ?? mark.quote, this.bookmarkPageSentence, mark.character === 0)).fontSize(14).width('100%').maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.fg()) }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minHeight: READER_OVERLAY_TOUCH }).justifyContent(FlexAlign.Center).onClick(() => { this.closeDirectory(); this.navigateChapter(mark.chapter, mark.paragraph, mark.character); })
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger' }) }.width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('删除书签').onClick(() => this.deleteDirectoryEntry(mark.id, false))
+            Column({ space: 6 }) { Text(this.book.chapters[mark.chapter]?.title || appUiText('正文', this.appUiLanguage)).fontSize(14).fontColor(this.fg()); Text(formatBookmarkPreviewText(this.bookmarkPreviewQuotes.get(bookmarkPreviewKey(this.book.id,this.book.fingerprint,this.book.parserVersion,mark)) ?? mark.quote, this.bookmarkPageSentence, mark.character === 0)).fontSize(14).width('100%').maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.fg()) }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minHeight: READER_OVERLAY_TOUCH }).justifyContent(FlexAlign.Center).onClick(() => { this.closeDirectory(); this.navigateChapter(mark.chapter, mark.paragraph, mark.character); })
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: this.appUiThemeKey === APP_UI_THEME_KEY ? 'normal' : 'danger' }) }.width(44).height(44).backgroundColor(this.appUiThemeKey === APP_UI_THEME_KEY ? this.tv().surface : Color.Transparent).border({ width: this.appUiThemeKey === APP_UI_THEME_KEY ? 1 : 0, color: this.tv().border }).accessibilityText(appUiText('删除书签', this.appUiLanguage)).onClick(() => this.deleteDirectoryEntry(mark.id, false))
           }.padding({ left: 12, right: ANNOTATION_ROW_TRAILING, top: 8, bottom: 8 }) }.onVisibleAreaChange([0.01], (visible: boolean, ratio: number): void => { this.requestBookmarkPreview(mark,visible&&ratio>0); })
         }, (mark: Mark) => mark.id) }.layoutWeight(1)
           .onDisAppear(() => this.bookmarkPreviewLoader.cancel()).onAppear(() => this.directoryListAppeared(1)).onAreaChange(() => this.restoreDirectoryPosition(1))
@@ -3525,7 +3742,7 @@ export struct ReaderBody {
         }.id('directoryContents_1').height('100%').width('100%')
         Column() {
         if (!this.detailsReady[2]) { this.directoryDetailState(2) } else {
-        if (!this.notes.length) { Text('长按正文选中文字，添加你的笔记').fontSize(14).fontColor(this.tv().muted).padding(16) }
+        if (!this.notes.length) { Text(appUiText('长按正文选中文字，添加你的笔记', this.appUiLanguage)).fontSize(14).fontColor(this.tv().muted).padding(16) }
         List({ initialIndex: this.savedDirectoryIndex(2, 0), scroller: this.directoryScrollers[2] }) { LazyForEach(this.noteSource, (note: Note) => {
           ListItem() { Row({ space: ANNOTATION_ACTION_GAP }) {
             Column({ space: 6 }) {
@@ -3533,7 +3750,7 @@ export struct ReaderBody {
               Text(note.quote).fontSize(13).fontColor(this.tv().muted).maxLines(2)
               Text(note.text).fontSize(15).fontColor(this.fg())
             }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minHeight: READER_OVERLAY_TOUCH }).justifyContent(FlexAlign.Center).onClick(() => { this.closeDirectory(); this.navigateChapter(note.chapter, note.paragraph, note.character); })
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger' }) }.width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('删除笔记').onClick(() => this.deleteDirectoryEntry(note.id, true))
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: this.appUiThemeKey === APP_UI_THEME_KEY ? 'normal' : 'danger' }) }.width(44).height(44).backgroundColor(this.appUiThemeKey === APP_UI_THEME_KEY ? this.tv().surface : Color.Transparent).border({ width: this.appUiThemeKey === APP_UI_THEME_KEY ? 1 : 0, color: this.tv().border }).accessibilityText(appUiText('删除笔记', this.appUiLanguage)).onClick(() => this.deleteDirectoryEntry(note.id, true))
           }.padding({ left: 12, right: ANNOTATION_ROW_TRAILING, top: 8, bottom: 8 }) }
         }, (note: Note) => note.id) }.layoutWeight(1)
           .onAppear(() => this.directoryListAppeared(2)).onAreaChange(() => this.restoreDirectoryPosition(2))
@@ -3541,31 +3758,31 @@ export struct ReaderBody {
         }
         }.id('directoryContents_2').height('100%').width('100%')
       }.index(this.drawerTab).loop(false).indicator(false).duration(DIRECTORY_MENU_MS).curve(Curve.EaseOut).cachedCount(1).layoutWeight(1).width('100%').onChange((index: number) => { this.drawerTab = index; this.ensureReaderDetails(index); })
-      Text(this.displayText(this.book.title) + ' · ' + this.book.chapters.length + ' 章').fontSize(12).fontColor(this.tv().muted).maxLines(1).padding(12)
+      Text(this.displayText(this.book.title) + ' · ' + this.book.chapters.length + appUiText(' 章', this.appUiLanguage, this.book.chapters.length)).fontSize(12).fontColor(this.tv().muted).maxLines(1).padding(12)
     }.id('directoryDrawer').width('100%').height(READER_DIRECTORY_HEIGHT_PERCENT).backgroundColor(this.surface()).borderRadius(READER_FLOATING_SHEET_RADIUS).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).clip(true)
     }.width('100%').height('100%').padding({ left: READER_FLOATING_SHEET_SIDE, right: READER_FLOATING_SHEET_SIDE, top: READER_FLOATING_SHEET_TOP, bottom: 0 }).justifyContent(FlexAlign.End).hitTestBehavior(HitTestMode.Transparent)
   }
   @Builder adjust(label: string, kind: number, decrease: () => void, increase: () => void) {
     Row({ space: READER_STYLE_GAP }) {
-      Text(label).fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(kind === 0 ? this.styleRowLabelWidth() : READER_STYLE_LABEL_WIDTH).maxLines(1)
+      Text(appUiText(label, this.appUiLanguage)).fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(kind === 0 ? this.styleRowLabelWidth() : READER_STYLE_LABEL_WIDTH).maxLines(1)
       Text(kind === 0 ? String(this.fontSize) : kind === 1 ? this.letterSpacing.toFixed(1) : kind === 2 ? String(this.lineSpacing) : kind === 3 ? String(this.paragraphSpacing) : kind === 4 ? String(this.horizontalMargin) : kind === 5 ? String(this.verticalMargin) : kind === 6 ? String(this.headerMargin) : String(this.footerMargin)).id('readingValue_' + kind).fontSize(this.styleFieldTextSize()).fontColor(this.fg()).layoutWeight(1).textAlign(TextAlign.Center).maxLines(1)
-      Button() { AppIcon({ name: 'minus', iconSize: 16 }) }.id('readingMinus_' + kind).height(READER_OVERLAY_ACTION_VISUAL).width(this.styleButtonWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText('减小' + label).onClick(decrease)
-      Button() { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingPlus_' + kind).height(READER_OVERLAY_ACTION_VISUAL).width(this.styleButtonWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText('增大' + label).onClick(increase)
+      Button() { AppIcon({ name: 'minus', iconSize: 16 }) }.id('readingMinus_' + kind).height(READER_OVERLAY_ACTION_VISUAL).width(this.styleButtonWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('减小', this.appUiLanguage) + appUiText(label, this.appUiLanguage)).onClick(decrease)
+      Button() { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingPlus_' + kind).height(READER_OVERLAY_ACTION_VISUAL).width(this.styleButtonWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('增大', this.appUiLanguage) + appUiText(label, this.appUiLanguage)).onClick(increase)
     }.width('100%').height(READER_OVERLAY_TOUCH)
   }
   // Only the four-row main card uses this optical correction. Keep the
   // original value/minus/plus order and the secondary adjust() unchanged.
   @Builder primaryFontSizeRow() {
     Row({ space: READER_STYLE_GAP }) {
-      Text('字号').fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
+      Text(appUiText('字号', this.appUiLanguage)).fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
       Row() {
         Text(String(this.fontSize)).id('readingValue_0').fontSize(this.styleFieldTextSize()).fontColor(this.fg()).layoutWeight(1).textAlign(TextAlign.Center).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
         Row({ space: this.primaryStyleRightGap() }) {
           Column() {
-            Button() { AppIcon({ name: 'minus', iconSize: 16 }) }.id('readingMinus_0').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).align(Alignment.Center).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText('减小字号').onClick(() => { this.fontSize = Math.max(14, this.fontSize - 1); this.repaginate(); })
+            Button() { AppIcon({ name: 'minus', iconSize: 16 }) }.id('readingMinus_0').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).align(Alignment.Center).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('减小字号', this.appUiLanguage)).onClick(() => { this.fontSize = Math.max(14, this.fontSize - 1); this.repaginate(); })
           }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
           Column() {
-            Button() { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingPlus_0').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).align(Alignment.Center).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText('增大字号').onClick(() => { this.fontSize = Math.min(40, this.fontSize + 1); this.repaginate(); })
+            Button() { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingPlus_0').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).backgroundColor(Color.Transparent).borderRadius(READER_OVERLAY_ACTION_VISUAL / 2).align(Alignment.Center).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('增大字号', this.appUiLanguage)).onClick(() => { this.fontSize = Math.min(40, this.fontSize + 1); this.repaginate(); })
           }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
         }.width(this.primaryStyleRightWidth()).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
       }.layoutWeight(1).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
@@ -3599,8 +3816,13 @@ export struct ReaderBody {
     return $r('app.media.reader_texture_linen');
   }
   @Builder textureBackdrop(theme: string) {
-    Column().width('100%').height('100%').backgroundColor(this.themeColor(theme)).backgroundImage(this.textureSource(theme), ImageRepeat.XY).backgroundImageSize({ width: 220, height: 220 })
-      .transition(TransitionEffect.IDENTITY).hitTestBehavior(HitTestMode.None).enabled(false).accessibilityLevel('no-hide-descendants')
+    if (readerTextureIsFullPage(theme)) {
+      Column().width('100%').height('100%').backgroundColor(this.themeColor(theme)).backgroundImage(this.textureSource(theme), ImageRepeat.NoRepeat).backgroundImageSize(ImageSize.Contain).backgroundImagePosition(Alignment.Center)
+        .transition(TransitionEffect.IDENTITY).hitTestBehavior(HitTestMode.None).enabled(false).accessibilityLevel('no-hide-descendants')
+    } else {
+      Column().width('100%').height('100%').backgroundColor(this.themeColor(theme)).backgroundImage(this.textureSource(theme), ImageRepeat.XY).backgroundImageSize({ width: 220, height: 220 })
+        .transition(TransitionEffect.IDENTITY).hitTestBehavior(HitTestMode.None).enabled(false).accessibilityLevel('no-hide-descendants')
+    }
   }
   @Builder imageBackdrop() {
     Stack() {
@@ -3623,11 +3845,15 @@ export struct ReaderBody {
     }.width(28).height(28).borderRadius(14)
       .border({ width: this.customThemeSelected() ? 2 : 0, color: this.tv().accent })
       .responseRegion({ x: -(READER_OVERLAY_TOUCH - 28) / 2, y: -(READER_OVERLAY_TOUCH - 28) / 2, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH })
-      .id('readingTheme_custom').accessibilityText('自选背景颜色' + (this.customThemeSelected() ? '，已选中' : '')).accessibilitySelected(this.customThemeSelected()).onClick(() => this.openCustomBackground())
+      .id('readingTheme_custom').accessibilityText(appUiText('自选背景颜色', this.appUiLanguage) + (this.customThemeSelected() ? appUiText('，已选中', this.appUiLanguage) : '')).accessibilitySelected(this.customThemeSelected()).onClick(() => this.openCustomBackground())
   }
   @Builder textureChip(theme: string, size: number) {
     Stack({ alignContent: Alignment.Center }) {
-      Column().width('100%').height('100%').backgroundImage(this.textureSource(theme), ImageRepeat.XY).backgroundImageSize({ width: size, height: size }).backgroundColor(this.themeColor(theme)).borderRadius(size / 2)
+      if (readerTextureIsFullPage(theme)) {
+        Column().width('100%').height('100%').backgroundColor(this.themeColor(theme)).backgroundImage(this.textureSource(theme), ImageRepeat.NoRepeat).backgroundImageSize(ImageSize.Contain).backgroundImagePosition(Alignment.Center).borderRadius(size / 2)
+      } else {
+        Column().width('100%').height('100%').backgroundImage(this.textureSource(theme), ImageRepeat.XY).backgroundImageSize({ width: size, height: size }).backgroundColor(this.themeColor(theme)).borderRadius(size / 2)
+      }
 
     }.width(size).height(size).borderRadius(size / 2).clip(true).border({ width: this.themeSelected(theme) ? 2 : 0.5, color: this.themeSelected(theme) ? this.tv().accent : this.tv().border })
       .responseRegion({ x: -(READER_OVERLAY_TOUCH - size) / 2, y: -(READER_OVERLAY_TOUCH - size) / 2, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH })
@@ -3650,32 +3876,32 @@ export struct ReaderBody {
           Row().id('readingPresetLine_' + index + '_' + line).width(READER_STYLE_PRESET_LINE_WIDTH).height(READER_STYLE_PRESET_LINE_HEIGHT).borderRadius(READER_STYLE_PRESET_LINE_HEIGHT / 2).backgroundColor(readerPresetSelected(index, this.lineSpacing, this.paragraphSpacing) ? this.tv().accent : this.tv().icon)
         }, (line: number) => 'presetLine_' + index + '_' + line)
       }.justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).width(READER_STYLE_PRESET_SIZE).height(READER_STYLE_PRESET_SIZE).backgroundColor(Color.Transparent)
-    }.id('readingPreset_' + index).width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).padding(0).backgroundColor(Color.Transparent).align(Alignment.Center).responseRegion({ x: 0, y: 0, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(['紧凑排版', '舒适排版', '宽松排版'][index] + (readerPresetSelected(index, this.lineSpacing, this.paragraphSpacing) ? '，已选中' : '')).onClick(() => this.layoutPreset(index))
+    }.id('readingPreset_' + index).width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).padding(0).backgroundColor(Color.Transparent).align(Alignment.Center).responseRegion({ x: 0, y: 0, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText([appUiText('紧凑排版', this.appUiLanguage), appUiText('舒适排版', this.appUiLanguage), appUiText('宽松排版', this.appUiLanguage)][index] + (readerPresetSelected(index, this.lineSpacing, this.paragraphSpacing) ? appUiText('，已选中', this.appUiLanguage) : '')).onClick(() => this.layoutPreset(index))
   }
   @Builder stylePanel() {
     Column() {
     Column({ space: READER_OVERLAY_SECTION_GAP }) {
       if (this.styleSection !== 4) {
         Row({ space: 8 }) {
-          if (this.styleSection) { Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 16 }) }.id('readingStyleBack').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('返回阅读排版上一层').onClick(() => this.backReaderStyle()) }
-          Text(this.styleSection === 1 ? '自定义排版' : this.styleSection === 2 ? '更多背景' : this.styleSection === 3 ? '选择字体' : this.styleSection === 4 ? '自选背景' : '字体与排版').fontSize(16).fontColor(this.fg()).layoutWeight(1)
+          if (this.styleSection) { Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 16 }) }.id('readingStyleBack').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('返回阅读排版上一层', this.appUiLanguage)).onClick(() => this.backReaderStyle()) }
+          Text(this.styleSection === 1 ? appUiText('自定义排版', this.appUiLanguage) : this.styleSection === 2 ? appUiText('更多背景', this.appUiLanguage) : this.styleSection === 3 ? appUiText('选择字体', this.appUiLanguage) : this.styleSection === 4 ? appUiText('自选背景', this.appUiLanguage) : appUiText('字体与排版', this.appUiLanguage)).fontSize(16).fontColor(this.fg()).layoutWeight(1)
           if (this.styleSection === 3) {
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingFontImport').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('导入外部字体').onClick(() => this.importFont())
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingFontImport').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('导入外部字体', this.appUiLanguage)).onClick(() => this.importFont())
           } else if (this.styleSection === 2) {
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingBgImport').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('选择外部图片背景').onClick(() => this.importBackgroundImage())
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'plus', iconSize: 16 }) }.id('readingBgImport').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('选择外部图片背景', this.appUiLanguage)).onClick(() => this.importBackgroundImage())
           } else {
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.id('readingStyleClose').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('关闭阅读排版').onClick(() => this.closeReaderPrimaryPanel())
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.id('readingStyleClose').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).backgroundColor(Color.Transparent).responseRegion({ x: -6, y: -6, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('关闭阅读排版', this.appUiLanguage)).onClick(() => this.closeReaderPrimaryPanel())
           }
         }.width('100%').height(40)
       }
       if (this.styleSection === 4) {
         Row({ space: 8 }) {
-          Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 16 }) }.id('readingBgBack').width(36).height(36).backgroundColor(Color.Transparent).responseRegion({ x: -4, y: -4, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('返回更多背景').onClick(() => this.closeCustomBackground())
+          Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 16 }) }.id('readingBgBack').width(36).height(36).backgroundColor(Color.Transparent).responseRegion({ x: -4, y: -4, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('返回更多背景', this.appUiLanguage)).onClick(() => this.closeCustomBackground())
           Column({ space: 2 }) {
-            Text('自定义背景颜色').fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg())
-            Text('拖动色块选区，滑动明度条调深浅').fontSize(12).fontColor(this.tv().muted)
+            Text(appUiText('自定义背景颜色', this.appUiLanguage)).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg())
+            Text(appUiText('拖动色块选区，滑动明度条调深浅', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button({ type: ButtonType.Circle }) { AppIcon({ name: 'check', iconSize: 16, tone: 'accent' }) }.id('readingBgSave').width(36).height(36).backgroundColor(Color.Transparent).responseRegion({ x: -4, y: -4, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('保存自定义背景颜色').onClick(() => this.saveCustomBackground())
+          Button({ type: ButtonType.Circle }) { AppIcon({ name: 'check', iconSize: 16, tone: 'accent' }) }.id('readingBgSave').width(36).height(36).backgroundColor(Color.Transparent).responseRegion({ x: -4, y: -4, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('保存自定义背景颜色', this.appUiLanguage)).onClick(() => this.saveCustomBackground())
         }.width('100%').height(44)
       }
       if (this.styleSection === 0) {
@@ -3683,28 +3909,28 @@ export struct ReaderBody {
           Column({ space: READER_OVERLAY_SECTION_GAP }) {
         this.primaryFontSizeRow()
         Row({ space: READER_STYLE_GAP }) {
-          Text('字体').fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
+          Text(appUiText('字体', this.appUiLanguage)).fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
           Row() {
             Text(this.fontLabel()).id('readingFontName').fontSize(this.styleFieldTextSize()).fontFamily(this.renderFontFamily()).fontColor(this.fg()).layoutWeight(1)
-              .maxLines(1).minFontSize(10).maxFontSize(this.styleFieldTextSize()).textAlign(TextAlign.Center).translate({ y: READER_STYLE_PRIMARY_TEXT_Y }).accessibilityText('当前字体：' + this.fontLabel())
+              .maxLines(1).minFontSize(10).maxFontSize(this.styleFieldTextSize()).textAlign(TextAlign.Center).translate({ y: READER_STYLE_PRIMARY_TEXT_Y }).accessibilityText(appUiText('当前字体：', this.appUiLanguage) + this.fontLabel())
             Row({ space: this.primaryStyleRightGap() }) {
               Column() {
-                Button('繁体').id('readingTraditional').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).fontSize(this.primaryStyleActionTextSize()).padding({ left: 3, right: 3, top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH })
+                Button(appUiText('繁体', this.appUiLanguage)).id('readingTraditional').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).fontSize(this.primaryStyleActionTextSize()).padding({ left: 3, right: 3, top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH })
               .fontColor(this.traditional ? this.tv().onPrimary : this.fg())
               .backgroundColor(this.traditional ? this.tv().primary : Color.Transparent)
-              .accessibilityText(this.traditional ? '繁体显示已开启' : '繁体显示未开启')
+              .accessibilityText(this.traditional ? appUiText('繁体显示已开启', this.appUiLanguage) : appUiText('繁体显示未开启', this.appUiLanguage))
               .onClick(() => this.toggleTraditional())
               }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
               Column() {
-                Button('自定义').id('readingFontPicker').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).fontSize(readerPrimaryFontPickerSize(this.primaryStyleActionWidth())).padding({ left: readerPrimaryFontPickerPadding(this.primaryStyleActionWidth()), right: readerPrimaryFontPickerPadding(this.primaryStyleActionWidth()), top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).fontColor(this.fg()).backgroundColor(Color.Transparent).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH })
-              .accessibilityText('自定义字体，当前' + this.fontLabel()).onClick(() => { this.styleSection = 3; this.prepareFontCatalog(); })
+                Button(appUiText('自定义', this.appUiLanguage)).id('readingFontPicker').height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).fontSize(readerPrimaryFontPickerSize(this.primaryStyleActionWidth())).padding({ left: readerPrimaryFontPickerPadding(this.primaryStyleActionWidth()), right: readerPrimaryFontPickerPadding(this.primaryStyleActionWidth()), top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).fontColor(this.fg()).backgroundColor(Color.Transparent).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH })
+              .accessibilityText(appUiText('自定义字体，当前', this.appUiLanguage) + this.fontLabel()).onClick(() => { this.styleSection = 3; this.prepareFontCatalog(); })
               }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
             }.width(this.primaryStyleRightWidth()).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
           }.layoutWeight(1).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
         }.width('100%').height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
 
         Row({ space: READER_STYLE_GAP }) {
-          Text('排版').fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
+          Text(appUiText('排版', this.appUiLanguage)).fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
           Row() {
             Row() {
               ForEach(READER_STYLE_PRESET_LINES.slice(0, 2), (lines: number[], index: number) => {
@@ -3714,13 +3940,13 @@ export struct ReaderBody {
             Row({ space: this.primaryStyleRightGap() }) {
               Column() { this.primaryPreset(2) }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
               Column() {
-                Button('自定义').id('readingCustomLayout').fontSize(this.primaryStyleActionTextSize()).height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).padding({ left: 4, right: 4, top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).fontColor(this.fg()).backgroundColor(Color.Transparent).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).onClick(() => this.styleSection = 1)
+                Button(appUiText('自定义', this.appUiLanguage)).id('readingCustomLayout').fontSize(this.primaryStyleActionTextSize()).height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).padding({ left: 4, right: 4, top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).fontColor(this.fg()).backgroundColor(Color.Transparent).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).onClick(() => this.styleSection = 1)
               }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
             }.width(this.primaryStyleRightWidth()).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
           }.layoutWeight(1).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
         }.width('100%').height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
         Row({ space: READER_STYLE_GAP }) {
-          Text('背景').fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
+          Text(appUiText('背景', this.appUiLanguage)).fontSize(this.styleFieldTextSize()).fontColor(this.fg()).width(this.styleRowLabelWidth()).maxLines(1).translate({ y: READER_STYLE_PRIMARY_TEXT_Y })
           Row() {
             Row() {
               ForEach(['paper', 'white', 'green'], (theme: string) => {
@@ -3730,7 +3956,7 @@ export struct ReaderBody {
             Row({ space: this.primaryStyleRightGap() }) {
               Column() { this.themeChip('night', 28) }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
               Column() {
-                Button('更多').id('readingMoreBackgrounds').fontSize(this.primaryStyleActionTextSize()).height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).padding({ left: 4, right: 4, top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).fontColor(this.fg()).backgroundColor(Color.Transparent).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).onClick(() => this.styleSection = 2)
+                Button(appUiText('更多', this.appUiLanguage)).id('readingMoreBackgrounds').fontSize(this.primaryStyleActionTextSize()).height(READER_OVERLAY_ACTION_VISUAL).width(this.primaryStyleActionWidth()).padding({ left: 4, right: 4, top: READER_STYLE_PRIMARY_TEXT_Y * 2, bottom: 0 }).align(Alignment.Center).fontColor(this.fg()).backgroundColor(Color.Transparent).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).onClick(() => this.styleSection = 2)
               }.width(this.primaryStyleLeftPitch()).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
             }.width(this.primaryStyleRightWidth()).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
           }.layoutWeight(1).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
@@ -3752,12 +3978,12 @@ export struct ReaderBody {
       } else if (this.styleSection === 2) {
         Scroll() {
         Column({ space: 8 }) {
-          Text('纯色').fontSize(11).fontColor(this.tv().muted).width('100%')
+          Text(appUiText('纯色', this.appUiLanguage)).fontSize(11).fontColor(this.tv().muted).width('100%')
           this.backgroundSwatchGrid(['paper', 'white', 'sand', 'beige', 'gray', 'lavender'], false, false)
           this.backgroundSwatchGrid(['green', 'mint', 'blue', 'rose', 'night'], true, false)
           Row() {
-            Text('纹理').fontSize(11).fontColor(this.tv().muted).layoutWeight(1)
-            if (this.hasImageBackground()) { Text('图片背景已启用 · 选纯色或纹理可移除').id('readingBgImageActive').fontSize(10).fontColor(this.tv().muted) }
+            Text(appUiText('纹理', this.appUiLanguage)).fontSize(11).fontColor(this.tv().muted).layoutWeight(1)
+            if (this.hasImageBackground()) { Text(appUiText('图片背景已启用 · 选纯色或纹理可移除', this.appUiLanguage)).id('readingBgImageActive').fontSize(10).fontColor(this.tv().muted) }
           }.width('100%').height(16)
           this.backgroundSwatchGrid(READER_TEXTURE_THEMES, false, true)
         }.width('100%')
@@ -3777,24 +4003,24 @@ export struct ReaderBody {
             })
             Column({ space: 6 }) {
               Row() {
-                Text('背景预览').fontSize(11).fontColor(this.tv().muted).layoutWeight(1)
+                Text(appUiText('背景预览', this.appUiLanguage)).fontSize(11).fontColor(this.tv().muted).layoutWeight(1)
               }.width('100%').height(16)
-              Text('山风与书页，让阅读回到文字本身。')
+              Text(appUiText('山风与书页，让阅读回到文字本身。', this.appUiLanguage))
                 .id('readingBgPreview').width('100%')
                 .fontSize(this.customBgPreviewFontSize() + 'vp').lineHeight((this.customBgPreviewFontSize() + 5) + 'vp')
                 .fontFamily(this.renderFontFamily()).letterSpacing(this.letterSpacing).fontColor(this.customBgPreviewInk())
                 .backgroundColor(this.customBgColor).borderRadius(10).border({ width: 1, color: this.tv().border })
                 .padding({ left: 10, right: 10, top: 6, bottom: 6 }).maxLines(1)
-                .accessibilityText('自定义背景预览，当前颜色 ' + this.customBgColor + '，文字对比度 ' + this.customBgPreviewContrast())
-              Text('返回不保存，点右上角 √ 后应用；正文文字颜色会按背景自动取深色或浅色。').fontSize(10).fontColor(this.tv().muted).width('100%').lineHeight(15)
+                .accessibilityText(appUiText('自定义背景预览，当前颜色 ', this.appUiLanguage) + this.customBgColor + appUiText('，文字对比度 ', this.appUiLanguage) + this.customBgPreviewContrast())
+              Text(appUiText('返回不保存，点右上角 √ 后应用；正文文字颜色会按背景自动取深色或浅色。', this.appUiLanguage)).fontSize(10).fontColor(this.tv().muted).width('100%').lineHeight(15)
             }.width('100%').alignItems(HorizontalAlign.Start)
           }.width('100%')
         }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
       } else {
         if (!this.fontCatalogReady) {
           Column({ space: 8 }) {
-            if (this.fontCatalogError) { Text(this.fontCatalogError).fontSize(13).fontColor(this.tv().muted); Button('重试').height(44).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).fontColor(this.tv().accent).onClick(() => this.prepareFontCatalog()) }
-            else { LoadingProgress().width(20).height(20).color(this.tv().accent); Text('正在读取字体').fontSize(13).fontColor(this.tv().muted) }
+            if (this.fontCatalogError) { Text(this.fontCatalogError).fontSize(13).fontColor(this.tv().muted); Button(appUiText('重试', this.appUiLanguage)).height(44).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).fontColor(this.tv().accent).onClick(() => this.prepareFontCatalog()) }
+            else { LoadingProgress().width(20).height(20).color(this.tv().accent); Text(appUiText('正在读取字体', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted) }
           }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
         } else {
         Scroll() {
@@ -3807,7 +4033,7 @@ export struct ReaderBody {
                       Text(option.label).fontSize(15).fontFamily(this.fontPreviewFamily(option)).fontWeight(this.isFontOptionSelected(option) ? FontWeight.Medium : FontWeight.Regular)
                         .fontColor(this.fg()).maxLines(1).minFontSize(12).maxFontSize(15).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
                     }.width('100%')
-                    Text(option.registered === false && !option.downloadable ? '启用后显示字形 · ' + option.detail : option.detail).fontSize(11).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                    Text(option.registered === false && !option.downloadable ? appUiText('启用后显示字形 · ', this.appUiLanguage) + option.detail : option.detail).fontSize(11).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                   Row() {
                     if ((option.installed === false || option.registered === false) && this.hasStaticFontPreview(option.key)) {
@@ -3815,17 +4041,17 @@ export struct ReaderBody {
                       Image(this.staticFontPreview(option.key)).id('readerFontPreview_' + option.key)
                         .width(option.installed === false ? READER_FONT_PREVIEW_STILL_WIDTH : READER_FONT_PREVIEW_SLOT_WIDTH).height(option.installed === false ? READER_FONT_PREVIEW_STILL_HEIGHT : READER_FONT_PREVIEW_STILL_HEIGHT * 1.15).objectFit(ImageFit.Contain)
                         .colorFilter(new ColorFilter(iconTintMatrix(this.fg(), this.tv().dark))).opacity(0.88)
-                        .accessibilityText(READER_FONT_PREVIEW_SAMPLE + (option.installed === false ? '，原字体样张，未下载' : '，原字体样张，已下载未启用')).draggable(false).hitTestBehavior(HitTestMode.None)
+                        .accessibilityText(READER_FONT_PREVIEW_SAMPLE + (option.installed === false ? appUiText('，原字体样张，未下载', this.appUiLanguage) : appUiText('，原字体样张，已下载未启用', this.appUiLanguage))).draggable(false).hitTestBehavior(HitTestMode.None)
                     } else {
                       Text(READER_FONT_PREVIEW_SAMPLE).id('readerFontPreview_' + option.key)
                         .fontSize(option.installed === false ? 15 : READER_FONT_PREVIEW_READY_SIZE).fontFamily(this.fontPreviewFamily(option))
                         .fontColor(this.fg()).opacity(0.9).width(readerFontPreviewSlotWidth(option.downloadable === true && option.installed === false, READER_OVERLAY_TOUCH)).textAlign(TextAlign.Center).maxLines(1)
-                        .accessibilityText(READER_FONT_PREVIEW_SAMPLE + (option.installed === false || option.registered === false ? '，系统字体示例，启用后显示真实字形' : '，真实字体预览'))
+                        .accessibilityText(READER_FONT_PREVIEW_SAMPLE + (option.installed === false || option.registered === false ? appUiText('，系统字体示例，启用后显示真实字形', this.appUiLanguage) : appUiText('，真实字体预览', this.appUiLanguage)))
                     }
                   }.width(readerFontPreviewSlotWidth(option.downloadable === true && option.installed === false, READER_OVERLAY_TOUCH)).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
 
                 }.height('100%').layoutWeight(1)
-                  .accessibilityText(option.label + '，' + option.detail + (option.downloadable && option.installed !== false ? '，长按可移除' : '') + (option.installed === false ? '，未下载' : this.isFontOptionSelected(option) ? '，当前使用' : ''))
+                  .accessibilityText(option.label + '，' + option.detail + (option.downloadable && option.installed !== false ? appUiText('，长按可移除', this.appUiLanguage) : '') + (option.installed === false ? appUiText('，未下载', this.appUiLanguage) : this.isFontOptionSelected(option) ? appUiText('，当前使用', this.appUiLanguage) : ''))
                   .borderRadius(12).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(option.installed === false ? Color.Transparent : this.tv().accentSoft) } })
                   .onClick(() => { if (option.installed !== false) { this.chooseFont(option.family); } })
                   .priorityGesture(LongPressGesture({ repeat: false }).onAction(() => {
@@ -3841,7 +4067,7 @@ export struct ReaderBody {
                     }.id('readerFontDownload_' + option.key).width(30).height(30).padding(0)
                       .backgroundColor(Color.Transparent).enabled(!this.fontDownloadKey)
                       .responseRegion({ x: -7, y: -7, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH })
-                      .accessibilityText((this.fontDownloadKey === option.key ? '正在下载' : '下载') + option.label).onClick(() => this.downloadReaderFont(option))
+                      .accessibilityText((this.fontDownloadKey === option.key ? appUiText('正在下载', this.appUiLanguage) : appUiText('下载', this.appUiLanguage)) + option.label).onClick(() => this.downloadReaderFont(option))
 
                   }.id('readerFontAction_' + option.key).width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
                 }
@@ -3866,8 +4092,8 @@ export struct ReaderBody {
       this.panelHeader('阅读工具', () => this.closeReaderPrimaryPanel())
       Scroll() {
         Column({ space: READER_OVERLAY_SECTION_GAP }) {
-      Row() { Button('本书替换规则').id('readerBookReplacement').width('100%').height(READER_OVERLAY_ACTION_VISUAL).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).fontColor(this.fg()).onClick(() => { this.requestBookReplacement(); }) }.width('100%').height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
-      Row() { Button('书籍设置').id('readerBookSettings').width('100%').height(READER_OVERLAY_ACTION_VISUAL).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).fontColor(this.fg()).onClick(() => { this.requestBookSettings(); }) }.width('100%').height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
+      Row() { Button(appUiText('本书替换规则', this.appUiLanguage)).id('readerBookReplacement').width('100%').height(READER_OVERLAY_ACTION_VISUAL).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).fontColor(this.fg()).onClick(() => { this.requestBookReplacement(); }) }.width('100%').height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
+      Row() { Button(appUiText('书籍设置', this.appUiLanguage)).id('readerBookSettings').width('100%').height(READER_OVERLAY_ACTION_VISUAL).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).fontColor(this.fg()).onClick(() => { this.requestBookSettings(); }) }.width('100%').height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
         }.width('100%')
       }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
     }.id('readingMorePanel').padding({ left: READER_OVERLAY_GUTTER, right: READER_OVERLAY_GUTTER, top: READER_OVERLAY_TOP, bottom: READER_OVERLAY_BOTTOM }).width('100%').height('100%').backgroundColor(this.surface()).borderRadius(READER_FLOATING_SHEET_RADIUS).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).clip(true)
@@ -3883,7 +4109,7 @@ export struct ReaderBody {
       onOpenSettings: (): void => {
         if (generation !== this.listeningPanelGeneration) { return; }
         this.closeReaderPrimaryPanel(false); this.save();
-        this.route.push('Settings').catch((): void => { if (this.pageVisible) { this.toast('无法打开个人设置'); } });
+        this.route.push('Settings').catch((): void => { if (this.pageVisible) { this.toast(appUiText('无法打开个人设置', this.appUiLanguage)); } });
       },
       onHighlightColor: (color: string): void => { if (generation === this.listeningPanelGeneration) { this.setHighlightColor(color); } },
       onColorPanel: (open: boolean): void => { if (generation === this.listeningPanelGeneration) { this.listeningColorOpen = open; } },
@@ -3900,12 +4126,12 @@ export struct ReaderBody {
     Column() {
     Column({ space: READER_OVERLAY_FORM_GAP }) {
       Row({ space: 10 }) {
-        Text('选中文字笔记').fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
-        Button('保存').id('saveSelectionNote').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).enabled(this.noteText.trim().length > 0 && !this.noteSaving).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.saveNote())
-        Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.id('notePanelClose').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).responseRegion({ x: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), y: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).enabled(!this.noteSaving).accessibilityText('关闭笔记').onClick(() => { this.requestCloseNote(); })
+        Text(appUiText('选中文字笔记', this.appUiLanguage)).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
+        Button(appUiText('保存', this.appUiLanguage)).id('saveSelectionNote').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).fontSize(13).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).enabled(this.noteText.trim().length > 0 && !this.noteSaving).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.saveNote())
+        Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 16 }) }.id('notePanelClose').width(READER_OVERLAY_ICON_VISUAL).height(READER_OVERLAY_ICON_VISUAL).responseRegion({ x: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), y: -readerTouchInset(READER_OVERLAY_ICON_VISUAL), width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).backgroundColor(Color.Transparent).enabled(!this.noteSaving).accessibilityText(appUiText('关闭笔记', this.appUiLanguage)).onClick(() => { this.requestCloseNote(); })
       }.width('100%').height(READER_OVERLAY_TOUCH)
       Text(this.selectedText).fontSize(13).maxLines(2).fontColor(this.tv().muted).width('100%')
-      TextArea({ text: this.noteText, placeholder: '写下你的想法…' }).id('selectionNoteInput').layoutWeight(1).maxLength(4000).fontColor(this.fg()).placeholderColor(this.tv().muted).backgroundColor(this.buttonBg()).onChange((value: string) => this.noteText = value)
+      TextArea({ text: this.noteText, placeholder: appUiText('写下你的想法…', this.appUiLanguage) }).id('selectionNoteInput').layoutWeight(1).maxLength(4000).fontColor(this.fg()).placeholderColor(this.tv().muted).backgroundColor(this.buttonBg()).onChange((value: string) => this.noteText = value)
     }.padding({ left: READER_OVERLAY_GUTTER, right: READER_OVERLAY_GUTTER, top: READER_OVERLAY_TOP, bottom: READER_OVERLAY_BOTTOM }).width('100%').height('100%').backgroundColor(this.surface()).borderRadius(READER_FLOATING_SHEET_RADIUS).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).clip(true)
     }.width('100%').height('100%').padding({ left: READER_FLOATING_SHEET_SIDE, right: READER_FLOATING_SHEET_SIDE, top: READER_FLOATING_SHEET_TOP, bottom: READER_FLOATING_SHEET_BOTTOM })
   }
@@ -3916,7 +4142,7 @@ export struct ReaderBody {
       const pending = this.detailsTasks.get(2); if (pending) { await pending; }
       if (this.readerDisposed) { return; }
       await Library.note(anchor, quote, draft); const after = this.detailsTasks.get(2); if (after) { await after; }
-      if (this.detailsReady[2] && !this.readerDisposed) { this.publishNotes(await Library.notes(this.book.id)); } this.showNote = false; this.toast('笔记已保存'); }
+      if (this.detailsReady[2] && !this.readerDisposed) { this.publishNotes(await Library.notes(this.book.id)); } this.showNote = false; this.toast(appUiText('笔记已保存', this.appUiLanguage)); }
     catch (e) { this.toast((e as Error).message); }
     finally { this.noteSaving = false; }
   }
@@ -3958,13 +4184,13 @@ export struct ReaderBody {
       const source:ImageSaveSource={path:path,name:path.substring(path.lastIndexOf('/')+1)};
       const saved=toGallery?await ImageLocalSave.saveGallery(this.context(),source,active):await ImageLocalSave.save(this.context(),source,active);
       if(saved&&active())this.toast(toGallery?'已保存到图库':'图片已保存');
-    }catch(e){if(active()){const message=(e as Error).message;this.toast(message==='图库不支持此图片格式，请保存到文件'||message==='图库保存不可用，请保存到文件'?message:'图片保存失败，请重试');}}
+    }catch(e){if(active()){const message=(e as Error).message;this.toast(message==='图库不支持此图片格式，请保存到文件'||message==='图库保存不可用，请保存到文件'?message:appUiText('图片保存失败，请重试', this.appUiLanguage));}}
     finally{this.inlineImageSaving=false;}
   }
   @Builder inlineImageMenu(block:PageBlock){
     Menu(){
-      MenuItem({content:'保存到图库'}).id('readerInlineImageSaveGallery').enabled(!this.inlineImageSaving).onClick(()=>this.saveInlineImage(block.imageSrc,true))
-      MenuItem({content:'保存到文件'}).id('readerInlineImageSave').enabled(!this.inlineImageSaving).onClick(()=>this.saveInlineImage(block.imageSrc,false))
+      MenuItem({content:appUiText('保存到图库', this.appUiLanguage)}).id('readerInlineImageSaveGallery').enabled(!this.inlineImageSaving).onClick(()=>this.saveInlineImage(block.imageSrc,true))
+      MenuItem({content:appUiText('保存到文件', this.appUiLanguage)}).id('readerInlineImageSave').enabled(!this.inlineImageSaving).onClick(()=>this.saveInlineImage(block.imageSrc,false))
     }
   }
   @Builder richImageBlock(block: PageBlock, gap: number) {
@@ -3972,7 +4198,7 @@ export struct ReaderBody {
       Stack({alignContent:Alignment.Center}) {
       Image(block.imageSrc).id('epubImage_' + block.paragraph + '_' + block.richExtraIndex).width(block.imageWidth).height(block.imageHeight).objectFit(ImageFit.Contain)
         .sourceSize({ width: Math.max(1, Math.ceil(block.imageWidth * 1.25)), height: Math.max(1, Math.ceil(block.imageHeight * 1.25)) })
-        .syncLoad(false).interpolation(ImageInterpolation.Medium).accessibilityText(block.imageAlt || '插图')
+        .syncLoad(false).interpolation(ImageInterpolation.Medium).accessibilityText(block.imageAlt || appUiText('插图', this.appUiLanguage))
         .draggable(false)
       // A center-only gesture target leaves both side thirds on the ordinary
       // immediate native reader click/pan path. Its visual footprint is zero.
@@ -4055,14 +4281,14 @@ export struct ReaderBody {
       .animation({ duration: 760, curve: Curve.EaseInOut })
 
       .hitTestBehavior(HitTestMode.Block)
-      .accessibilityText(this.sessionActive ? (this.sessionPlaying ? '正在朗读，进入听书页' : '继续朗读并进入听书页') : '听书').onClick(() => { this.handleFloatingListen(); })
+      .accessibilityText(this.sessionActive ? (this.sessionPlaying ? appUiText('正在朗读，进入听书页', this.appUiLanguage) : appUiText('继续朗读并进入听书页', this.appUiLanguage)) : appUiText('听书', this.appUiLanguage)).onClick(() => { this.handleFloatingListen(); })
   }
   @Builder floatingStopButton() {
     Button({ type: ButtonType.Circle }) {
       AppIcon({ name: 'x', iconSize: 18, themeKey: this.appUiThemeKey })
     }.id('readerFloatingStop').width(46).height(46).responseRegion({ x: -4, y: -4, width: 54, height: 54 }).backgroundColor(this.surface()).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 })
 
-      .hitTestBehavior(HitTestMode.Block).accessibilityText('停止朗读').onClick(() => { this.stopSpeechFromFloating(); })
+      .hitTestBehavior(HitTestMode.Block).accessibilityText(appUiText('停止朗读', this.appUiLanguage)).onClick(() => { this.stopSpeechFromFloating(); })
   }
   @Builder floatingListeningCard() {
     Column({ space: 6 }) {
@@ -4070,20 +4296,20 @@ export struct ReaderBody {
         Stack() { AppIcon({ name: this.sessionPlaying ? 'pause' : 'headphones', iconSize: 17, tone: 'accent' }) }.width(32).height(32).borderRadius(16).backgroundColor(Color.Transparent).alignContent(Alignment.Center)
         Column({ space: 1 }) {
           Text(this.floatingTitle()).id('readerFloatingTitle').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.fg()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-          Text(this.listeningStatusLabel() + ' · ' + this.listeningMeta()).id('readerFloatingMeta').fontSize(11).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          Text(appUiText(this.listeningStatusLabel(), this.appUiLanguage) + ' · ' + this.listeningMeta()).id('readerFloatingMeta').fontSize(11).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         AppIcon({ name: 'chevron-right', iconSize: 16 })
       }.id('readerFloatingOpenPlayer').width('100%').constraintSize({ minHeight: 44 }).alignItems(VerticalAlign.Center).onClick(() => { this.openPlayerFromFloating(); })
       Row({ space: 4 }) {
         Button() {
-          Row({ space: 2 }) { AppIcon({ name: 'chevron-left', iconSize: 15 }); Text('上一句').fontSize(12).fontColor(this.fg()) }
-        }.id('readerFloatingPrevious').layoutWeight(1).height(44).padding({ left: 4, right: 4 }).backgroundColor(this.tv().surfaceAlt).borderRadius(22).enabled(this.isSpeechSession()).opacity(this.isSpeechSession() ? 1 : 0.4).accessibilityText('上一句').onClick(() => { this.skipFloatingSentence(-1); })
+          Row({ space: 2 }) { AppIcon({ name: 'chevron-left', iconSize: 15 }); Text(appUiText('上一句', this.appUiLanguage)).fontSize(12).fontColor(this.fg()) }
+        }.id('readerFloatingPrevious').layoutWeight(1).height(44).padding({ left: 4, right: 4 }).backgroundColor(this.tv().surfaceAlt).borderRadius(22).enabled(this.isSpeechSession()).opacity(this.isSpeechSession() ? 1 : 0.4).accessibilityText(appUiText('上一句', this.appUiLanguage)).onClick(() => { this.skipFloatingSentence(-1); })
         Button() {
-          Row({ space: 3 }) { AppIcon({ name: this.sessionPlaying ? 'pause' : 'play', iconSize: 15, light: true }); Text(this.floatingToggleLabel()).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().onPrimary) }
-        }.id('readerFloatingToggle').layoutWeight(1.2).height(44).padding({ left: 6, right: 6 }).backgroundColor(this.tv().primary).borderRadius(22).accessibilityText(this.sessionPlaying ? '暂停听书' : this.isSpeechSession() ? '继续听书' : '开始听书').onClick(() => { this.toggleSpeech(); })
+          Row({ space: 3 }) { AppIcon({ name: this.sessionPlaying ? 'pause' : 'play', iconSize: 15, light: true }); Text(appUiText(this.floatingToggleLabel(), this.appUiLanguage)).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().onPrimary) }
+        }.id('readerFloatingToggle').layoutWeight(1.2).height(44).padding({ left: 6, right: 6 }).backgroundColor(this.tv().primary).borderRadius(22).accessibilityText(this.sessionPlaying ? appUiText('暂停听书', this.appUiLanguage) : this.isSpeechSession() ? appUiText('继续听书', this.appUiLanguage) : appUiText('开始听书', this.appUiLanguage)).onClick(() => { this.toggleSpeech(); })
         Button() {
-          Row({ space: 2 }) { Text('下一句').fontSize(12).fontColor(this.fg()); AppIcon({ name: 'chevron-right', iconSize: 15 }) }
-        }.id('readerFloatingNext').layoutWeight(1).height(44).padding({ left: 4, right: 4 }).backgroundColor(this.tv().surfaceAlt).borderRadius(22).enabled(this.isSpeechSession()).opacity(this.isSpeechSession() ? 1 : 0.4).accessibilityText('下一句').onClick(() => { this.skipFloatingSentence(1); })
+          Row({ space: 2 }) { Text(appUiText('下一句', this.appUiLanguage)).fontSize(12).fontColor(this.fg()); AppIcon({ name: 'chevron-right', iconSize: 15 }) }
+        }.id('readerFloatingNext').layoutWeight(1).height(44).padding({ left: 4, right: 4 }).backgroundColor(this.tv().surfaceAlt).borderRadius(22).enabled(this.isSpeechSession()).opacity(this.isSpeechSession() ? 1 : 0.4).accessibilityText(appUiText('下一句', this.appUiLanguage)).onClick(() => { this.skipFloatingSentence(1); })
       }.width('100%').alignItems(VerticalAlign.Center)
     }.id('readerFloatingListenLegacyCard').width('100%').constraintSize({ maxWidth: 280 }).padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.surface()).borderRadius(20).border({ width: 1, color: this.tv().border }).shadow({ radius: 16, color: '#2b1f2b23', offsetY: 5 })
   }
@@ -4130,8 +4356,9 @@ export struct ReaderBody {
                       if (!block.rich && block.continues) { ImageSpan($r('app.media.reader_layout_spacer')).size({ width: this.bodyWidth, height: 1 }) }
                     }.id('paragraph_' + block.paragraph + '_' + block.start).fontSize(this.blockFontSize(block) + 'vp').fontFamily(this.renderFontFamily()).fontWeight(this.blockFontWeight(block)).fontColor(this.blockTextColor(block)).lineHeight(this.blockLineHeight(block)).letterSpacing(this.letterSpacing).lineSpacing(LengthMetrics.vp(Math.max(0, this.bottomGap)), { onlyBetweenLines: true }).textIndent(this.blockTextIndent(block)).padding({ left: block.rich ? block.richInsetLeft : 0 }).height(this.blockHeight(block, this.bottomGap)).align(Alignment.TopStart).textAlign(this.blockTextAlign(block)).wordBreak(WordBreak.NORMAL).attributeModifier(new PunctuationModifier()).width('100%').accessibilityText(block.text).copyOption(CopyOptions.LocalDevice)
                     .onClick((event: ClickEvent) => this.tap(event.windowX,event.windowY))
+                    .onTouch((event: TouchEvent) => this.observeSelectionTouch(block, event))
                     .onTextSelectionChange((start: number, end: number) => this.selectText(block, start, end))
-                    .bindSelectionMenu(TextSpanType.TEXT, this.selectionMenuAnchor(), TextResponseType.LONG_PRESS, { onAppear: (): void => { this.selectionActive = true; this.controls = false; }, onDisappear: (): void => { this.selectionActive = false; this.applyWindowStyle(); } })
+                    .bindSelectionMenu(TextSpanType.TEXT, this.selectionMenuAnchor(), TextResponseType.LONG_PRESS, { onAppear: (): void => this.selectionMenuAppeared(block), onDisappear: (): void => this.selectionMenuDisappeared(block) })
                     if (block.endsHeading) { Row().id('readerChapterDivider').width('100%').height(1).backgroundColor(this.bodyFg()).opacity(0.3).margin({ top: 16, bottom: 20 }) }
                   }
                 }.width('100%').onAreaChange((_old:Area,next:Area):void=>{this.recordFirstBodyLayout(block,Number(next.width),Number(next.height));})
@@ -4177,7 +4404,7 @@ export struct ReaderBody {
       Column() {
         Row() {
           Text(this.headerTitle()).id('readerPageHeader').fontSize(12).fontColor(this.bodyFg()).opacity(readerHeaderOpacity()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-          if (this.marked) { Row() { AppIcon({ name: 'bookmark-page', iconSize: 20, light: this.hasImageBackground(), tone: 'accent', themeKey: this.themeKey }) }.id('pageBookmarkFlag').width(28).height(READER_HEADER_BASE_HEIGHT).responseRegion({ x: -8, y: 0, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText('删除当前页书签').borderRadius(6).justifyContent(FlexAlign.Center).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(appThemeFor(this.pageIconThemeKey()).accentSoft) } }).onClick(() => this.bookmark()) }
+          if (this.marked) { Row() { AppIcon({ name: 'bookmark-page', iconSize: 20, light: this.hasImageBackground(), tone: 'accent', themeKey: this.themeKey }) }.id('pageBookmarkFlag').width(28).height(READER_HEADER_BASE_HEIGHT).responseRegion({ x: -8, y: 0, width: READER_OVERLAY_TOUCH, height: READER_OVERLAY_TOUCH }).accessibilityText(appUiText('删除当前页书签', this.appUiLanguage)).borderRadius(6).justifyContent(FlexAlign.Center).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(appThemeFor(this.pageIconThemeKey()).accentSoft) } }).onClick(() => this.bookmark()) }
         }.id('readerHeaderFrame').height(READER_HEADER_BASE_HEIGHT + this.headerMargin).padding({ left: this.horizontalMargin, right: this.horizontalMargin, bottom: this.headerMargin }).width('100%')
           .alignItems(VerticalAlign.Top)
           .hitTestBehavior(this.controls ? HitTestMode.None : HitTestMode.Default)
@@ -4195,7 +4422,7 @@ export struct ReaderBody {
               .hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants')
           }
           if (this.previousBlocks.length && this.pageAnimation !== 'curl') { this.previousPage() }
-          if (this.error) { Text(this.error).fontSize(15).fontColor(this.bodyFg()).padding(24) }
+          if (this.error) { Text(appUiText(this.error, this.appUiLanguage)).fontSize(15).fontColor(this.bodyFg()).padding(24) }
           else {
             Stack() { this.activePageContent() }.width('100%').height('100%')
               .opacity(this.dragBlocks.length && this.curlSnapshot ? 0 : this.pageOpacity)
@@ -4228,7 +4455,7 @@ export struct ReaderBody {
           .onAreaChange((_: Area, area: Area) => this.resize(Number(area.width), Number(area.height)))
         Row() {
           Text(this.book.title).fontSize(10).fontColor(this.bodyFg()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-          Text(this.readerFooterPageText()).id('readerPageCounter').fontColor(this.bodyFg()).fontSize(10).margin({ left: 16 }).accessibilityText(this.readerFooterPageReady() ? '全书第 ' + this.wholePage + ' 页，共 ' + this.wholeTotal + ' 页' : '').accessibilityLevel(this.readerFooterPageReady() ? 'auto' : 'no')
+          Text(this.readerFooterPageText()).id('readerPageCounter').fontColor(this.bodyFg()).fontSize(10).margin({ left: 16 }).accessibilityText(this.readerFooterPageReady() ? appUiText('全书第 ', this.appUiLanguage) + this.wholePage + appUiText(' 页，共 ', this.appUiLanguage) + this.wholeTotal + appUiText(' 页', this.appUiLanguage) : '').accessibilityLevel(this.readerFooterPageReady() ? 'auto' : 'no')
         }.id('readerFooterFrame').opacity(0.5).height(READER_FOOTER_BASE_HEIGHT + this.footerMargin).width('100%').padding({ left: this.horizontalMargin, right: this.horizontalMargin, top: this.footerMargin })
           .alignItems(VerticalAlign.Bottom)
       }.height(this.readerStableContentHeight()).width(this.readerStableContentWidth()).translate({ y: this.pullOffset })
@@ -4245,16 +4472,16 @@ export struct ReaderBody {
           .hitTestBehavior(HitTestMode.None).accessibilityLevel('no').transition(menuBackdropTransition())
       }
       Stack({ alignContent: Alignment.TopStart }) {
-      if (this.pullOffset > 0) { Row({ space: 8 }) { AppIcon({ name: 'bookmark', iconSize: 18, light: this.hasImageBackground(), themeKey: this.themeKey }); Text(this.marked ? '下拉移除书签' : '下拉添加书签').fontSize(12).fontColor(this.bodyFg()) }.width('100%').height(this.pullOffset).justifyContent(FlexAlign.Center).opacity(Math.min(1, this.pullOffset / 40)) }
+      if (this.pullOffset > 0) { Row({ space: 8 }) { AppIcon({ name: 'bookmark', iconSize: 18, light: this.hasImageBackground(), themeKey: this.themeKey }); Text(this.marked ? appUiText('下拉移除书签', this.appUiLanguage) : appUiText('下拉添加书签', this.appUiLanguage)).fontSize(12).fontColor(this.bodyFg()) }.width('100%').height(this.pullOffset).justifyContent(FlexAlign.Center).opacity(Math.min(1, this.pullOffset / 40)) }
         Column() {
           Row() {
-            Button({ type: ButtonType.Circle }) { Stack({ alignContent: Alignment.Center }) { AppIcon({ name: 'chevron-left', iconSize: 20, centeredBack: true, themeKey: this.appUiThemeKey }) }.width(20).height(20).hitTestBehavior(HitTestMode.None) }.id('readerBack').width(40).height(40).padding(0).responseRegion({ x: -4, y: -4, width: 48, height: 48 }).backgroundColor(this.surface()).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).accessibilityText('返回书架').onClick(() => this.leaveReaderRoute())
+            Button({ type: ButtonType.Circle }) { Stack({ alignContent: Alignment.Center }) { AppIcon({ name: 'chevron-left', iconSize: 20, centeredBack: true, themeKey: this.appUiThemeKey }) }.width(20).height(20).hitTestBehavior(HitTestMode.None) }.id('readerBack').width(40).height(40).padding(0).responseRegion({ x: -4, y: -4, width: 48, height: 48 }).backgroundColor(this.surface()).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).accessibilityText(appUiText('返回书架', this.appUiLanguage)).onClick(() => this.leaveReaderRoute())
             Row() {
               Row() {
                 Text(this.headerTitle()).id('readerToolbarTitle').fontSize(14).fontColor(this.fg()).flexShrink(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }.height(34).padding({ left: 12, right: 12 }).backgroundColor(this.surface()).borderRadius(17).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).constraintSize({ maxWidth: '100%' }).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
             }.layoutWeight(1).padding({ left: 8, right: 8 }).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'search', iconSize: 18, themeKey: this.appUiThemeKey }) }.id('readerSearch').width(40).height(40).responseRegion({ x: -4, y: -4, width: 48, height: 48 }).backgroundColor(this.surface()).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).accessibilityText('书内检索').onClick(() => this.openSearch())
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'search', iconSize: 18, themeKey: this.appUiThemeKey }) }.id('readerSearch').width(40).height(40).responseRegion({ x: -4, y: -4, width: 48, height: 48 }).backgroundColor(this.surface()).border({ width: 0.5, color: this.tv().border }).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).accessibilityText(appUiText('书内检索', this.appUiLanguage)).onClick(() => this.openSearch())
           }.id('readerTopToolbar').width('100%').height(READER_TOOLBAR_HEIGHT).padding({ left: 8, right: 8 })
             .opacity(this.controls ? 1 : 0).animation({ duration: READER_TOOLBAR_MS, curve: Curve.EaseOut }).translate({ y: this.controls ? 0 : -READER_TOP_TOOLBAR_OFFSET }).animation({ curve: popupSpringCurve() })
         }.width('100%').height(READER_TOOLBAR_HEIGHT).enabled(this.controls).hitTestBehavior(this.controls ? HitTestMode.Transparent : HitTestMode.None).accessibilityLevel(this.controls ? 'auto' : 'no-hide-descendants')
@@ -4283,22 +4510,22 @@ export struct ReaderBody {
           Column() {
             Column() {
             Row({ space: 8 }) {
-              Button('上一章').id('readerPrevious').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.fg()).onClick(() => { this.changeProgressChapter(-1); }).enabled(this.chapterProgressAvailable(-1))
+              Button() { AppIcon({ name: 'player-chapter-previous', iconSize: 20, themeKey: this.appUiThemeKey }) }.id('readerPrevious').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).padding(0).backgroundColor(Color.Transparent).accessibilityText(appUiText('上一章', this.appUiLanguage)).onClick(() => { this.changeProgressChapter(-1); }).enabled(this.chapterProgressAvailable(-1))
               if (!this.wholeTotal && this.book.chapters.length > 0) {
                 Row({ space: 4 }) {
                   Progress({ value: this.countedChapters, total: this.book.chapters.length, type: ProgressType.Linear })
                     .id('readerCountProgress').layoutWeight(1).height(3).color(this.tv().accent).backgroundColor(this.tv().border)
-                    .accessibilityText((this.countFailed ? '页码计算暂停，已计算 ' : '正在计算页码，已计算 ') + this.countedChapters + ' 章，共 ' + this.book.chapters.length + ' 章')
+                    .accessibilityText((this.countFailed ? appUiText('页码计算暂停，已计算 ', this.appUiLanguage) : appUiText('正在计算页码，已计算 ', this.appUiLanguage)) + this.countedChapters + appUiText(' 章，共 ', this.appUiLanguage) + this.book.chapters.length + appUiText(' 章', this.appUiLanguage))
                   if (this.countFailed) {
                     Button({ type: ButtonType.Circle }) { AppIcon({ name: 'refresh-cw', iconSize: 16, tone: 'accent' }) }
                       .id('readerCountRetry').width(READER_OVERLAY_TOUCH).height(READER_OVERLAY_TOUCH).padding(0).backgroundColor(Color.Transparent)
-                      .accessibilityText('重试页码计算').onClick(() => { this.countAll(this.layoutGeneration); })
+                      .accessibilityText(appUiText('重试页码计算', this.appUiLanguage)).onClick(() => { this.countAll(this.layoutGeneration); })
                   }
                 }.layoutWeight(1).height(READER_OVERLAY_TOUCH).alignItems(VerticalAlign.Center)
               } else {
               Slider({ value: this.progressSliderValue(), min: 1, max: Math.max(2, this.wholeTotal), step: 1 }).layoutWeight(1).height(READER_OVERLAY_TOUCH).trackThickness(2).blockSize({ width: 14, height: 14 }).selectedColor(this.tv().accent).trackColor(this.tv().border).blockColor(this.tv().accent).enabled(this.progressSeekActive() && this.wholeTotal > 1).id('readerPageSeek').onTouch((event: TouchEvent) => { if (event.type === TouchType.Cancel) { this.cancelProgressSeek(); } }).onChange((value: number, mode: SliderChangeMode) => this.onProgressSeek(value, mode))
               }
-              Button('下一章').id('readerNext').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.fg()).onClick(() => { this.changeProgressChapter(1); }).enabled(this.chapterProgressAvailable(1))
+              Button() { AppIcon({ name: 'player-chapter-next', iconSize: 20, themeKey: this.appUiThemeKey }) }.id('readerNext').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({ minWidth: READER_OVERLAY_TOUCH }).responseRegion({ x: 0, y: -readerTouchInset(READER_OVERLAY_ACTION_VISUAL), width: '100%', height: READER_OVERLAY_TOUCH }).padding(0).backgroundColor(Color.Transparent).accessibilityText(appUiText('下一章', this.appUiLanguage)).onClick(() => { this.changeProgressChapter(1); }).enabled(this.chapterProgressAvailable(1))
             }.width('100%').height(READER_OVERLAY_TOUCH)
               .opacity(this.controls && !this.readerPrimaryPanelActive() ? 1 : 0)
               .enabled(this.chapterProgressControlsActive() || this.progressSeekActive())
@@ -4339,10 +4566,10 @@ export struct ReaderBody {
         Column() {
           Column() {
             Row() {
-              Column() { AppIcon({ name: 'list', iconSize: 20, tone: this.readerPrimaryPanel() === 'directory' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerCatalog').accessibilityText('目录' + (this.readerPrimaryPanel() === 'directory' ? '，已选中' : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('directory'))
-              Column() { AppIcon({ name: 'type', iconSize: 20, tone: this.readerPrimaryPanel() === 'style' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerStyle').accessibilityText('字体' + (this.readerPrimaryPanel() === 'style' ? '，已选中' : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('style'))
-              Column() { AppIcon({ name: 'headphones', iconSize: 20, tone: this.readerPrimaryPanel() === 'listening' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerListen').accessibilityText('听书' + (this.readerPrimaryPanel() === 'listening' ? '，已选中' : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('listening'))
-              Column() { AppIcon({ name: 'ellipsis', iconSize: 20, tone: this.readerPrimaryPanel() === 'more' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerMore').accessibilityText('更多' + (this.readerPrimaryPanel() === 'more' ? '，已选中' : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('more'))
+              Column() { AppIcon({ name: 'list', iconSize: 20, tone: this.readerPrimaryPanel() === 'directory' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerCatalog').accessibilityText(appUiText('目录', this.appUiLanguage) + (this.readerPrimaryPanel() === 'directory' ? appUiText('，已选中', this.appUiLanguage) : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('directory'))
+              Column() { AppIcon({ name: 'type', iconSize: 20, tone: this.readerPrimaryPanel() === 'style' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerStyle').accessibilityText(appUiText('字体', this.appUiLanguage) + (this.readerPrimaryPanel() === 'style' ? appUiText('，已选中', this.appUiLanguage) : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('style'))
+              Column() { AppIcon({ name: 'headphones', iconSize: 20, tone: this.readerPrimaryPanel() === 'listening' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerListen').accessibilityText(appUiText('听书', this.appUiLanguage) + (this.readerPrimaryPanel() === 'listening' ? appUiText('，已选中', this.appUiLanguage) : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('listening'))
+              Column() { AppIcon({ name: 'ellipsis', iconSize: 20, tone: this.readerPrimaryPanel() === 'more' ? 'accent' : 'normal' }) }.height(READER_FOOTER_ACTION_HEIGHT).justifyContent(FlexAlign.Center).layoutWeight(1).id('readerMore').accessibilityText(appUiText('更多', this.appUiLanguage) + (this.readerPrimaryPanel() === 'more' ? appUiText('，已选中', this.appUiLanguage) : '')).borderRadius(READER_FOOTER_ACTION_HEIGHT / 2).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => this.switchReaderPrimaryPanel('more'))
             }.width('100%').height(READER_FOOTER_ACTION_HEIGHT)
           }.id('readerBottomControls').width('100%').height(readerFooterCardHeight(READER_FOOTER_ACTION_HEIGHT))
             .padding({ left: 12, right: 12, top: READER_FOOTER_CARD_PAD, bottom: READER_FOOTER_CARD_PAD })
@@ -4363,16 +4590,17 @@ export struct ReaderBody {
         // full-width strip. They still sit above the body/footer as an overlay.
         Column() {
           Row({ space: 10 }) {
-            Button('返回朗读页').id('readerReturnToSpeech').layoutWeight(1).height(38).fontSize(12).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).borderRadius(19).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.returnToSpeech())
-            Button('从本页听').id('readerListenFromPage').layoutWeight(1).height(38).fontSize(12).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).borderRadius(19).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.listenFromPage())
+            Button(appUiText('返回朗读页', this.appUiLanguage)).id('readerReturnToSpeech').layoutWeight(1).height(38).fontSize(12).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).borderRadius(19).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.returnToSpeech())
+            Button(appUiText('从本页听', this.appUiLanguage)).id('readerListenFromPage').layoutWeight(1).height(38).fontSize(12).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).borderRadius(19).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).padding({ left: 12, right: 12 }).onClick(() => this.listenFromPage())
           }.id('readerAudioActions').width('100%').constraintSize({ maxWidth: 226 }).height(38).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
         }.width('100%').height(this.readerStableContentHeight()).alignItems(HorizontalAlign.Center).justifyContent(FlexAlign.End).padding({ bottom: READER_FOOTER_BASE_HEIGHT + this.footerMargin })
           .hitTestBehavior(HitTestMode.Transparent).accessibilityGroup(false)
       }
       if (this.selectionActive && this.selectedText.length > 0 && !this.readerOverlayActive()) {
-        Stack({ alignContent: Alignment.Center }) {
+        Stack({ alignContent: this.selectionPlacement.above ? Alignment.Bottom : Alignment.Top }) {
           this.selectionMenu()
-        }.id('readerSelectionOverlay').width('100%').height('100%').padding({ left: 16, right: 16 })
+        }.id('readerSelectionOverlay').width('100%').height(this.selectionPlacement.height)
+          .position({ x: 0, y: this.selectionPlacement.y }).padding({ left: 16, right: 16 })
           .hitTestBehavior(HitTestMode.Transparent)
       }
       // Remaining editable native sheets keep separate permanent hosts.
@@ -4404,6 +4632,7 @@ export struct ReaderBody {
 /** Dispatch by selected book format without putting images through text layout. */
 @Component
 export struct ReaderFormatBody {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   route: AppRoutePort = new BoundAppRoute({
     active: (): boolean => false,
     push: async (_name: AppRouteName, _params: AppRouteParams): Promise<void> => { throw new Error('Reader route unavailable'); },
@@ -4424,6 +4653,7 @@ export struct ReaderFormatBody {
 @Entry
 @Component
 struct Reader {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State private params: AppRouteParams = {};
   @State private routerVisible: boolean = false;
   @StorageProp('readingAppActive') foreground: boolean = true;

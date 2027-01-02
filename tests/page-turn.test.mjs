@@ -264,7 +264,7 @@ test('reader curls a native snapshot, with a direction-aware hinge when a snapsh
   assert.match(reader, /if \(this\.pageAnimation === 'curl' && this\.previousShade > 0\) \{/);
   assert.match(reader, /\.linearGradient\(\{ angle: this\.previousHingeOnRight \? 270 : 90, colors: \[\['#d9000000', 0\.0\], \['#a6000000', 0\.25\], \['#40000000', 0\.6\], \['#00000000', 1\.0\]\] \}\)/);
   assert.match(reader, /else if \(this\.previousBlocks\.length && this\.pageAnimation === 'curl'\) \{\s*if \(this\.curlGutterShade > 0\) \{ this\.curlGutterShadow\(\) \}/);
-  assert.match(reader, /this\.animationTimer = setTimeout\([\s\S]*?if \(this\.curlSnapshot\) \{ this\.releasePageCurl\(\); \}\s*\}, motion\.cleanupMs\)/);
+  assert.match(reader, /const completeTurn = \(\): void => \{[\s\S]*?if \(this\.curlSnapshot\) \{ this\.releasePageCurl\(\); \}/);
   assert.doesNotMatch(reader, /pageAnimation === 'curl' \? -direction \* 88/);
   assert.match(reader, /this\.toast\(direction > 0 \? '已读到全书结尾' : '已经是全书开头'\)/);
 });

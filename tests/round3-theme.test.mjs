@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_THEME_KEYS, APP_THEME_DEFAULT, APP_THEME_BACKGROUNDS, APP_THEME_ACCENTS, appThemeFor, themeContrast } from '../entry/src/main/ets/model/AppTheme.ts';
 import { readerThemePalette, readerThemeColor, readerThemeIsDark, readerThemeTransitionDuration, READER_THEME_TRANSITION_MS, READER_TEXTURE_THEMES } from '../entry/src/main/ets/model/ReaderTheme.ts';
 import { WindowColorQueue } from '../entry/src/main/ets/model/WindowColorQueue.ts';
-import { BASES, TILE, makeTexture, rgbPng } from '../assets/generate-reader-textures.mjs';
+import { BASES, TILE, makeTexture, rgbPng, PROCEDURAL_TEXTURE_NAMES } from '../assets/generate-reader-textures.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const src=p=>readFileSync(root+p,'utf8');
@@ -106,11 +106,11 @@ test('R3-18: Reader applies visual and shared theme together and retargets keyed
   assert.doesNotMatch(texture,/TransitionEffect\.OPACITY/);
   assert.match(src('entry/src/main/ets/service/WindowStyle.ets'),/WindowStyle\.colors\.request\(state,/);
 });
-test('R3-18: six original, reproducible RGB tiles retain IDs and low-contrast readable paper',()=>{
+test('R3-18: four unchanged reproducible RGB tiles retain IDs and low-contrast readable paper',()=>{
   const hashes=new Set();
   assert.deepEqual(Object.keys(BASES).map(x=>'texture-'+x),READER_TEXTURE_THEMES);
   assert.equal(TILE,256,'approved paper tile resolution');
-  for(const name of Object.keys(BASES)){
+  for(const name of PROCEDURAL_TEXTURE_NAMES){
     const palette=readerThemePalette('texture-'+name),base=rgb(BASES[name]),data=makeTexture(name);
     const bytes=readFileSync(root+'entry/src/main/resources/base/media/reader_texture_'+name+'.png');
     assert.deepEqual(bytes,rgbPng(data,TILE,TILE),name+' reproducible PNG');
@@ -132,5 +132,5 @@ test('R3-18: six original, reproducible RGB tiles retain IDs and low-contrast re
       assert.ok(Math.abs(data[j*3+c]-data[((TILE-1)*TILE+j)*3+c])<=2,name+' vertical edge');
     }
   }
-  assert.equal(hashes.size,6);
+  assert.equal(hashes.size,4);
 });

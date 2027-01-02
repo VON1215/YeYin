@@ -17,13 +17,13 @@ function method(name){
 }
 const a={id:'a',provider:'legacy-tts',name:'A',endpoint:'http://fixture.invalid/speak',enabled:false};
 const b={...a,id:'b',name:'B'};
-const c={...a,id:'c',endpoint:'http://other.invalid/speak'};
+const c={appUiText:v=>v,...a,id:'c',endpoint:'http://other.invalid/speak'};
 const hidden={...a,id:'hidden',hidden:true};
 const httpsId='custom:00000000-0000-4000-8000-000000000012';
 const https={id:httpsId,provider:'legacy-tts',name:'Secure',endpoint:'https://fixture.invalid/speak',enabled:false};
 function harness({authorized=[],display=authorized,allowed=true,sdk=26,interrupt=false,accountAllowed=true,deferredLogin=false,azureKeys=[]}={}){
  const events=[],grants=new Set(authorized),rows=[a,b,c,hidden,https].map(v=>({...v})); let loginResolve;
- const ctx={...officialNativeGate,isImportedVoice:v=>isImportedVoice({...v,id:'custom:00000000-0000-4000-8000-000000000001'}),SecureStore:{async get(id){return azureKeys.includes(id)?'fixture-resource-key':''}},validateNativeVoiceCredential(v,key,required){if(required&&!key)throw Error('missing')},voiceCatalogDeadline:async task=>task,VOICE_CATALOG_EXTRAS_MS:2500,deviceInfo:{sdkApiVersion:sdk},isLegacyHttpVoice:v=>v.provider==='legacy-tts'&&v.endpoint.startsWith('http://'),
+ const ctx={appUiText:v=>v,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,...officialNativeGate,isImportedVoice:v=>isImportedVoice({...v,id:'custom:00000000-0000-4000-8000-000000000001'}),SecureStore:{async get(id){return azureKeys.includes(id)?'fixture-resource-key':''}},validateNativeVoiceCredential(v,key,required){if(required&&!key)throw Error('missing')},voiceCatalogDeadline:async task=>task,VOICE_CATALOG_EXTRAS_MS:2500,deviceInfo:{sdkApiVersion:sdk},isLegacyHttpVoice:v=>v.provider==='legacy-tts'&&v.endpoint.startsWith('http://'),
   HttpVoiceConsent:{source:v=>v.endpoint,statusBatch:async(vs,active)=>active()?vs.filter(v=>grants.has(v.id)).map(v=>v.id):[],status:async v=>grants.has(v.id),authorize:async vs=>{events.push(['grant',vs.map(v=>v.id)]);vs.forEach(v=>grants.add(v.id));return vs.length;},revoke:async vs=>{events.push(['revoke',vs.map(v=>v.id)]);vs.forEach(v=>grants.delete(v.id));return vs.length;}},
   HuaweiAccount:{loginIntentGeneration:()=>1,status:()=>({phase:'signedOut',message:'华为账号授权失败，请稍后重试'}),async ensureGenerationLogin(context){assert.equal(context.id,'fixture');events.push(['account']);return deferredLogin?await new Promise(r=>loginResolve=r):accountAllowed},async login(context,intent){assert.equal(context.id,'fixture');assert.equal(intent,1);events.push(['native-login']);return this.status()}},
   GeneratedServiceGate:{async require(){return 1}},'$r':v=>v,

@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {APP_UI_THEME_KEY,APP_THEME_KEYS,appThemeFor,themeContrast,themeLuminance} from '../entry/src/main/ets/model/AppTheme.ts';
 const neutralSpan=hex=>Math.max(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)))-Math.min(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)));
-test('White application shell uses layered achromatic card surfaces rather than translucent brand blue',()=>{
+test('Default white application theme uses Huawei-like gray canvas and white raised cards',()=>{
   const theme=appThemeFor(APP_UI_THEME_KEY);
-  assert.equal(theme.bg,'#ffffff');
-  assert.equal(theme.surface,'#f3f3f3');
-  assert.equal(theme.surfaceAlt,'#ebebeb');
-  assert.equal(theme.field,'#f8f8f8');
-  assert.equal(theme.border,'#dedede');
-  for(const color of ['surface','surfaceAlt','field','border']) assert.equal(neutralSpan(theme[color]),0,color);
-  assert.ok(themeLuminance(theme.field)>themeLuminance(theme.surface));
-  assert.ok(themeLuminance(theme.surface)>themeLuminance(theme.surfaceAlt));
+  assert.equal(theme.bg,'#f1f3f5');
+  assert.equal(theme.surface,'#ffffff');
+  assert.equal(theme.surfaceAlt,'#f1f3f5');
+  assert.equal(theme.field,'#f1f3f5');
+  assert.equal(theme.border,'#e5e5ea');
+  for(const color of ['surface','surfaceAlt','field','border']) assert.ok(neutralSpan(theme[color])<=5,color);
+  assert.ok(themeLuminance(theme.surface)>themeLuminance(theme.field));
+  assert.ok(themeLuminance(theme.surface)>themeLuminance(theme.surfaceAlt));assert.ok(themeLuminance(theme.surface)>themeLuminance(theme.bg));
   assert.ok(themeContrast(theme.surface,theme.bg)>=1.10,'visible but soft page/card difference');
 });
 test('Every semantic ink stays legible; brand foreground/fill is absent from ordinary surface tokens',()=>{

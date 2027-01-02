@@ -1,10 +1,11 @@
+import { readUiContractSource } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import {imageSaveSuffix,imageSaveName,imageSavePrivatePath} from '../entry/src/main/ets/model/ImageSaveName.ts';
-const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8').replace(/\r\n/g,'\n');
+const read=p=>readUiContractSource(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const png=Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3,4,5,6,7,8,9,10]);
 function fixture({uris=['file://docs/new.png'],existing=0,change=false,writeFail=false,cancelAfter=false,gallery=false,formats=['png','jpg','webp','gif'],name='../../original.jpg',declineBefore=false}={}){
  const calls=[],files=new Map(),head=png;let serial=0,opens=0,active=true;
@@ -80,6 +81,6 @@ test('Gallery obtains system authorization for a single native URI, checks suppo
  assert.equal(await closed.save(),true,'after system approval finish selected save even when reader goes background');
  assert.equal(closed.size(),png.length);
  const wrongURI=fixture({gallery:true,uris:['file://docs/new.png']});await assert.rejects(wrongURI.save());assert.equal(wrongURI.calls.some(x=>x[0]==='copy'),false);
- const manifest=fs.readFileSync(new URL('../entry/src/main/module.json5',import.meta.url),'utf8');
+ const manifest=readUiContractSource(new URL('../entry/src/main/module.json5',import.meta.url),'utf8');
  assert.doesNotMatch(manifest,/ohos.permission.(READ|WRITE|SHORT_TERM_WRITE)_IMAGEVIDEO/);
 });

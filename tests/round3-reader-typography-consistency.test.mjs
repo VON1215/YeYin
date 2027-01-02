@@ -31,7 +31,7 @@ test('typography card gives all settings-field labels and values the same respon
  assert.equal(typography.readerStyleFieldTextSize(276),13);assert.equal(typography.readerStyleFieldTextSize(350),14);
  assert.equal(typography.readerStyleActionTextSize(54),12);assert.equal(typography.readerStyleActionTextSize(60),13);
  const labels=reader.slice(reader.indexOf('@Builder adjust('),reader.indexOf('@Builder themeChip('));
- assert.match(labels,/Text\(label\)\.fontSize\(this\.styleFieldTextSize\(\)\)/);
+ assert.match(labels,/Text\(appUiText\(label, this.appUiLanguage\)\)\.fontSize\(this\.styleFieldTextSize\(\)\)/);
  assert.match(labels,/readingValue_' \+ kind\)\.fontSize\(this\.styleFieldTextSize\(\)\)/);
  const panel=reader.slice(reader.indexOf('@Builder stylePanel('),reader.indexOf('@Builder morePanel('));
  assert.equal((panel.match(/\.fontSize\(this\.styleFieldTextSize\(\)\)/g)||[]).length,4);

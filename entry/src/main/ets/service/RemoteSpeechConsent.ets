@@ -69,7 +69,7 @@ export class RemoteSpeechConsent {
     out.state.grants = out.state.enabled ? out.state.grants.filter((grant: RemoteSpeechGrant): boolean => !!grant &&
       (grant.purpose === 'analysis' || grant.purpose === 'tts' || grant.purpose === 'translation') &&
       RemoteSpeechConsent.origin(grant.origin) === grant.origin && grant.origin.length > 0 &&
-      (grant.binding === undefined || (grant.purpose === 'tts' && typeof grant.binding === 'string' && /^[0-9a-f]{64}$/.test(grant.binding)))) : [];
+      (grant.binding === undefined || ((grant.purpose === 'tts' || grant.purpose === 'translation') && typeof grant.binding === 'string' && /^[0-9a-f]{64}$/.test(grant.binding)))) : [];
     return out;
   }
   private static publishMaster(enabled: boolean, revision: number): boolean {
@@ -122,7 +122,7 @@ export class RemoteSpeechConsent {
     for (const scope of approvedScopes) {
       if (!scope || RemoteSpeechConsent.origin(scope.origin) !== scope.origin || !scope.origin ||
         (scope.purpose !== 'analysis' && scope.purpose !== 'tts' && scope.purpose !== 'translation') ||
-        (scope.binding && (scope.purpose !== 'tts' || !/^[0-9a-f]{64}$/.test(scope.binding)))) { throw new Error('联网授权服务无效'); }
+        (scope.binding && ((scope.purpose !== 'tts' && scope.purpose !== 'translation') || !/^[0-9a-f]{64}$/.test(scope.binding)))) { throw new Error('联网授权服务无效'); }
       const copy = new RemoteSpeechGrant(); copy.purpose=scope.purpose; copy.origin=scope.origin; if(scope.binding){copy.binding=scope.binding;} disclosed.push(copy);
     }
     const revision = ++RemoteSpeechConsent.revision;
@@ -169,9 +169,32 @@ export class RemoteSpeechConsent {
     try{await task;}catch(_){return false;}
     return approved&&RemoteSpeechConsent.current(revision);
   }
+  /** Only the explicit, disclosed selection-cloud enable action may add a
+   * purpose-specific profile binding. Never enable master networking or copy
+   * a legacy unbound translation, analysis, or TTS permission. */
+  static async approveSelectionTranslationScope(endpoint: string, binding: string, revision: number, stillCurrent: () => Promise<boolean>): Promise<boolean> {
+    const origin = RemoteSpeechConsent.origin(endpoint);
+    if (!RemoteSpeechConsent.transportSupported() || !origin || !/^[0-9a-f]{64}$/.test(binding) || !RemoteSpeechConsent.current(revision)) { return false; }
+    let approved = false;
+    const task = RemoteSpeechConsent.queue.catch(() => {}).then(async (): Promise<void> => {
+      if (!RemoteSpeechConsent.current(revision) || !await stillCurrent()) { return; }
+      const loaded = await RemoteSpeechConsent.readState();
+      if (!loaded.state.enabled || (loaded.legacy && !loaded.state.grants.length) ||
+          !RemoteSpeechConsent.current(revision) || !await stillCurrent() || !RemoteSpeechConsent.current(revision)) { return; }
+      if (!loaded.state.grants.some((grant: RemoteSpeechGrant): boolean => grant.purpose === 'translation' && grant.origin === origin && grant.binding === binding)) {
+        const grant = new RemoteSpeechGrant(); grant.purpose = 'translation'; grant.origin = origin; grant.binding = binding;
+        loaded.state.grants.push(grant);
+        await Library.saveSettingsPreference(RemoteSpeechConsent.key, JSON.stringify(loaded.state));
+      }
+      approved = RemoteSpeechConsent.current(revision);
+    });
+    RemoteSpeechConsent.queue = task;
+    try { await task; } catch (_) { return false; }
+    return approved && RemoteSpeechConsent.current(revision) && await stillCurrent();
+  }
   static async allowed(purpose: RemoteSpeechPurpose, endpoint: string, binding: string = ''): Promise<boolean> {
     const origin = RemoteSpeechConsent.origin(endpoint);
-    if (!RemoteSpeechConsent.transportSupported() || !origin || RemoteSpeechConsent.blocked || RemoteSpeechConsent.masterPendingOrFailed || (binding && (purpose !== 'tts' || !/^[0-9a-f]{64}$/.test(binding)))) { return false; }
+    if (!RemoteSpeechConsent.transportSupported() || !origin || RemoteSpeechConsent.blocked || RemoteSpeechConsent.masterPendingOrFailed || (binding && ((purpose !== 'tts' && purpose !== 'translation') || !/^[0-9a-f]{64}$/.test(binding)))) { return false; }
     const revision = RemoteSpeechConsent.revision;
     try {
       await RemoteSpeechConsent.queue;

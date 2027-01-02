@@ -7,7 +7,9 @@ test('R3 ordinary secondary shelf actions are neutral at rest and keep native Bu
  const ids=['folderRenameCancel','batchDeleteCancel','dissolveCancel','exportCancel','importSelectionCancel',
  'groupCancel','groupSelectAll','groupLeaveFolder','shelfBatchCancel','folderRename','shelfBatchShare','shelfBatchGroup','shelfBatchExport','folderDelete','shelfBatchDelete'];
  for(const id of ids){const s=line(id);assert.match(s,/\.fontColor\(this\.tv\(\)\.text\)/,id);
- assert.match(s,/\.backgroundColor\((?:Color\.Transparent|this\.tv\(\)\.field)\)/,id);
+ const pageIds=['groupLeaveFolder','shelfBatchCancel','folderRename','shelfBatchShare','shelfBatchGroup','shelfBatchExport','folderDelete','shelfBatchDelete'];
+ if(pageIds.includes(id)){assert.match(s,/\.backgroundColor\(this\.shelfPageField\(\)\)/,id);}
+ else{assert.match(s,/\.backgroundColor\((?:Color\.Transparent|this\.tv\(\)\.field)\)/,id);}
  assert.match(s,/Button\(/,id);assert.match(s,/\.onClick\(/,id);}
 });
 test('R3 brand tint indicates the actual active sort or all-selected state, not every option',()=>{
@@ -18,7 +20,7 @@ test('R3 brand tint indicates the actual active sort or all-selected state, not 
  assert.match(sort,/backgroundColor\(this\.sortMode === mode \? this\.tv\(\)\.accentSoft : this\.tv\(\)\.field\)/);
  const select=line('shelfSelectAll');
  assert.match(select,/fontColor\(this\.allVisibleSelected\(\) \? this\.tv\(\)\.accent : this\.tv\(\)\.text\)/);
- assert.match(select,/backgroundColor\(this\.allVisibleSelected\(\) \? this\.tv\(\)\.accentSoft : this\.tv\(\)\.field\)/);
+ assert.match(select,/backgroundColor\(this\.allVisibleSelected\(\) \? this\.tv\(\)\.accentSoft : this\.shelfPageField\(\)\)/);
  assert.match(index,/deleteCopy\(\)\.checkbox[\s\S]{0,100}fontColor\(this\.deleteLocal \? this\.tv\(\)\.dangerText : this\.tv\(\)\.text\)/);
 });
 test('R3 real commit actions and selected controls retain their meaning',()=>{

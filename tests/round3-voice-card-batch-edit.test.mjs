@@ -1,6 +1,7 @@
+import { readUiContractSource } from './ui-contract-source.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import {stripTypeScriptTypes} from 'node:module';import {moveItemAt} from '../entry/src/main/ets/service/VoiceManagement.ts';
-const manager=fs.readFileSync('entry/src/main/ets/pages/VoiceManager.ets','utf8');
-const row=manager.slice(manager.indexOf('List({ scroller: this.scroller, space: VOICE_CARD_GAP })'),manager.indexOf('.id(\'voiceRow_\''));
+const manager=readUiContractSource('entry/src/main/ets/pages/VoiceManager.ets','utf8');
+const row=manager.slice(manager.indexOf('@Builder voiceCard('),manager.indexOf('@Builder voiceDeleteAction('));
 test('batch full row owns selection but leaves native ancestor List pan in the response chain',()=>{
  assert.doesNotMatch(row,/HitTestMode\.Block|HitTestMode\.BLOCK_HIERARCHY/);
  assert.match(row,/onClick\(this\.batch && !this\.sorting \? \(\) => this\.toggleBatchVoice\(voice\.id\) : undefined\)/);
@@ -16,7 +17,7 @@ test('batch full row owns selection but leaves native ancestor List pan in the r
  assert.match(manager,/private toggleBatchVoice\(id: string\): void \{\s*if \(!this\.batch \|\| this\.sorting \|\| this\.batchBusy\) \{ return; \}/);
 });
 test('changing same-id metadata changes only its render key before native row notification',()=>{
- const code=fs.readFileSync('entry/src/main/ets/service/VoiceListSource.ets','utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
+ const code=readUiContractSource('entry/src/main/ets/service/VoiceListSource.ets','utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
  const source=vm.runInNewContext(stripTypeScriptTypes(code+'\nnew VoiceListSource();'),{moveItemAt});
  const a={id:'one',description:'a'},b={id:'two',description:'b'};
  source.replace([a,b]);const before=[source.renderKey(a.id),source.renderKey(b.id)];const events=[];

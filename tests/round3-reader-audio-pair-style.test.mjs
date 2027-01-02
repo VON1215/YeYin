@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 const reader=readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets', import.meta.url), 'utf8');
 const start=reader.indexOf('// N112: off-page speech actions are a pure overlay.');
 const end=reader.indexOf('if (this.selectionActive', start);

@@ -133,8 +133,7 @@ test('N44 custom editor is in the sheet and shows validation inline', () => {
   const save = blockAfter(panel, 'private async saveRole(');
   assert.match(save, /this\.failEdit\('角色名须为 1～40 个字符'\)/);
   assert.match(save, /this\.failEdit\('角色名称不能重复'\)/);
-  assert.match(save, /Speech\.renameRole/);
-  assert.match(save, /Speech\.saveCast/);
+  assert.match(save, /Speech\.saveRoleEdit/);
 });
 
 test('N44 highlight color and settings stay live inside the panel', () => {

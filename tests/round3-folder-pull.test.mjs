@@ -39,6 +39,6 @@ test('only pull release selects offscreen transition; shared-element Back path r
 test('native wiring observes List/Grid directly and never competes with their Pan or captures the root',()=>{
  const page=section('  @Builder shelfPage(', '  @Builder folderOverlay()');
  for(const id of ['folderShelfList','folderShelfGrid']){const start=page.indexOf(id);const end=page.indexOf('.onScrollIndex(',start);const node=page.slice(start,end);assert.ok(node.includes('if(folderPage){this.folderPullTouch(event);}'));assert.ok(node.includes('this.folderPullScrollOffset(folderPage,offset)'));}
- const overlay=section('  @Builder folderOverlay()', '  build() {');assert.ok(!overlay.includes('.priorityGesture('));assert.ok(!overlay.includes('.onGestureJudgeBegin('));assert.ok(overlay.includes('.translate({y:this.folderPullOffset})'));
+ const overlay=section('  @Builder folderOverlay()', '  build() {');assert.ok(!overlay.includes('.priorityGesture('));assert.ok(!overlay.includes('.onGestureJudgeBegin('));assert.ok(overlay.includes('.translate({ x: this.folderFrameX, y: this.folderFrameY + this.folderPullOffset })'));
  assert.ok(src.includes('scroller.currentOffset().yOffset'));assert.ok(src.includes('this.closeFolderWithMotion(true)'));assert.ok(src.includes('.onClick(() => this.backToShelf())'));
 });

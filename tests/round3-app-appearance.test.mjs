@@ -11,7 +11,7 @@ test('appearance default follows system; explicit modes independent of saved rea
  assert.equal(mode.resolveAppAppearance('light',true),theme.APP_UI_THEME_KEY);
  assert.equal(mode.resolveAppAppearance('dark',false),theme.APP_UI_DARK_THEME_KEY);
  assert.equal(theme.appThemeFor('paper').key,'paper'); assert.equal(theme.appThemeFor('white').key,'white');
- assert.equal(theme.appThemeFor(theme.APP_UI_THEME_KEY).bg,'#ffffff');
+ assert.equal(theme.appThemeFor(theme.APP_UI_THEME_KEY).bg,'#f1f3f5'); assert.equal(theme.appThemeFor(theme.APP_UI_THEME_KEY).surface,'#ffffff');
 });
 test('dark UI palette is separate and readable on neutral surface hierarchy',()=>{
  const t=theme.appThemeFor(theme.APP_UI_DARK_THEME_KEY);

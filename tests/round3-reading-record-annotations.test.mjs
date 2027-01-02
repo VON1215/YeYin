@@ -11,7 +11,7 @@ function harness(){
  const library={current:undefined,setting:async(_key,fallback)=>fallback,marks(bookId){return new Promise(resolve=>queries.push({bookId,kind:'marks',resolve}));},notes(bookId){return new Promise(resolve=>queries.push({bookId,kind:'notes',resolve}));},async deleteMark(id){deletes.push(['marks',id]);},async deleteNote(id){deletes.push(['notes',id]);},async updateNoteText(bookId,id,text){updates.push([bookId,id,text]);return true;}};
  class Annotation{constructor(){this.id='';this.bookId='';this.chapter=0;this.quote='';this.text='';this.revision=0;}}
  class ReadingRecord{constructor(){this.book={};this.marks=0;this.notes=0;this.readMs=0;this.progressBp=0;}}
- const ctx={Library:library,BOOKMARK_PAGE_SENTENCE_KEY:"bookmarkPageSentenceStart",RecordAnnotation:Annotation,ReadingRecord,$r:name=>({resource:name})};
+ const ctx={appUiText:v=>v,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,Library:library,BOOKMARK_PAGE_SENTENCE_KEY:"bookmarkPageSentenceStart",RecordAnnotation:Annotation,ReadingRecord,$r:name=>({resource:name})};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Page{'+['closeDetails(','requestCloseDetails(','async toggleDetails(','async readDetails(','updateAnnotationCount(','async deleteAnnotation(','beginNoteEdit(','cancelNoteEdit(','async saveNoteEdit(','open(','openReaderBook('].map(method).join('\n')+'\n};globalThis.Page=Page;'),ctx);
  const p=new ctx.Page();
  const a={book:{id:'original-a'},marks:2,notes:1,readMs:20,progressBp:100},b={book:{id:'original-b'},marks:1,notes:2,readMs:30,progressBp:200};
@@ -126,7 +126,7 @@ test('shifted row keys include position, content height clamps only an out-of-ra
  assert.match(source,/\(item: RecordAnnotation, itemIndex: number\) => item\.id \+ ':' \+ item\.revision \+ ':' \+ itemIndex/);
  assert.match(source,/Scroll\(this\.detailScroller\)/);
  assert.match(source,/\.onAreaChange\(\(_, area\) => this\.clampDetailScroll\(Number\(area\.height\)\)\)/);
- let y=100;const calls=[];const ctx={};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class P{'+method('clampDetailScroll(')+'};globalThis.P=P;'),ctx);
+ let y=100;const calls=[];const ctx={appUiText:v=>v};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class P{'+method('clampDetailScroll(')+'};globalThis.P=P;'),ctx);
  const p=new ctx.P();Object.assign(p,{detailScrollClamp:true,detailScrollViewportHeight:400,detailScroller:{currentOffset:()=>({yOffset:y}),scrollTo:target=>calls.push(target.yOffset)}});
  p.clampDetailScroll(700);assert.deepEqual(calls,[]);assert.equal(p.detailScrollClamp,false);
  y=380;p.detailScrollClamp=true;p.clampDetailScroll(600);assert.deepEqual(calls,[200]);assert.equal(p.detailScrollClamp,false);

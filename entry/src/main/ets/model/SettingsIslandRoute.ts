@@ -12,8 +12,9 @@ export function settingsIslandParams(section: string = '', licenseId: string = '
   p.section = section; p.licenseId = licenseId; p.uiLanguage = uiLanguage; p.analysisNew = analysisNew; p.analysisEditId = analysisEditId;
   return p;
 }
-export function knownSettingsIslandRoute(name: string, params: SettingsIslandParams): boolean {
+export function knownSettingsIslandRoute(name: string, params: SettingsIslandParams, feedbackConfigured: boolean = false): boolean {
   if (name === 'Settings') { return ['', 'account', 'appearance', 'language', 'shelf', 'multiRole', 'voices', 'reader', 'other', 'about'].includes(params.section); }
+  if (name === 'Feedback') { return params.section === '' && feedbackConfigured; }
   if (name === 'About') { return ['', 'privacy', 'licenses', 'license'].includes(params.section); }
   return ['ReplacementRules', 'DataStorage', 'WebDavSettings', 'VoiceManager', 'CastLibrary', 'AnalysisSettings'].includes(name);
 }

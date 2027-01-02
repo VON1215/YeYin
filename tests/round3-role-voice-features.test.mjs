@@ -1,3 +1,4 @@
+import { simplifiedUiText } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -9,7 +10,7 @@ const roles=[{name:'旁白',voice:'local:original-a',speed:1,gender:'',age:''},{
 const catalog=[{id:'local:original-a',name:'原创测试音色甲',description:'沉稳自然，适合长篇叙事与旁白，普通话清晰。',provider:'local',group:'本地离线'},{id:'system:original-b',name:'原创测试音色乙',description:'明亮清晰，温柔叙事。',provider:'system',group:'系统离线'}];
 function methods(start,end){const a=panel.indexOf('  private '+start);assert.ok(a>=0);const b=panel.indexOf('  private '+end,a+1);assert.ok(b>a);return panel.slice(a,b);}
 function harness(){
- const context={listeningRoleRows,listeningVoiceRows,isListeningCustomVoice,listeningVoiceFeature};
+ const context={appUiText:simplifiedUiText,listeningRoleRows,listeningVoiceRows,isListeningCustomVoice,listeningVoiceFeature};
  const source='class Panel {'+methods('publishCatalogVoices(','async load(')+methods('voiceName(','loadDraft(')+'} globalThis.page=new Panel();';
  vm.runInNewContext(stripTypeScriptTypes(source),context);const page=context.page;
  Object.assign(page,{cast:{roles},voices:[],voiceCatalogPending:true,voiceCatalogPartial:false,voiceQuery:'',roleSource:{rows:[],replace(rows){this.rows=rows;}},voiceSourceRows:{rows:[],replace(rows){this.rows=rows;}}});
@@ -52,7 +53,7 @@ test('heading leads role name and centers two remaining regions; detail leads fe
  const feature=row.slice(row.indexOf('Text(this.roleVoiceFeature'),row.indexOf('Row({ space: 2 })',row.indexOf('Text(this.roleVoiceFeature')));
  assert.doesNotMatch(feature,/maxLines|textOverflow|\.width\(\d/);
  assert.match(feature,/textAlign\(TextAlign.Start\)\.layoutWeight\(1\)/);
- assert.match(row,/this\.startEdit\(role.name, false\)/);assert.equal((row.match(/\.onClick\(/g)||[]).length,2);assert.match(row,/\.backgroundColor\(this\.nestedCardSurface\(\)\)/);
+ assert.match(row,/this\.startEdit\(role.name, false\)/);assert.equal((row.match(/\.onClick\(/g)||[]).length,2);assert.match(row,/\.backgroundColor\(this\.roleCardSurface\(\)\)/);
  assert.doesNotMatch(panel,/voiceById/);
 });
 test('two-row cards size from heading, distinct compact audition and vertical padding; long descriptions may grow',()=>{
@@ -68,15 +69,22 @@ test('two-row cards size from heading, distinct compact audition and vertical pa
 test('role demographics display one honest unknown placeholder or a known value plus unknown counterpart',()=>{
  const match=panel.match(/  private roleDemographicsText\(role: Role\): string \{[\s\S]*?\n  \}/);
  assert.ok(match,'display-only demographics helper must exist');
- const context={};vm.runInNewContext(stripTypeScriptTypes('class Panel {'+match[0]+'} globalThis.page=new Panel();'),context);
+ const context={appUiText:simplifiedUiText};vm.runInNewContext(stripTypeScriptTypes('class Panel {'+match[0]+'} globalThis.page=new Panel();'),context);
  for(const [gender,age,expected] of [['未知','未知','未知'],['','','未知'],['女','青年','女 青年'],['女','','女 未知'],['未知','青年','未知 青年']]){
   const role={gender,age};assert.equal(context.page.roleDemographicsText(role),expected);assert.deepEqual(role,{gender,age});
  }
  assert.match(panel,/Text\(this.roleDemographicsText\(role\)\)\s*\.id\('roleDemographics_'/);
-});test('both role name and feature start at the shared parent edge with no measurement state or per-card offset',()=>{
+});test('both role name and feature start at the shared parent edge with no text measurement state or per-card offset',()=>{
  const row=panel.slice(panel.indexOf('@Builder roleRow('),panel.indexOf('@Builder listView('));
  assert.match(row,/id\('roleName_'[\s\S]*?TextAlign.Start[\s\S]*?layoutWeight\(2\)\.justifyContent\(FlexAlign.Start\)/);
  assert.match(row,/id\('roleVoiceFeature_'[\s\S]*?textAlign\(TextAlign.Start\)\.layoutWeight\(1\)/);
- assert.doesNotMatch(row,/onAreaChange|roleLeadingOffset|\.offset\(|\.translate\(/);
+ // The only permitted layout observer belongs to the outer card and reads
+ // its height solely for the separately built native swipe action button.
+ // No text child is measured and no horizontal position is adjusted.
+ const actionHeightObserver=/\.onAreaChange\(\(_:\s*Area, area:\s*Area\) => this\.captureRoleSwipeHeight\(role\.name, Number\(area\.height\)\)\)/g;
+ assert.equal((row.match(actionHeightObserver)||[]).length,1);
+ assert.match(row,/\.id\('roleRow_' \+ index\)[\s\S]*?\.onAreaChange\(\(_:\s*Area, area:\s*Area\) => this\.captureRoleSwipeHeight\(role\.name, Number\(area\.height\)\)\)/);
+ const textLayout=row.replace(actionHeightObserver,'');
+ assert.doesNotMatch(textLayout,/onAreaChange|roleLeadingOffset|\.offset\(|\.translate\(/);
  assert.doesNotMatch(panel,/roleLeadingOffsets/);
 });

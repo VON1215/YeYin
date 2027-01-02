@@ -1,3 +1,5 @@
+import { APP_UI_THEME_KEY, appThemeFor } from '../model/AppTheme';
+import { FeedbackContent } from '../pages/Feedback';
 import { ReplacementRulesContent, ReplacementRulesBackGate } from '../pages/ReplacementRules';
 import { AboutContent, AboutParams } from '../pages/About';
 import { DataStorageContent } from '../pages/DataStorage';
@@ -12,6 +14,7 @@ import { AnalysisSettingsContent, AnalysisRouteParams } from '../pages/AnalysisS
 @Component
 export struct SettingsIslandDestination {
   @Prop name: string = '';
+  @StorageProp('appUiResolvedThemeKey') uiThemeKey: string = APP_UI_THEME_KEY;
   @Prop params: SettingsIslandParams = new SettingsIslandParams();
   @Prop hostVisible: boolean = false;
   @State private localVisible: boolean = false;
@@ -41,10 +44,12 @@ export struct SettingsIslandDestination {
         AnalysisSettingsContent({ active: this.hostVisible && this.localVisible, params: this.params as AnalysisRouteParams, backGate: this.gate,
           onExit: (): void => this.back(), onCommitExit: (): void => this.onPopCommitted(this.gate),
           onOpenEditor: (params: AnalysisRouteParams): void => this.onOpen(this.gate, 'AnalysisSettings', settingsIslandParams('', '', '', params.analysisNew, params.analysisEditId)) })
+      } else if (this.name === 'Feedback') {
+        FeedbackContent({ active: this.hostVisible && this.localVisible, uiLanguage: this.params.uiLanguage, onExit: (): void => this.back() })
       } else if (this.name === 'About') {
         AboutContent({ active: this.hostVisible && this.localVisible, params: this.params as AboutParams, backGate: this.gate, onExit: (): void => this.back(), onOpen: (params: AboutParams): void => this.onOpen(this.gate, 'About', settingsIslandParams(params.section, params.licenseId, params.uiLanguage)) })
       }
-    }.hideTitleBar(true)
+    }.hideTitleBar(true).backgroundColor(appThemeFor(this.uiThemeKey).bg)
       .onWillShow((): void => this.shown()).onShown((): void => this.shown())
       .onWillHide((): void => { this.localVisible = false; })
       .onHidden((): void => this.hidden()).onDisAppear((): void => this.hidden())

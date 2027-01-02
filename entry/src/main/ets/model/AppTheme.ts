@@ -29,7 +29,7 @@ export interface AppThemeTokens {
   statusInk: string;
 }
 
-// Reader fallback and UI preference are independent. The app shell is white.
+// Reader fallback and UI preference are independent. Default light UI uses gray canvas and white cards.
 export const APP_THEME_DEFAULT: string = 'paper';
 // Internal UI-only scope; never persisted as a Reader theme or added to its catalogue.
 export const APP_UI_THEME_KEY: string = 'app-ui-white';
@@ -50,8 +50,8 @@ export const APP_THEME_BACKGROUNDS: Record<string, string> = {
   mint: '#d7e9e2',
   beige: '#ece5d5',
   lavender: '#e6e1ee',
-  'texture-linen': '#efe9da',
-  'texture-grain': '#e9e4d8',
+  'texture-linen': '#f0f0ef',
+  'texture-grain': '#e9eae8',
   'texture-fiber': '#f2eee5',
   'texture-wave': '#e4ebea',
   'texture-plaid': '#e9e2d5',
@@ -75,8 +75,8 @@ export const APP_THEME_ACCENTS: Record<string, string> = {
   mint: '#47766c',
   beige: '#75674d',
   lavender: '#655b81',
-  'texture-linen': '#6b604b',
-  'texture-grain': '#666050',
+  'texture-linen': '#416574',
+  'texture-grain': '#426554',
   'texture-fiber': '#6b6452',
   'texture-wave': '#497078',
   'texture-plaid': '#78684d',
@@ -229,28 +229,28 @@ export function readerThemeBackground(themeKey: string): string {
 const APP_THEME_CACHE_LIMIT: number = 32;
 const appThemeCache: Map<string, AppThemeTokens> = new Map<string, AppThemeTokens>();
 
-// White shell, achromatic hierarchy. Keep neutral card color independent of the
+// Default light shell: cool light gray canvas, white cards, gray nested controls. Keep neutral card color independent of the
 // Brand foreground/fill; this singleton never competes with custom reading LRU.
 const WHITE_APP_UI: AppThemeTokens = {
   key: APP_UI_THEME_KEY,
-  bg: '#ffffff',
-  surface: '#f3f3f3',
-  surfaceAlt: '#ebebeb',
-  field: '#f8f8f8',
-  border: '#dedede',
-  text: '#252525',
-  muted: '#5d5d5d',
-  accent: '#315f9b',
-  icon: ICON_NEUTRAL_DARK,
-  accentSoft: '#e3ebf5',
-  primary: '#315f9b',
+  bg: '#f1f3f5',
+  surface: '#ffffff',
+  surfaceAlt: '#f1f3f5',
+  field: '#f1f3f5',
+  border: '#e5e5ea',
+  text: '#1a1a1a',
+  muted: '#666666',
+  accent: '#0a59f7',
+  icon: '#1a1a1a',
+  accentSoft: '#e7eefe',
+  primary: '#0a59f7',
   onPrimary: '#ffffff',
   danger: '#a64936',
   dangerSoft: '#f6e9e3',
   dangerText: '#8c3f2c',
   scrim: '#33000000',
   dark: false,
-  statusInk: '#202327'
+  statusInk: '#1a1a1a'
 };
 
 // Independent dark app palette: no reading catalogue or custom cache entries.

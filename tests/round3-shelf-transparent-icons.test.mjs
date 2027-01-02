@@ -27,7 +27,8 @@ test('R3 semantically filled shelf checkboxes and folder preview surface are ret
  assert.match(index,/backgroundColor\(this\.deleteLocal \? this\.tv\(\)\.danger : this\.tv\(\)\.surface\)/);
  assert.match(index,/backgroundColor\(this\.dissolveDeleteBooks \? this\.tv\(\)\.danger : this\.tv\(\)\.surface\)/);
  assert.match(index,/backgroundColor\(this\.exportApplyRules \? this\.tv\(\)\.primary : this\.tv\(\)\.surface\)/);
- assert.match(section('@Builder folderCover(', '@Builder cover('),/backgroundColor\(this\.tv\(\)\.surfaceAlt\)/);
+ assert.match(section('@Builder folderCover(', '@Builder cover('),/backgroundColor\(this\.shelfFolderCard\(\)\)/);
+ assert.match(index,/private shelfFolderCard\(\): string \{ return this.themeKey === APP_UI_THEME_KEY \? this.tv\(\).surface : this.tv\(\).surfaceAlt; \}/);
 });
 test('shelf folder cover is exclusively the established four-book preview, never app branding for a public storage directory',()=>{
  const folder=section('@Builder folderCover(', '@Builder shelfMiniCover(');

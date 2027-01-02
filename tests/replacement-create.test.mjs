@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import { manualReplacement } from '../entry/src/main/ets/service/Replacements.ts';
 
 const reader = readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets', import.meta.url), 'utf8');
@@ -38,8 +38,9 @@ test('N81 New button sits in the manage panel above the footer and keeps the sel
   const newButton = reader.indexOf("Button('新建').id('replacementNew')");
   const footer = reader.indexOf('规则只用于本书的阅读显示和听书，不修改原始文件。');
   assert.ok(manage >= 0 && newButton > manage && footer > newButton, 'New button belongs to manage panel before footer hint');
-  assert.match(reader, /this\.manageReplacements = false; this\.creatingReplacement = false; this\.replacementSourceInput = ''; this\.replacementText = ''; this\.showReplace = true;/);
-  assert.match(reader, /this\.showReplace = false; this\.toast\('已应用本书文字替换'\)/);
+  assert.match(reader, /this\.manageReplacements = false; this\.creatingReplacement = false; this\.replacementSourceInput = ''; this\.replacementText = ''; this\.beginReplacementSheetFlow\(false\); this\.showReplace = true;/);
+  assert.match(reader, /private closeReplacementSheet\([\s\S]*?this\.showReplace = false;/);
+  assert.match(reader, /this\.closeReplacementSheet\(\); this\.toast\('已应用本书文字替换'\)/);
 });
 
 test('N81 the replacement sheet resizes above the keyboard so both fields stay reachable', () => {

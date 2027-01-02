@@ -20,20 +20,21 @@ for(const key of [APP_UI_THEME_KEY,APP_UI_DARK_THEME_KEY])test('audio embedded s
  assert.equal(calls.length,12);
  for(let i=0;i<calls.length;i++){
   const surface=i===7?t.surface:t.bg;const nav='#00000000';const ink=t.statusInk;
-  assert.deepEqual(calls[i],['#00000000',t.statusInk,nav,ink,true,t.bg]);
+  assert.deepEqual(calls[i].slice(0,6),['#00000000',t.statusInk,nav,ink,true,t.bg]);
+  if(i%4===3){assert.equal(calls[i].length,7);assert.equal(calls[i][6],i!==7);}else{assert.equal(calls[i].length,6);}
   assert.ok(themeContrast(t.statusInk,t.bg)>=4.5 && themeContrast(t.statusInk,scrimOver(t.bg,t.scrim))>=4.5 && themeContrast(ink,surface)>=4.5);
  }
  calls.length=0;page.appAppearanceVisible=false;page.pageShown=false;page.consentFromSheet=true;
  player.call(page);legacy.call(page);voice.call(page,true);assert.equal(calls.length,0);method('Listening','speechSheetChanged',calls).call(page);assert.equal(page.cancelled,true);
 });
-test('embedded modal keeps native layout/keyboard/mask without redundant lifecycle palette calls',()=>{
+test('embedded modal keeps native layout/keyboard/mask with verified palette restoration after VoiceManager closes',()=>{
  const player=read('Player'),legacy=read('Listening'),voice=read('VoiceManager');
  assert.match(player,/mode: SheetMode.EMBEDDED, onDisappear: \(\): void => this\.finishListeningDismiss\(\)/);
  assert.doesNotMatch(legacy,/onAppear: \(\): void => this\.sheetStyle\(\)|onDisappear: \(\): void => this\.sheetStyle\(\)/);
  assert.doesNotMatch(voice,/@Watch\('sheetStyle'\) editVisible/);
- assert.match(voice,/onWillAppear: \(\): void => this\.editorSheetAppearing\(\), onDisappear: \(\): void => this\.editorSheetDisappeared\(\)/);
- assert.match(voice,/private editorSheetAppearing\(\):void \{[\s\S]*?this\.sheetStyle\(true\)/);assert.match(voice,/private editorSheetDisappeared\(\):void \{[\s\S]*?this\.sheetStyle\(false\)/);
- for(const src of [player,legacy,voice]){assert.match(src,/mode: SheetMode.EMBEDDED/);assert.match(src,/maskColor: Color\.Transparent/);assert.doesNotMatch(src,/maskColor: this\.tv\(\)\.scrim/);assert.match(src,/\.background\(this\.tv\(\)\.bg, \{ ignoresLayoutSafeAreaEdges: \[LayoutSafeAreaEdge\.TOP(?:, LayoutSafeAreaEdge\.BOTTOM)?\] \}\)/);assert.match(src,/\.background\(this\.tv\(\)\.scrim, \{ ignoresLayoutSafeAreaEdges: \[LayoutSafeAreaEdge\.TOP\] \}\)/);assert.match(src,/\.hitTestBehavior\(HitTestMode\.None\)\.accessibilityLevel\('no'\)/);}
+ assert.match(voice,/onWillAppear: \(\): void => this\.editorSheetAppearing\(\), onWillDisappear: \(\): void => this\.editorSheetClosingNow\(\), onDisappear: \(\): void => this\.editorSheetDisappeared\(\)/);
+ assert.match(voice,/private editorSheetAppearing\(\):void \{[\s\S]*?this\.sheetStyle\(true\)/);assert.match(voice,/private editorSheetDisappeared\(\):void \{[\s\S]*?this\.sheetStyle\(false\)/);assert.match(voice,/private editorSheetClosingNow\(\): void \{[\s\S]*?setTimeout\([\s\S]*?this\.editorSheetClosing=true;this\.sheetStyle\(false\)/);
+ for(const src of [player,legacy,voice]){assert.match(src,/mode: SheetMode.EMBEDDED/);assert.match(src,/maskColor: Color\.Transparent/);assert.doesNotMatch(src,/maskColor: this\.tv\(\)\.scrim/);assert.match(src,/\.background\(this\.tv\(\)\.bg, \{ ignoresLayoutSafeAreaEdges: \[LayoutSafeAreaEdge\.TOP(?:, LayoutSafeAreaEdge\.BOTTOM)?\] \}\)/);if(src===voice){assert.match(src,/\.background\(this\.tv\(\)\.scrim, \{ ignoresLayoutSafeAreaEdges: \[LayoutSafeAreaEdge\.TOP, LayoutSafeAreaEdge\.BOTTOM\] \}\)/);}else{assert.match(src,/\.background\(this\.tv\(\)\.scrim, \{ ignoresLayoutSafeAreaEdges: \[LayoutSafeAreaEdge\.TOP\] \}\)/);}assert.match(src,/\.hitTestBehavior\(HitTestMode\.None\)\.accessibilityLevel\('no'\)/);}
  for(const src of [player,voice])assert.match(src,/keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE/);
 });
 test('Player listening scrim ends above measured native dock band, sheet remains same theme and avoids gestures',()=>{
@@ -44,7 +45,12 @@ test('Player listening scrim ends above measured native dock band, sheet remains
  assert.equal(height.call({playerViewportHeight:0,bottomInset:()=>24}),'100%');
  assert.match(player,/id\('playerListeningScrim'\).width\('100%'\).height\(this.listeningScrimHeight\(\)\).position\(\{x:0,y:0\}\)/);
  assert.match(player,/onAreaChange\(\(_:Area,area:Area\):void=>\{const height=Number\(area.height\)/);
- assert.match(player,/backgroundColor: this.tv\(\).bg, mode: SheetMode.EMBEDDED/);
+ assert.match(player,/backgroundColor: this\.listeningSheetSurface\(\), mode: SheetMode.EMBEDDED/);
+ const sheetSurface=method('Player','listeningSheetSurface',calls);
+ for(const key of [APP_UI_THEME_KEY,APP_UI_DARK_THEME_KEY]){
+  const t=appThemeFor(key);
+  assert.equal(sheetSurface.call({tv:()=>t}),key===APP_UI_DARK_THEME_KEY?t.bg:t.surface);
+ }
 });
 
 test('Player native color sheet preserves its closing height and resets only after native disappearance',()=>{

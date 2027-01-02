@@ -27,7 +27,7 @@ test('R3 folder: exact-cover anchored shell with fixed target content, not share
  assert.match(overlay,/height\(this\.folderContentHeight/);
  assert.match(overlay,/\.clip\(true\)/);
  assert.match(overlay,/\.opacity\(this\.folderContentOpacity\)/);
- assert.match(overlay,/\.position\(\{ x: this\.folderFrameX, y: this\.folderFrameY \}\)/);
+ assert.match(overlay,/\.position\(\{ x: 0, y: 0 \}\)\.translate\(\{ x: this\.folderFrameX, y: this\.folderFrameY \+ this\.folderPullOffset \}\)/);
  assert.match(i,/onFinish: finish/);
  assert.doesNotMatch(region('  private async runShelfSwap(', '  private clearGroupReturnSearch('),/shelfMotionScale|shelfMotionX/);
 });

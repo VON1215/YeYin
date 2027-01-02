@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { Assignment } from '../entry/src/main/ets/service/SpeechSegments.ts';
 import * as analysis from '../entry/src/main/ets/model/Analysis.ts';
+import * as identity from '../entry/src/main/ets/model/RoleIdentity.ts';
 import { Voice,isImportedVoice } from '../entry/src/main/ets/model/Voice.ts';
 import {listeningRoleRows} from '../entry/src/main/ets/service/ListeningRows.ts';
 import { automaticAssignmentVoices, chooseRoleVoice, chooseNarratorAssignment, chooseAssignmentVoice, chooseCharacterAssignmentVoice, characterAssignmentMatches, characterVoiceEligible, chooseOnlineNarratorAssignment, DownloadFailureCache, normalizeRoleGender, normalizeRoleAge, normalizeCharacterTraits } from '../entry/src/main/ets/service/BuiltinVoices.ts';
@@ -18,7 +19,7 @@ function harness(saved,dialogue=false,configured=true){
  const values=new Map();if(saved)values.set('cast:original',JSON.stringify(saved));let analysisCalls=0,chapterReads=0,consentPrompts=0,authorized=true,responseOverride;const ttsGrants=new Set();let ttsGeneration=0;
  class Role{constructor(){this.name='';this.gender='';this.age='';this.voice='system:13';this.speed=1;this.voiceSelection='';}}
  let segments=[{id:0,text:'Original dialogue and narration test.',role:'旁白',paragraph:0,start:0,dialogue}];
- const context={...officialOpenAiRouteFixture,...analysis,isImportedVoice,Assignment,Role,Voice,SpeechSegment:class{},DownloadFailureCache,automaticAssignmentVoices,chooseRoleVoice,chooseNarratorAssignment,chooseAssignmentVoice,chooseCharacterAssignmentVoice,characterAssignmentMatches,characterVoiceEligible,chooseOnlineNarratorAssignment,normalizeRoleGender,normalizeRoleAge,normalizeCharacterTraits,replaceText:text=>({text}),speechCacheMatches:(segments,saved)=>saved.length===segments.length,multiroleEnabled:recognized=>recognized,console:{info(){},warn(){}},
+ const context={...officialOpenAiRouteFixture,...analysis,...identity,isImportedVoice,Assignment,Role,Voice,SpeechSegment:class{},DownloadFailureCache,automaticAssignmentVoices,chooseRoleVoice,chooseNarratorAssignment,chooseAssignmentVoice,chooseCharacterAssignmentVoice,characterAssignmentMatches,characterVoiceEligible,chooseOnlineNarratorAssignment,normalizeRoleGender,normalizeRoleAge,normalizeCharacterTraits,replaceText:text=>({text}),speechCacheMatches:(segments,saved)=>saved.length===segments.length,multiroleEnabled:recognized=>recognized,console:{info(){},warn(){}},
   Library:{async setting(key,fallback){return values.get(key)??fallback;},async setSetting(key,value){values.set(key,value);}},
   BookTasks:{async chapter(){chapterReads++;return ['Original dialogue and narration test.'];}},speechSegments:()=>segments,
   dialogueAnalysisBatches:()=>dialogue?[segments]:[],HttpVoiceConsent:{generation:()=>0,currentGeneration:g=>g===0},RemoteSpeechConsent:{generation:()=>ttsGeneration,current:g=>g===ttsGeneration,explicitNetworkEnabled:async()=>true,async checkOrigins(purpose,urls){assert.equal(purpose,'tts');return urls.every(url=>ttsGrants.has(url));},transportSupported(){return true;},assertTransportSupported(){},async requireNetworkEnabled(){},async request(purpose,endpoint,confirm){assert.equal(purpose,'analysis');assert.equal(endpoint,'https://fixture.test/v1/chat/completions');consentPrompts++;return await confirm('fixture origin disclosure');},async require(purpose,endpoint){assert.equal(purpose,'analysis');assert.equal(endpoint,'https://fixture.test/v1/chat/completions');if(!authorized)throw Error('settings grant required');}},AnalysisClient:{activationGeneration:()=>0,activationCurrent:g=>g===0,async active(){if(!configured)throw new Error('model not configured');return {id:'fixture',baseUrl:'https://fixture.test/v1',model:'synthetic'};},endpoint(base,route){return base+'/'+route;},async complete(_system,_input,profile,_key,_json,_efficient,guard){await guard();assert.equal(profile.id,'fixture');analysisCalls++;return responseOverride??JSON.stringify({assignments:[{id:0,role:'Original role',gender:'男',age:'青年'}]});}},
@@ -376,4 +377,208 @@ test('review regression: manually saved male narrator never plans a female voice
  const h=harness({roles:[{...original,voice:male.id}]});
  const parts=await h.speech.parts(book,0,[system,male],[],0,0,0);
  assert.equal(parts[0].voice.id,male.id);assert.equal(parts[0].role.speed,1.4);
+});
+
+test('role aliases keep target voice and independent speed, flatten merges, and resolve previously cached chapters without writing them',async()=>{
+ const book={id:'original',title:'Original alias fixture',chapter:0};
+ const roles=[
+  {name:'旁白',voice:system.id,voiceSelection:'manual',speed:1,gender:'女',age:''},
+  {name:'阿青',voice:narrator.id,voiceSelection:'manual',speed:.8,gender:'女',age:'中年'},
+  {name:'青子',voice:male.id,voiceSelection:'manual',speed:1.4,gender:'男',age:'青年'},
+  {name:'旧识',voice:male.id,voiceSelection:'manual',speed:1.7,gender:'男',age:'中年'}];
+ const h=harness({roles},true);
+ const segment={id:0,paragraph:0,start:0,text:'Original authored dialogue.',role:'阿青',dialogue:true};
+ h.setSegments([{...segment,role:'旁白'}]);
+ const raw=JSON.stringify([segment]);h.values.set('turns:original:0',raw);h.values.set('turns:original:1',raw);
+ await h.speech.setRoleAliases(book,'阿青',['小青']);
+ const first=await h.speech.mergeRoles(book,'阿青','青子');
+ assert.deepEqual(Array.from(first.roles,r=>r.name),['旁白','青子','旧识']);
+ assert.equal(first.roles[1].voice,male.id);assert.equal(first.roles[1].speed,1.4);
+ assert.deepEqual(Array.from(first.aliases,r=>[r.alias,r.target]),[['小青','青子'],['阿青','青子']]);
+ const second=await h.speech.mergeRoles(book,'青子','旧识');
+ assert.equal(second.roles[1].speed,1.7);
+ assert.deepEqual(Array.from(second.aliases,r=>r.target),['旧识','旧识','旧识']);
+ for(const chapter of [0,1]) {
+   const parts=await h.speech.parts(book,chapter,[system,narrator,male],[],chapter,0,0);
+   assert.equal(parts[0].role.name,'旧识');assert.equal(parts[0].voice.id,male.id);assert.equal(parts[0].role.speed,1.7);
+   assert.equal(h.values.get('turns:original:'+chapter),raw);
+ }
+ assert.equal(h.analysisCalls(),0);assert.equal(h.consentPrompts(),0);
+});
+
+test('name correction promotes own alias, preserves other aliases and rejects conflicting names without mutation',async()=>{
+ const book={id:'original',title:'Synthetic',chapter:0};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',gender:'女',speed:1},
+   {name:'阿青',voice:male.id,voiceSelection:'manual',gender:'男',speed:1.7},{name:'乙',voice:narrator.id,voiceSelection:'manual',gender:'女',speed:.8}]});
+ await h.speech.setRoleAliases(book,'阿青',['小青','青子']);
+ await h.speech.setRoleAliases(book,'乙',['乙乙']);
+ const before=h.values.get('roleAliases:original');
+ await assert.rejects(h.speech.setRoleAliases(book,'阿青',['乙']));
+ await assert.rejects(h.speech.setRoleAliases(book,'阿青',['乙乙']));
+ await assert.rejects(h.speech.setRoleAliases(book,'旁白',['小说旁白']));
+ assert.equal(h.values.get('roleAliases:original'),before);
+ const current=await h.speech.cast(book.id);
+ const edited={...current.roles[1],name:'小青',gender:'未知',age:'',traits:[],manualIdentity:true};
+ const result=await h.speech.saveRoleEdit(book,'阿青',edited);
+ assert.deepEqual(Array.from(result.roles,r=>r.name),['旁白','小青','乙']);
+ assert.equal(result.roles[1].voice,male.id);assert.equal(result.roles[1].speed,1.7);
+ const aliasMap=new Map(Array.from(result.aliases,r=>[r.alias,r.target]));
+ assert.equal(aliasMap.get('阿青'),'小青');assert.equal(aliasMap.get('青子'),'小青');assert.equal(aliasMap.get('乙乙'),'乙');assert.equal(aliasMap.has('小青'),false);
+ await h.speech.setRoleAliases(book,'小青',['阿青']);
+ assert.equal((await h.speech.cast(book.id)).aliases.some(r=>r.alias==='青子'),false);
+ assert.equal((await h.speech.cast(book.id)).aliases.some(r=>r.alias==='乙乙'),true);
+});
+
+test('later analysis maps model alias to canonical role, respects identity correction for auto voice, and stale analysis cannot overwrite manual role',async()=>{
+ const book={id:'original',title:'Synthetic',chapter:0};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',gender:'女',speed:1},
+   {name:'阿青',voice:'',voiceSelection:'auto',gender:'未知',age:'',traits:[],speed:1}]},true);
+ await h.speech.setRoleAliases(book,'阿青',['小青']);
+ h.setResponse(JSON.stringify({assignments:[{id:0,role:'小青',gender:'男',age:'中年',traits:['严肃']}]}));
+ const recognized=await h.speech.analyze(book,()=>{});
+ assert.deepEqual(Array.from(recognized.roles,r=>r.name),['旁白','阿青']);
+ assert.equal(recognized.roles[1].gender,'未知');assert.equal(recognized.roles[1].age,'');assert.equal(recognized.roles[1].traits.length,0);
+ assert.equal(recognized.roles[1].voice,system.id,'auto role still receives eligible fallback');
+ assert.equal(JSON.parse(h.values.get('turns:original:0'))[0].role,'阿青','new cache stores canonical role');
+ const stale=await h.speech.cast(book.id);
+ await h.speech.saveRoleEdit(book,'阿青',{...stale.roles[1],name:'青子',gender:'男',age:'青年',traits:['沉稳'],voice:male.id,voiceSelection:'manual',speed:1.5});
+ await h.speech.saveCast(book.id,stale,false,true);
+ const latest=await h.speech.cast(book.id);
+ assert.deepEqual(Array.from(latest.roles,r=>r.name),['旁白','青子']);
+ assert.equal(latest.roles[1].gender,'男');assert.equal(latest.roles[1].age,'青年');assert.equal(latest.roles[1].voice,male.id);assert.equal(latest.roles[1].speed,1.5);
+ assert.equal(latest.roles[1].traits[0],'沉稳');
+ const parts=await h.speech.parts(book,0,[system,male],[],0,0,0);
+ assert.equal(parts[0].role.name,'青子');assert.equal(parts[0].voice.id,male.id);
+});
+
+test('serialized alias edits survive overlap and failed cast write rolls back alias and source role',async()=>{
+ const book={id:'original',title:'Fixture',chapter:0};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',gender:'女',speed:1},
+   {name:'阿青',voice:male.id,voiceSelection:'manual',gender:'男',speed:1.1},{name:'乙',voice:narrator.id,voiceSelection:'manual',gender:'女',speed:.9}]});
+ const old=h.values.get('cast:original');const set=h.context.Library.setSetting;
+ let fail=true;h.context.Library.setSetting=async(k,v)=>{if(k==='cast:original'&&fail){fail=false;throw Error('fixture flush');}return set(k,v)};
+ await assert.rejects(h.speech.mergeRoles(book,'阿青','乙'),/fixture flush/);
+ assert.equal(h.values.get('cast:original'),old);assert.equal(h.values.get('roleAliases:original'),'');
+ await Promise.all([h.speech.setRoleAliases(book,'阿青',['小青']),h.speech.mergeRoles(book,'阿青','乙')]);
+ const latest=await h.speech.cast(book.id);
+ assert.equal(latest.aliases.find(row=>row.alias==='小青').target,'乙');
+ assert.equal(latest.aliases.find(row=>row.alias==='阿青').target,'乙');
+ assert.deepEqual(Array.from(latest.roles,r=>r.name),['旁白','乙']);
+});
+
+test('removing a historical alias upgrades only existing cached turns; later recognition may create a distinct role',async()=>{
+ const book={id:'original',title:'Fixture',chapter:0,chapters:[{},{}]};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',gender:'女',speed:1},
+   {name:'阿青',voice:male.id,voiceSelection:'manual',gender:'男',speed:1.2},
+   {name:'乙',voice:narrator.id,voiceSelection:'manual',gender:'女',speed:.9}]},true);
+ const seg={id:0,paragraph:0,start:0,text:'Original authored line.',role:'旁白',dialogue:true};
+ h.setSegments([seg]);h.values.set('turns:original:0',JSON.stringify([{...seg,role:'阿青'}]));
+ h.values.set('turns:original:1',JSON.stringify([{...seg,role:'阿青'}]));
+ h.values.set('castChapters:original',JSON.stringify([0,1]));
+ await h.speech.mergeRoles(book,'阿青','乙');
+ assert.equal(JSON.parse(h.values.get('turns:original:0'))[0].role,'阿青');
+ await h.speech.setRoleAliases(book,'乙',[]);
+ assert.equal((await h.speech.cast(book.id)).aliases.length,0);
+ for(const chapter of [0,1]){
+  assert.equal(JSON.parse(h.values.get('turns:original:'+chapter))[0].role,'乙');
+  const parts=await h.speech.parts(book,chapter,[system,male,narrator],[],chapter,0,0);
+  assert.equal(parts[0].role.name,'乙');assert.equal(parts[0].voice.id,narrator.id);
+ }
+ assert.equal(h.analysisCalls(),0);
+ h.setResponse(JSON.stringify({assignments:[{id:0,role:'阿青',gender:'男',age:'青年'}]}));
+ const fresh=await h.speech.analyze({...book,chapter:1},()=>{});
+ assert.equal(fresh.roles.some(r=>r.name==='阿青'),true);
+ assert.equal(JSON.parse(h.values.get('turns:original:1'))[0].role,'阿青');
+ assert.equal(JSON.parse(h.values.get('turns:original:0'))[0].role,'乙');
+});
+
+test('explicit character archive deletion clears aliases with old chapter labels and does not affect a different book',async()=>{
+ const b={id:'original',title:'Original',chapter:0,chapters:[{}]};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',gender:'女',speed:1},
+   {name:'阿青',voice:male.id,voiceSelection:'manual',gender:'男',speed:1.1}]});
+ h.context.Library.find=async()=>b;
+ await h.speech.setRoleAliases(b,'阿青',['小青']);
+ h.values.set('roleAliases:other',JSON.stringify([{alias:'同伴',target:'朋友'}]));
+ h.values.set('turns:original:0','[]');
+ await h.speech.clearCast(b.id);
+ assert.equal(h.values.get('roleAliases:original'),'[]');assert.equal(h.values.get('turns:original:0'),'');
+ assert.equal(JSON.parse(h.values.get('roleAliases:other'))[0].alias,'同伴');
+ assert.deepEqual(Array.from((await h.speech.cast(b.id)).roles,r=>r.name),['旁白']);
+});
+
+test('remove character exact name and aliases remap cached dialogue to narrator, preserve unrelated voice/speed and do not run model',async()=>{
+ const book={id:'original',title:'Original deletion fixture',chapter:0,chapters:[{},{}]};
+ const roles=[
+  {name:'旁白',voice:system.id,voiceSelection:'manual',speed:1.3,gender:'女',age:''},
+  {name:'阿青',voice:male.id,voiceSelection:'manual',speed:1.1,gender:'男',age:'青年'},
+  {name:'乙',voice:narrator.id,voiceSelection:'manual',speed:.9,gender:'女',age:'中年'}];
+ const h=harness({roles},true);
+ await h.speech.setRoleAliases(book,'阿青',['小青','青子']);
+ await h.speech.setRoleAliases(book,'乙',['朋友']);
+ const segments=['First original line.','Second original line.','Third original line.','Fourth original line.']
+   .map((text,id)=>({id,paragraph:id,start:0,text,role:'旁白',dialogue:id!==3}));
+ h.setSegments(segments);
+ const cached=segments.map((turn,i)=>({...turn,role:['阿青','小青','朋友','旁白'][i]}));
+ h.values.set('turns:original:0',JSON.stringify(cached));h.values.set('turns:original:1',JSON.stringify(cached));
+ h.values.set('castChapters:original',JSON.stringify([0,1]));
+ h.values.set('turns:other:0',JSON.stringify(cached));
+ const before=await h.speech.cast(book.id);const other=JSON.stringify(before.roles[2]);
+ h.speech.activeBookId=book.id;const refresh=[];h.speech.refreshVoiceConfig=id=>refresh.push(id);
+ await assert.rejects(h.speech.removeRole(book,'旁白'),/旁白/);
+ const result=await h.speech.removeRole(book,'阿青');
+ assert.deepEqual(Array.from(result.roles,r=>r.name),['旁白','乙']);
+ assert.equal(JSON.stringify(result.roles[1]),other);
+ assert.deepEqual(Array.from(result.aliases,r=>[r.alias,r.target]),[['朋友','乙']]);
+ assert.deepEqual(refresh,['original']);
+ for(const chapter of [0,1]){
+   const turns=JSON.parse(h.values.get('turns:original:'+chapter));
+   assert.deepEqual(turns,cached.map((turn,i)=>({...turn,role:i<2?'旁白':turn.role})));
+   const parts=await h.speech.parts(book,chapter,[system,narrator,male],[],chapter,0,0,()=>true);
+   assert.deepEqual(Array.from(parts,p=>p.role.name),['旁白','旁白','乙','旁白']);
+   assert.equal(parts[0].role.speed,1.3);assert.equal(parts[2].role.speed,.9);
+ }
+ assert.equal(h.values.get('turns:other:0'),JSON.stringify(cached));
+ assert.equal(h.analysisCalls(),0);assert.equal(h.consentPrompts(),0);
+ assert.deepEqual(JSON.parse(h.values.get('castChapters:original')),[0,1]);
+});
+
+test('deleting a character while recognition is in flight prevents stale results resurrecting deleted names; fresh explicit recognition may recreate',async()=>{
+ const book={id:'original',title:'Original overlap fixture',chapter:0,chapters:[{}]};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',speed:1,gender:'女'},
+   {name:'阿青',voice:male.id,voiceSelection:'manual',speed:1.2,gender:'男'}]},true);
+ await h.speech.setRoleAliases(book,'阿青',['小青']);
+ h.setResponse(JSON.stringify({assignments:[{id:0,role:'小青',gender:'男',age:'青年'}]}));
+ const originalComplete=h.context.AnalysisClient.complete;
+ let release,entered;
+ const blocked=new Promise(r=>entered=r),resume=new Promise(r=>release=r);
+ h.context.AnalysisClient.complete=async(...args)=>{entered();await resume;return originalComplete(...args);};
+ const pending=h.speech.analyze(book,()=>{});
+ await blocked;
+ await h.speech.removeRole(book,'阿青');release();
+ const result=await pending;
+ assert.deepEqual(Array.from(result.roles,r=>r.name),['旁白']);
+ assert.equal(JSON.parse(h.values.get('turns:original:0'))[0].role,'旁白');
+ const existing=await h.speech.parts(book,0,[system,male],[],0,0,0);
+ assert.equal(existing[0].role.name,'旁白');assert.equal(h.analysisCalls(),1);
+ h.context.AnalysisClient.complete=originalComplete;
+ const fresh=await h.speech.analyze(book,()=>{});
+ assert.equal(fresh.roles.some(r=>r.name==='小青'),true);assert.equal(JSON.parse(h.values.get('turns:original:0'))[0].role,'小青');
+});
+
+test('remove role rolls back all previously changed chapter labels and alias/role state on write failure, without refreshing playback',async()=>{
+ const book={id:'original',title:'Original failed delete',chapter:0,chapters:[{},{}]};
+ const h=harness({roles:[{name:'旁白',voice:system.id,voiceSelection:'manual',speed:1,gender:'女'},
+   {name:'阿青',voice:male.id,voiceSelection:'manual',speed:1.2,gender:'男'}]});
+ await h.speech.setRoleAliases(book,'阿青',['小青']);
+ const raw=JSON.stringify([{id:0,paragraph:0,start:0,text:'Original synthetic line.',role:'小青',dialogue:true}]);
+ h.values.set('turns:original:0',raw);h.values.set('turns:original:1',raw);h.values.set('castChapters:original','[0,1]');
+ const beforeCast=h.values.get('cast:original'),beforeAliases=h.values.get('roleAliases:original');
+ h.speech.activeBookId=book.id;let refresh=0;h.speech.refreshVoiceConfig=()=>refresh++;
+ const originalSet=h.context.Library.setSetting;
+ for(const failureKey of ['turns:original:1','cast:original']) {
+   let fail=true;h.context.Library.setSetting=async(k,v)=>{if(k===failureKey&&fail){fail=false;throw Error('fixture flush failure');}return originalSet(k,v)};
+   await assert.rejects(h.speech.removeRole(book,'阿青'),/fixture flush failure/);
+   assert.equal(h.values.get('turns:original:0'),raw);assert.equal(h.values.get('turns:original:1'),raw);
+   assert.equal(h.values.get('cast:original'),beforeCast);assert.equal(h.values.get('roleAliases:original'),beforeAliases);assert.equal(refresh,0);
+ }
 });

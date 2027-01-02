@@ -95,10 +95,11 @@ function managedVoiceSource(voice: Voice): string {
   }
   return source;
 }
-export function voiceSubtitle(voice: Voice): string {
+export function voiceSubtitle(voice: Voice, displaySource: (source: string) => string = (source: string): string => source): string {
   const source = voiceSourceLabel(voice.group || '');
   const description = (voice.description || '').trim();
-  return description && description !== source ? source + ' · ' + description : source;
+  const label = displaySource(source);
+  return description && description !== source ? label + ' · ' + description : label;
 }
 export function moveItemAt<T>(items: T[], from: number, to: number): T[] {
   const result = items.slice();

@@ -1,11 +1,11 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 const source=fs.readFileSync('entry/src/main/ets/pages/VoiceManager.ets','utf8').replace(/\r\n/g,'\n'),panel=fs.readFileSync('entry/src/main/ets/components/ListeningPanel.ets','utf8').replace(/\r\n/g,'\n');
-test('voice card uses native intrinsic row center for four 44vp actions and compact wrapping title/description',()=>{
- const section=source.slice(source.indexOf("Column({ space: 1 })",source.indexOf('List({ scroller: this.scroller, space: VOICE_CARD_GAP })')),source.indexOf('}.id(\'voiceRow_\''));
- assert.match(section,/Column\(\{ space: 1 \}\) \{[\s\S]*?Text\(this.cardVoice\(voice\).name\)[^\n]*\.maxLines\(2\)[^\n]*\.lineHeight\(20\)[\s\S]*?Text\(voiceSubtitle\(this.cardVoice\(voice\)\)\)[^\n]*\.lineHeight\(17\)[\s\S]*?\}\.layoutWeight\(1\)\.constraintSize\(\{ minHeight: 44 \}\)\.justifyContent\(FlexAlign.Center\)[^\n]*\.onClick\(/);
- const description=section.split('\n').find(l=>l.includes('Text(voiceSubtitle(this.cardVoice(voice)))'));assert.doesNotMatch(description,/maxLines|Ellipsis|\.height\(/);
+test('voice card uses native intrinsic row center for three 44vp actions and compact wrapping title/description',()=>{
+ const section=source.slice(source.indexOf('@Builder voiceCard('),source.indexOf('@Builder voiceDeleteAction('));
+ assert.match(section,/Column\(\{ space: 1 \}\) \{[\s\S]*?Text\(this.cardVoice\(voice\).name\)[^\n]*\.maxLines\(2\)[^\n]*\.lineHeight\(20\)[\s\S]*?Text\(voiceSubtitle\(this.cardVoice\(voice\), \(source: string\): string => appUiText\(source, this.appUiLanguage\)\)\)[^\n]*\.lineHeight\(17\)[\s\S]*?\}\.layoutWeight\(1\)\.constraintSize\(\{ minHeight: 44 \}\)\.justifyContent\(FlexAlign.Center\)[^\n]*\.onClick\(/);
+ const description=section.split('\n').find(l=>l.includes('Text(voiceSubtitle(this.cardVoice(voice),'));assert.doesNotMatch(description,/maxLines|Ellipsis|\.height\(/);
  assert.match(section,/\}\.layoutWeight\(1\)[^\n]*\n\s*if \(!this.batch && !this.sorting\) \{\s*Row\(\{ space: 0 \}\)/);
- for(const id of ['voiceSettings_','voicePreview_','voiceRemove_'])assert.match(section,new RegExp("id\\('"+id+"'[^\\n]*\\.width\\(44\\)\\.height\\(44\\)[^\\n]*\\.onClick\\("));
+ for(const id of ['voiceSettings_','voicePreview_'])assert.match(section,new RegExp("id\\('"+id+"'[^\\n]*\\.width\\(44\\)\\.height\\(44\\)[^\\n]*\\.onClick\\("));
  assert.match(section,/id\('voiceEnabled_'[^\n]*\.selectedColor\(this\.tv\(\)\.accent\)\.margin\(0\)\.width\(32\)\.height\(20\)\.responseRegion\(\{ x: -6, y: -12, width: 44, height: 44 \}\)\.onClick\(\(\) => \{ const current=this\.cardVoice\(voice\);this\.setEnabled\(current,!current\.enabled\); \}\) \}\.width\(44\)\.height\(44\)\.justifyContent\(FlexAlign\.Center\)\.alignItems\(VerticalAlign\.Center\)/);
  assert.match(section,/\.id\('voiceActions_' \+ voice.id\)\.alignItems\(VerticalAlign.Center\)/);
  assert.match(section,/\.padding\(\{ left: 4, right: 4, top: 2, bottom: 2 \}\)\.width\('100%'\)\.alignItems\(VerticalAlign.Center\)/);

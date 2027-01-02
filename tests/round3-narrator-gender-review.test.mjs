@@ -1,3 +1,4 @@
+import { simplifiedUiText } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,8 +31,8 @@ function method(source,name){
 }
 for(const [entry,src] of Object.entries(sources)){
  test(entry+' actual gender handler changes voice but preserves speed; no matching male means no female preview',()=>{
-   assert.match(src,/\.onSelect\(\(_: number, value: string\) => this.changeRoleGender\(value\)\)/);
-   const ctx={chooseNarratorGenderVoice,narratorVoiceGender,narratorVoiceSelectionError};
+   assert.match(src,/\.onSelect\(\(index: number, _: string\) => this.changeRoleGender\(\['未知', '女', '男'\]\[index\] \|\| '未知'\)\)/);
+   const ctx={appUiText:simplifiedUiText,chooseNarratorGenderVoice,narratorVoiceGender,narratorVoiceSelectionError};
    vm.runInNewContext(stripTypeScriptTypes('class Panel{'+['changeRoleGender','selectRoleVoice'].map(n=>method(src,n)).join('\n')+'};globalThis.Panel=Panel;'),ctx);
    const p=Object.assign(new ctx.Panel(),{roleName:'旁白',draftRoleIdentity:'旁白',activeRole:0,
      cast:{roles:[{name:'旁白',voice:female.id}]},voices:[female,male],roleGender:'女',selectedVoice:female.id,roleSpeed:1.4,
@@ -48,8 +49,8 @@ for(const [entry,src] of Object.entries(sources)){
    const i=src.indexOf('  private async saveRole(');const next=/\n  (?:private |@Builder |build\()/g;next.lastIndex=i+4;
    const calls=[],errors=[];
    class Role{}
-   const ctx={Role,narratorVoiceSelectionError,listeningActionError:e=>e.message,listeningRoleRows:roles=>roles,
-      Speech:{async requestVoiceConsent(voice){calls.push(['authorize',voice.id]);return true;},async renameRole(){},async saveCast(id,cast){calls.push(['save',id,JSON.parse(JSON.stringify(cast))]);}}};
+   const ctx={appUiText:simplifiedUiText,Role,narratorVoiceSelectionError,listeningActionError:e=>e.message,listeningRoleRows:roles=>roles,
+      Speech:{async requestVoiceConsent(voice){calls.push(['authorize',voice.id]);return true;},async renameRole(){},async saveCast(id,cast){calls.push(['save',id,JSON.parse(JSON.stringify(cast))]);},async saveRoleEdit(book,oldName,role){const cast={roles:[role]};calls.push(['save',book.id,JSON.parse(JSON.stringify(cast))]);return cast;}}};
    const extra=entry==='panel'?method(src,'roleIndexByIdentity'):'';
    vm.runInNewContext(stripTypeScriptTypes('class Panel{'+extra+'\n'+src.slice(i,next.exec(src).index)+'};globalThis.Panel=Panel;'),ctx);
    const p=Object.assign(new ctx.Panel(),{view:'role',ready:true,pageShown:true,disposed:false,roleName:'旁白',draftRoleIdentity:'旁白',activeRole:0,book:{id:'fixture'},cast:{roles:[{name:'旁白',voice:female.id,gender:'女',speed:1.4}]},voices:[female,male],roleGender:'男',roleAge:'青年',selectedVoice:female.id,roleSpeed:1.4,roleSource:{replace(){}},stopPreviewIfNeeded(){},failEdit(m){errors.push(m)},getUIContext:()=>({getPromptAction:()=>({showToast:o=>errors.push(o.message)})})});
@@ -61,7 +62,7 @@ test('native narrator download and engine errors never fall back to female audio
  const src=fs.readFileSync(new URL('../entry/src/main/ets/service/Speech.ets',import.meta.url),'utf8');
  const extract=n=>{const a=src.indexOf('  private static async '+n+'(');assert.ok(a>0);const b=src.indexOf('\n  private static ',a+5);return src.slice(a,b);};
  const spoken=[],statuses=[],fallbacks=[];
- const ctx={SYSTEM_STOPPED_MESSAGE:'STOP',narrationFallbackPerson(...args){fallbacks.push(args);return 13;},console:{info(){}}};
+ const ctx={appUiText:simplifiedUiText,SYSTEM_STOPPED_MESSAGE:'STOP',narrationFallbackPerson(...args){fallbacks.push(args);return 13;},console:{info(){}}};
  vm.runInNewContext(stripTypeScriptTypes('class Speech{'+extract('afterOfficialDownloadFailed')+'\n'+extract('system')+'};globalThis.Speech=Speech;'),ctx);
  const speech=Object.assign(ctx.Speech,{activeBookId:'fixture',position:{role:'旁白'},token:2,update:m=>statuses.push(m),femaleOfficialAvailable:async()=>true,prepareSystemVoice:async()=>42,
    speakOfficial:async(_text,person)=>{spoken.push(person);throw Error('fixture unsupported voice');},playbackFailures:{remember(){}}});

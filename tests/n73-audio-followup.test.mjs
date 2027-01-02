@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const panel = read('entry/src/main/ets/components/ListeningPanel.ets');
@@ -38,7 +38,7 @@ test('P2-1 speech updates clear stale status; N113 preview clears hints without 
   assert.doesNotMatch(preview, /previewBlockedMessage|this\.status = blocked/, 'N113 removes the H1 preview block from the compact panel');
 
   const list = blockAfter(panel, '@Builder listView()');
-  assert.match(list, /if \(this\.previewHint \|\| this\.status\) \{\s*Text\(this\.previewHint \|\| this\.status\)/);
+  assert.match(list, /if \(this\.previewHint \|\| this\.status\) \{\s*Text\(appUiText\(this\.previewHint \|\| this\.status, this.appUiLanguage\)\)/);
 });
 
 test('P2-4 every list/editor transition stops preview and clears its owner; role save matches the reset button', () => {
@@ -65,7 +65,7 @@ test('P2-4 every list/editor transition stops preview and clears its owner; role
   assert.ok(colorStop >= 0 && colorStop < colorAt, 'opening the custom color editor must stop a list preview first');
 
   const save = blockAfter(panel, 'private async saveRole(');
-  const savedCast = save.indexOf('await Speech.saveCast(this.book.id, this.cast);');
+  const savedCast = save.indexOf('await Speech.saveRoleEdit(this.book, oldName, role);');
   const stopAt = save.indexOf('this.stopPreviewIfNeeded();');
   const savedStatus = save.indexOf("this.status = '角色设置已保存';");
   const listView = save.indexOf("this.view = 'list';");

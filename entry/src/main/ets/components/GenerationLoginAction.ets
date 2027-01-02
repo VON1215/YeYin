@@ -1,3 +1,5 @@
+import { appUiText } from '../service/AppUiText';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { common } from '@kit.AbilityKit';
 import { UIContext } from '@kit.ArkUI';
 import { HuaweiAccount } from '../service/HuaweiAccount';
@@ -33,11 +35,11 @@ export async function requestGenerationLogin(ui: UIContext, active: () => boolea
   try {
     let accepted: boolean = false;
     try {
-      const answer = await ui.getPromptAction().showDialog({
-        title: '请先登录华为账号',
-        message: '登录后继续当前操作。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') },
-          { text: '登录', color: $r('app.color.app_dialog_positive') }]
+      const answer = await ui.getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('请先登录华为账号'),
+        message: appUiText('登录后继续当前操作。'),
+        buttons: [{ text: appUiText('取消'), color: $r('app.color.app_dialog_cancel') },
+          { text: appUiText('登录'), color: $r('app.color.app_dialog_positive') }]
       });
       accepted = answer.index === 1;
     } catch (_) { return false; }

@@ -1,10 +1,11 @@
+import { readUiContractSource } from './ui-contract-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import {listeningActionError} from '../entry/src/main/ets/model/ListeningActionError.ts';
-const read=p=>fs.readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
+const read=p=>readUiContractSource(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
 const panel=read('components/ListeningPanel.ets'),legacy=read('pages/Listening.ets'),manager=read('pages/VoiceManager.ets');
 function method(source,name){const a=source.indexOf('  private '+name);assert.ok(a>=0,name);const next=/\n  (?:private |@Builder |build\()/g;next.lastIndex=a+4;const b=next.exec(source);return source.slice(a,b.index);}
 function setup(){
@@ -17,7 +18,7 @@ function setup(){
  const speech={
   async analyzeWithConsent(book,status,_confirm,active){requests.push('analysis');if(!active?.())return undefined;if(dialogue&&(analysisEndpoint!=='https://analysis.example.test/v1'||!await gate.explicitNetworkEnabled()||!active()))return undefined;analyzed++;return {roles:[new Role()]};},
   async requestVoiceConsent(voice,confirm){requests.push(voice.id);if(voice.provider==='system'||voice.provider==='local')return true;return gate.request('tts',voice.endpoint||voiceEndpoint,confirm)},
-  async renameRole(){},async saveCast(){saves++},newPreviewLease(){return 1},async previewConcurrent(voice){if(voice.provider==='openai'&&!await gate.allowed('tts',voice.endpoint))throw Error('尚未授权');previews++},async stopPreview(){}
+  async renameRole(){},async saveCast(){saves++},async saveRoleEdit(_book,_oldName,role){saves++;return {roles:[role]}},newPreviewLease(){return 1},async previewConcurrent(voice){if(voice.provider==='openai'&&!await gate.allowed('tts',voice.endpoint))throw Error('尚未授权');previews++},async stopPreview(){}
  };
  const ctx={Role,Speech:speech,listeningRoleRows:x=>x,listeningActionError,async requestGenerationLogin(_context,active){loginRequests++;return accountAllowed&&active()}};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Panel{'+['async confirmRemoteSpeech(','finishRemoteSpeech(','async analyzeCurrentChapter(','roleIndexByIdentity(','async saveRole(','async previewVoice('].map(n=>method(panel,n)).join('\n')+'};globalThis.Panel=Panel;'),ctx);
@@ -45,10 +46,10 @@ test('declined Huawei login blocks independent local voice preview, never user-o
 });
 test('UI compatibility callbacks cannot invoke runtime confirmation and retains destructive confirmation; provider errors never surface raw URLs/tokens',()=>{
  for(const src of [panel,legacy,manager]){
-   assert.match(src,/SpeechConsentCard\(/);assert.doesNotMatch(src,/showDialog\(\{ title: '允许(?:向服务)?发送/);
+   assert.match(src,/SpeechConsentCard\(/);assert.doesNotMatch(src,/showDialog\(\{(?: backgroundColor: nativeDialogBackground\(\), backgroundBlurStyle: nativeDialogBlur\(\),)? title: '允许(?:向服务)?发送/);
    assert.match(src,/finishRemoteSpeech\(false\)/);
  }
- assert.match(manager,/showDialog\(\{ title: '删除“' \+ model\.name \+ '”？', message: '将删除应用内模型文件及/);assert.match(manager,/移出所选音色？/);
+ assert.match(manager,/showDialog\(\{(?: backgroundColor: nativeDialogBackground\(\), backgroundBlurStyle: nativeDialogBlur\(\),)? title: '删除“' \+ model\.name \+ '”？', message: '将删除应用内模型文件及/);assert.match(manager,/移出所选音色？/);
  assert.doesNotMatch(listeningActionError(Error('401 https://host.test/?key=private\nstack'),'analysis'),/private|https|stack/);
  assert.match(listeningActionError(Error('此音色发现新的服务地址，请在设置中勾选允许联网功能'),'preview'),/授权/);
 });

@@ -1,4 +1,5 @@
-// Round 3 / original procedural paper textures. No external inputs/assets.
+// Four original procedural tiles. The first two user-provided portrait assets
+// are not generated; keep their legacy seed slots for reproducibility.
 // Run from repo: node assets/generate-reader-textures.mjs
 import { deflateSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ export const BASES = Object.freeze({
   linen: '#efe9da', grain: '#e9e4d8', fiber: '#f2eee5',
   wave: '#e4ebea', plaid: '#e9e2d5', leaf: '#e8edde',
 });
+export const PROCEDURAL_TEXTURE_NAMES = Object.freeze(['fiber','wave','plaid','leaf']);
 const TAU=2*Math.PI;
 const smooth=x=>x*x*(3-2*x);
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
@@ -65,16 +67,16 @@ export function rgbPng(data,width,height){
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(scanlines,{level:9})),chunk('IEND',Buffer.alloc(0))]);
 }
 export function textureContactSheet() {
-  const w=TILE*3,h=TILE*2,canvas=Buffer.alloc(w*h*3);
-  Object.keys(BASES).forEach((name,index)=>{
-    const t=makeTexture(name),sx=(index%3)*TILE,sy=Math.floor(index/3)*TILE;
+  const w=TILE*2,h=TILE*2,canvas=Buffer.alloc(w*h*3);
+  PROCEDURAL_TEXTURE_NAMES.forEach((name,index)=>{
+    const t=makeTexture(name),sx=(index%2)*TILE,sy=Math.floor(index/2)*TILE;
     for(let y=0;y<TILE;y++)t.copy(canvas,((sy+y)*w+sx)*3,y*TILE*3,(y+1)*TILE*3);
   });
   return rgbPng(canvas,w,h);
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const media=resolve(dirname(fileURLToPath(import.meta.url)),'../entry/src/main/resources/base/media');
-  for(const name of Object.keys(BASES)){
+  for(const name of PROCEDURAL_TEXTURE_NAMES){
     const path=resolve(media,'reader_texture_'+name+'.png');
     const png=rgbPng(makeTexture(name),TILE,TILE);
     writeFileSync(path,png); console.log(name,png.length,'bytes');

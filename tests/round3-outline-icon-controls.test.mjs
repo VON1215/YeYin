@@ -7,7 +7,7 @@ const line=(s,t)=>s.split(/\r?\n/).find(l=>l.includes(t))||'';
 const pages=['Index','Settings','VoiceManager','CastLibrary','AnalysisSettings','ReplacementRules','ReadingRecords'];
 test('Latest 14:32 decision removes optional action frames and their dedicated outline token while preserving the UI palette',()=>{
   assert.equal(theme.iconControlOutline,undefined);
-  const palette=theme.appThemeFor(theme.APP_UI_THEME_KEY);assert.equal(palette.bg,'#ffffff');assert.equal(palette.surface,'#f3f3f3');assert.equal(palette.border,'#dedede');
+  const palette=theme.appThemeFor(theme.APP_UI_THEME_KEY);assert.equal(palette.bg,'#f1f3f5');assert.equal(palette.surface,'#ffffff');assert.equal(palette.border,'#e5e5ea');
   const icon=src('components/AppIcon.ets');assert.doesNotMatch(icon,/frameSize|frameOutline|iconControlOutline|\.border\(|\.backgroundColor\(/);
   assert.match(icon,/\.width\(this\.iconSize\)\.height\(this\.iconSize\)/);
   assert.match(icon,/appIconColor\(token, this\.tone, this\.light\)/);
@@ -31,17 +31,17 @@ test('Shelf and default shared back remain transparent; continue-reading dock ha
 test('All affected application pages have no dedicated icon frame, and ordinary independent actions retain transparent 44vp targets',()=>{
   for(const page of pages){const body=src('pages/'+page+'.ets');assert.doesNotMatch(body,/frameSize|iconControlOutline/,page);}
   const voice=src('pages/VoiceManager.ets'),settings=src('pages/Settings.ets'),cast=src('pages/CastLibrary.ets');
-  for(const id of ['voiceBatchActions','voiceManagerMenu','voiceEditSave','voiceMoveUp_','voiceMoveDown_','voicePreview_','voiceSettings_','voiceRemove_']){
+  for(const id of ['voiceBatchActions','voiceManagerMenu','voiceEditSave','voiceMoveUp_','voiceMoveDown_','voicePreview_','voiceSettings_']){
     const row=line(voice,"id('"+id);assert.match(row,/\.width\(44\)\.height\(44\)/,id);assert.match(row,/\.backgroundColor\(Color\.Transparent\)/,id);
   }
   assert.match(line(voice,"id('voicePreview_'"),/tone: this\.previewId === voice\.id && this\.previewPlaying \? 'accent' : 'normal'/);
   assert.match(line(settings,"name: 'trash-2'"),/\.width\(44\)\.height\(44\)/);
-  assert.match(line(cast,"id('castDelete_'"),/tone: 'danger'[\s\S]*\.width\(44\)\.height\(44\)/);
+  assert.match(line(cast,"id('castDelete_'"),/tone: this\.tv\(\)\.dark \? 'danger' : 'normal'[\s\S]*\.width\(44\)\.height\(44\)\.backgroundColor\(this\.tv\(\)\.dark \? Color.Transparent : this\.tv\(\)\.surface\)/);
 });
 test('True selection indicators and later reading-record changes remain intact',()=>{
   const settings=src('pages/Settings.ets'),index=src('pages/Index.ets'),records=src('pages/ReadingRecords.ets');
   const shelf=settings.slice(settings.indexOf('@Builder shelfModeCard('),settings.indexOf('@Builder shelfStylePicker('));
-  assert.match(shelf,/backgroundColor\(this\.shelfDraft === mode.id \? this.tv\(\)\.accentSoft : this.tv\(\)\.surfaceAlt\)/);
+  assert.match(shelf,/backgroundColor\(this\.shelfDraft === mode.id \? this.tv\(\)\.accentSoft : this.selectionCardSurface\(\)\)/);
   assert.match(shelf,/border\(\{ width: 1, color: this.shelfDraft === mode.id \? this.tv\(\)\.accent : this.tv\(\)\.border \}\)/);
   assert.match(shelf,/accessibilitySelected\(this.shelfDraft === mode.id\)/);
   assert.doesNotMatch(shelf,/name: 'check'/);

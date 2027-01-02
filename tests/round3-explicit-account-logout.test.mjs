@@ -12,7 +12,7 @@ const method=name=>{
 function fixture(phase='authorized'){
  let generation=1,resolve,loginCalls=0,prompts=0;
  const events=[];
- const ctx={
+ const ctx={nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,
   HuaweiAccount:{status:()=>({phase,message:phase==='signedOut'?'未登录华为账号':'fixture'}),sessionGeneration:()=>generation,
    async login(){loginCalls++;throw Error('unexpected native login')},async logout(){events.push('revoke');phase='signedOut';return this.status()}},
   HuaweiAccountReadingSync:{async setEnabled(value){assert.equal(value,false);events.push('disable-sync')}},'$r':x=>x

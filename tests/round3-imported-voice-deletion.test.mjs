@@ -86,7 +86,7 @@ test('existing voice edits publish the saved card without rediscovering the cata
   assert.deepEqual(calls, [['save','new'],['invalidate'],['publish','Edited','new']]);
   assert.equal(manager.editVisible, false);
   assert.match(text, /Text\(this\.cardVoice\(voice\)\.name\)/);
-  assert.match(text, /Text\(voiceSubtitle\(this\.cardVoice\(voice\)\)\)/);
+  assert.match(text, /Text\(voiceSubtitle\(this\.cardVoice\(voice\), \(source: string\): string => appUiText\(source, this.appUiLanguage\)\)\)/);
 });
 
 test('one file removes only unique voices; shared voice and credentials retain other file ownership',async()=>{

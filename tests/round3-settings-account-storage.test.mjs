@@ -54,7 +54,7 @@ test('explicit logout clears authorized display only after local confirmation',a
  const code=settings.slice(start,end).trim().replace(/^private async \w+\(/,'async function(');
  let clears=0,choiceIndex=0,logins=0;
  const ui={huaweiAccountCanLogout:canLogout,cancelProfileLoginContinuation:cancelContinuation,profileLoginRouteIntent:0,profileLoginPendingGeneration:-1,async refreshHuaweiSync(){},disposed:false,huaweiAccountBusy:false,huaweiAccountStatus:{phase:'authorized',message:'已完成华为账号授权，尚未绑定同步服务'},settingsSaving(){return this.huaweiAccountBusy},t:v=>v,toast(){},getUIContext:()=>({getPromptAction:()=>({async showDialog(config){assert.match(config.message,/不退出系统华为账号/);return{index:choiceIndex}}})})};
- const ctx={HuaweiAccountReadingSync:{async setEnabled(value){assert.equal(value,false)}},HuaweiAccount:{status:()=>ui.huaweiAccountStatus,sessionGeneration:()=>1,logout(){clears++;return{phase:'signedOut',message:'已清除本次授权显示'}},async login(){logins++;throw Error('unexpected login')}}};
+ const ctx={nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,HuaweiAccountReadingSync:{async setEnabled(value){assert.equal(value,false)}},HuaweiAccount:{status:()=>ui.huaweiAccountStatus,sessionGeneration:()=>1,logout(){clears++;return{phase:'signedOut',message:'已清除本次授权显示'}},async login(){logins++;throw Error('unexpected login')}}};
  ctx['$r']=value=>value;
  const run=vm.runInNewContext(stripTypeScriptTypes('('+code+')'),ctx);
  await run.call(ui);assert.equal(clears,0);assert.equal(ui.huaweiAccountStatus.phase,'authorized');

@@ -8,7 +8,7 @@ test('Latest design: application pages resolve independent app light/dark, never
   assert.equal(theme.APP_UI_THEME_KEY,'app-ui-white');
   assert.ok(!theme.APP_THEME_KEYS.includes(theme.APP_UI_THEME_KEY));
   const t=theme.appThemeFor(theme.APP_UI_THEME_KEY);
-  assert.equal(t.bg,'#ffffff'); assert.equal(t.dark,false);
+  assert.equal(t.bg,'#f1f3f5'); assert.equal(t.surface,'#ffffff'); assert.equal(t.dark,false);
   assert.ok(!theme.APP_THEME_KEYS.includes(theme.APP_UI_DARK_THEME_KEY));
   assert.equal(theme.appThemeFor(theme.APP_UI_DARK_THEME_KEY).dark,true);
   assert.ok(theme.themeContrast(t.statusInk,t.bg)>=4.5);

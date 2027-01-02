@@ -1,3 +1,5 @@
+import { appUiText } from '../service/AppUiText';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { FolderCoverImage } from '../components/FolderCoverImage';
 import { BookmarkPreviewLoader } from '../service/BookmarkPreviewLoader';
 import { bookmarkPreviewKey, bookmarkNeedsContext, rememberBookmarkPreview, formatBookmarkPreviewText, BOOKMARK_PAGE_SENTENCE_KEY } from '../model/BookmarkPreview';
@@ -30,6 +32,7 @@ class RecordAnnotation {
 
 @Component
 export struct ReadingRecordsBody {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   route: AppRoutePort = unboundAppRoute();
   @Prop @Watch('onHostVisibleChanged') hostVisible: boolean = true;
   @Prop params: AppRouteParams = {};
@@ -76,6 +79,7 @@ export struct ReadingRecordsBody {
   private updateNavigationInset(): void { const inset = WindowStyle.cachedStatusBottomInset(); if (inset >= 0) { this.navigationInset = this.getUIContext().px2vp(inset); } }
   private uiThemeChanged(): void { if (this.pageShown) { const t: AppThemeTokens = this.tv(); WindowStyle.apply('#00000000', t.statusInk, '#00000000', t.statusInk, true, t.bg); } }
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
+  private annotationPanelSurface(): string { return this.themeKey === APP_UI_THEME_KEY ? this.tv().bg : this.tv().surface; }
   aboutToAppear(): void {
     const preview = ReadingRecordsWarm.take();
     if (preview) {
@@ -156,7 +160,7 @@ export struct ReadingRecordsBody {
   }
   private open(record: ReadingRecord): void {
     if (this.loading || !this.pageShown) { return; }
-    if (this.editNoteId || this.editSaving) { this.getUIContext().getPromptAction().showToast({ message: '请先保存或取消当前笔记' }); return; }
+    if (this.editNoteId || this.editSaving) { this.getUIContext().getPromptAction().showToast({ message: appUiText('请先保存或取消当前笔记', this.appUiLanguage) }); return; }
     this.openReaderBook(record.book);
   }
   private openReaderBook(book: Book): void {
@@ -165,7 +169,7 @@ export struct ReadingRecordsBody {
     this.route.push('Reader').catch((): void => {
       if (Library.current === book) { Library.current = previous; }
       this.openingReader = false;
-      if (this.pageShown) { this.getUIContext().getPromptAction().showToast({ message: '暂时无法打开书籍，请重试' }); }
+      if (this.pageShown) { this.getUIContext().getPromptAction().showToast({ message: appUiText('暂时无法打开书籍，请重试', this.appUiLanguage) }); }
     });
   }
   private closeDetails(): void {
@@ -176,7 +180,7 @@ export struct ReadingRecordsBody {
   }
   private requestCloseDetails(): boolean {
     if (this.editNoteId || this.editSaving) {
-      this.getUIContext().getPromptAction().showToast({ message: '请先保存或取消当前笔记' }); return false;
+      this.getUIContext().getPromptAction().showToast({ message: appUiText('请先保存或取消当前笔记', this.appUiLanguage) }); return false;
     }
     if (this.detailDeleting) { return false; }
     this.closeDetails(); return true;
@@ -222,7 +226,7 @@ export struct ReadingRecordsBody {
   }
   private async toggleDetails(record: ReadingRecord, kind: string): Promise<void> {
     if (this.loading || !this.pageShown) { return; }
-    if (this.editNoteId || this.editSaving) { this.getUIContext().getPromptAction().showToast({ message: '请先保存或取消当前笔记' }); return; }
+    if (this.editNoteId || this.editSaving) { this.getUIContext().getPromptAction().showToast({ message: appUiText('请先保存或取消当前笔记', this.appUiLanguage) }); return; }
     if (kind !== 'marks' && kind !== 'notes' || !record.book.id) { return; }
     const bookId = record.book.id;
     if (this.expandedBookId === bookId && this.expandedKind === kind && !this.detailError) { this.closeDetails(); return; }
@@ -275,9 +279,9 @@ export struct ReadingRecordsBody {
     this.detailDeleting = true;
     let confirmed = false;
     try {
-      const result = await this.getUIContext().getPromptAction().showDialog({
-        title: '删除' + name + '？', message: '仅删除这条' + name + '，不会更改阅读进度。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '删除', color: $r('app.color.app_dialog_danger') }]
+      const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText(name === '书签' ? '删除书签？' : '删除笔记？', this.appUiLanguage), message: appUiText(name === '书签' ? '仅删除这条书签，不会更改阅读进度。' : '仅删除这条笔记，不会更改阅读进度。', this.appUiLanguage),
+        buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('删除', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }]
       });
       if (result.index !== 1 || generation !== this.detailGeneration) { return; }
       confirmed = true;
@@ -310,9 +314,9 @@ export struct ReadingRecordsBody {
         if (!same) { this.expandedItems = items; this.detailScrollClamp = items.length > 0; }
         this.detailLoading = false; this.detailError = '';
       }
-      this.getUIContext().getPromptAction().showToast({ message: '已删除' + name });
+      this.getUIContext().getPromptAction().showToast({ message: appUiText('已删除', this.appUiLanguage) + name });
     } catch (_) {
-      if (confirmed) { this.getUIContext().getPromptAction().showToast({ message: '删除失败，请重试' }); }
+      if (confirmed) { this.getUIContext().getPromptAction().showToast({ message: appUiText('删除失败，请重试', this.appUiLanguage) }); }
     } finally { this.detailDeleting = false; }
   }
   private beginNoteEdit(record: ReadingRecord, item: RecordAnnotation): void {
@@ -340,7 +344,7 @@ export struct ReadingRecordsBody {
         updated.chapter = candidate.chapter; updated.quote = candidate.quote; updated.text = draft; updated.revision = candidate.revision + 1; return updated;
       });
       this.editBookId = ''; this.editNoteId = ''; this.editDraft = '';
-      this.getUIContext().getPromptAction().showToast({ message: '笔记已保存' });
+      this.getUIContext().getPromptAction().showToast({ message: appUiText('笔记已保存', this.appUiLanguage) });
     } catch (_) {
       if (generation === this.detailGeneration && this.editBookId === bookId && this.editNoteId === id) {
         this.editError = '保存失败，草稿已保留，请重试';
@@ -350,7 +354,7 @@ export struct ReadingRecordsBody {
   private recordAccessibility(record: ReadingRecord): string {
     const title: string = record.book.title || '未命名书籍';
     const author: string = record.book.author || '未知作者';
-    return title + '，' + author + '，' + this.statusLabel(record) + '，阅读进度 ' + readingPercent(record.progressBp) + '%，累计阅读 ' + readingDuration(record.readMs) + '，书签 ' + record.marks + ' 个，笔记 ' + record.notes + ' 条，最近阅读 ' + readingDateLabel(record.book.lastRead, this.now);
+    return title + '，' + author + '，' + this.statusLabel(record) + '，阅读进度 ' + readingPercent(record.progressBp) + '%，累计阅读 ' + readingDuration(record.readMs, (label: string): string => appUiText(label, this.appUiLanguage)) + '，书签 ' + record.marks + ' 个，笔记 ' + record.notes + ' 条，最近阅读 ' + readingDateLabel(record.book.lastRead, this.now, (label: string): string => appUiText(label, this.appUiLanguage));
   }
   @Builder recordCard(record: ReadingRecord, index: number) {
     Column({ space: 8 }) {
@@ -365,14 +369,14 @@ export struct ReadingRecordsBody {
           }
         }.width(40).height(56).backgroundColor(this.tv().accentSoft).borderRadius(6).clip(true).hitTestBehavior(HitTestMode.None)
         Column({ space: 4 }) {
-          Text(record.book.title || '未命名书籍').id('readingRecordTitle_' + index).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-          Text(record.book.author || '未知作者').fontSize(12).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          Text(record.book.title || appUiText('未命名书籍', this.appUiLanguage)).id('readingRecordTitle_' + index).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          Text(record.book.author || appUiText('未知作者', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Text(this.statusLabel(record)).fontSize(12).fontColor(this.tv().accent).padding({ left: 8, right: 8, top: 4, bottom: 4 }).backgroundColor(readingStatus(record.progressBp, record.book.lastRead, record.readMs) === 'finished' ? this.tv().accentSoft : this.tv().surfaceAlt).borderRadius(10)
+        Text(appUiText(this.statusLabel(record), this.appUiLanguage)).fontSize(12).fontColor(this.tv().accent).padding({ left: 8, right: 8, top: 4, bottom: 4 }).backgroundColor(readingStatus(record.progressBp, record.book.lastRead, record.readMs) === 'finished' ? this.tv().accentSoft : this.tv().surfaceAlt).borderRadius(10)
       }.width('100%').alignItems(VerticalAlign.Center)
       Column({ space: 6 }) {
         Row() {
-          Text('阅读进度').fontSize(12).fontColor(this.tv().muted)
+          Text(appUiText('阅读进度', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
           Text(readingPercent(record.progressBp) + '%').id('readingRecordProgress_' + index).fontSize(12).fontColor(this.tv().accent).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.End)
         }.width('100%')
         Progress({ value: record.progressBp, total: 10000, type: ProgressType.Linear }).color(this.tv().accent).backgroundColor(this.tv().border).height(5).width('100%')
@@ -381,20 +385,20 @@ export struct ReadingRecordsBody {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 4 }) {
             AppIcon({ name: 'bookmark', iconSize: 14, tone: this.expandedBookId === record.book.id && this.expandedKind === 'marks' ? 'accent' : 'normal' })
-            Text('书签 ' + record.marks).id('readingRecordMarks_' + index).fontSize(12).fontColor(this.expandedBookId === record.book.id && this.expandedKind === 'marks' ? this.tv().accent : this.tv().muted)
+            Text(appUiText('书签 ', this.appUiLanguage) + record.marks).id('readingRecordMarks_' + index).fontSize(12).fontColor(this.expandedBookId === record.book.id && this.expandedKind === 'marks' ? this.tv().accent : this.tv().muted)
           }.justifyContent(FlexAlign.Center)
-        }.id('readingRecordMarksAction_' + index).height(44).layoutWeight(1).padding(0).borderRadius(8).backgroundColor(this.expandedBookId === record.book.id && this.expandedKind === 'marks' ? this.tv().accentSoft : Color.Transparent).accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText('书签 ' + record.marks).onClick(() => this.toggleDetails(record, 'marks'))
+        }.id('readingRecordMarksAction_' + index).height(44).layoutWeight(1).padding(0).borderRadius(8).backgroundColor(this.expandedBookId === record.book.id && this.expandedKind === 'marks' ? this.tv().accentSoft : Color.Transparent).accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(appUiText('书签 ', this.appUiLanguage) + record.marks).onClick(() => this.toggleDetails(record, 'marks'))
         Button({ type: ButtonType.Normal }) {
           Row({ space: 4 }) {
             AppIcon({ name: 'notebook-pen', iconSize: 14, tone: this.expandedBookId === record.book.id && this.expandedKind === 'notes' ? 'accent' : 'normal' })
-            Text('笔记 ' + record.notes).id('readingRecordNotes_' + index).fontSize(12).fontColor(this.expandedBookId === record.book.id && this.expandedKind === 'notes' ? this.tv().accent : this.tv().muted)
+            Text(appUiText('笔记 ', this.appUiLanguage) + record.notes).id('readingRecordNotes_' + index).fontSize(12).fontColor(this.expandedBookId === record.book.id && this.expandedKind === 'notes' ? this.tv().accent : this.tv().muted)
           }.justifyContent(FlexAlign.Center)
-        }.id('readingRecordNotesAction_' + index).height(44).layoutWeight(1).padding(0).borderRadius(8).backgroundColor(this.expandedBookId === record.book.id && this.expandedKind === 'notes' ? this.tv().accentSoft : Color.Transparent).accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText('笔记 ' + record.notes).onClick(() => this.toggleDetails(record, 'notes'))
-        Button('继续阅读').id('readingRecordContinue_' + index).fontSize(12).fontColor(this.tv().accent).fontWeight(FontWeight.Medium).height(44).layoutWeight(1).padding(0).backgroundColor(Color.Transparent).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(() => this.open(record))
+        }.id('readingRecordNotesAction_' + index).height(44).layoutWeight(1).padding(0).borderRadius(8).backgroundColor(this.expandedBookId === record.book.id && this.expandedKind === 'notes' ? this.tv().accentSoft : Color.Transparent).accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(appUiText('笔记 ', this.appUiLanguage) + record.notes).onClick(() => this.toggleDetails(record, 'notes'))
+        Button(appUiText('继续阅读', this.appUiLanguage)).id('readingRecordContinue_' + index).fontSize(12).fontColor(this.tv().accent).fontWeight(FontWeight.Medium).height(44).layoutWeight(1).padding(0).backgroundColor(Color.Transparent).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(() => this.open(record))
       }.width('100%').alignItems(VerticalAlign.Center)
       Row({ space: 6 }) {
-        Text('累计阅读 ' + readingDuration(record.readMs)).id('readingRecordTime_' + index).fontSize(12).fontColor(this.tv().muted).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(readingDateLabel(record.book.lastRead, this.now)).fontSize(12).fontColor(this.tv().muted).maxLines(1).flexShrink(0)
+        Text(appUiText('累计阅读 ', this.appUiLanguage) + readingDuration(record.readMs, (label: string): string => appUiText(label, this.appUiLanguage))).id('readingRecordTime_' + index).fontSize(12).fontColor(this.tv().muted).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(readingDateLabel(record.book.lastRead, this.now, (label: string): string => appUiText(label, this.appUiLanguage))).fontSize(12).fontColor(this.tv().muted).maxLines(1).flexShrink(0)
       }.width('100%').alignItems(VerticalAlign.Center)
     }.id('readingRecord_' + index).width('100%').padding(12).backgroundColor(this.tv().surface).border({ width: 1, color: this.tv().border }).borderRadius(14).accessibilityText(this.recordAccessibility(record))
   }
@@ -403,45 +407,45 @@ export struct ReadingRecordsBody {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
         Column({ space: 4 }) {
-          Text(this.expandedKind === 'marks' ? '书签' : '笔记').fontSize(20).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
-          Text(record.book.title || '未命名书籍').fontSize(13).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          Text(this.expandedKind === 'marks' ? appUiText('书签', this.appUiLanguage) : appUiText('笔记', this.appUiLanguage)).fontSize(20).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+          Text(record.book.title || appUiText('未命名书籍', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Button({ type: ButtonType.Circle }) { AppIcon({ name: 'x', iconSize: 18 }) }.id('readingRecordDetailsClose')
-          .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('关闭弹窗').onClick(() => this.requestCloseDetails())
+          .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText(appUiText('关闭弹窗', this.appUiLanguage)).onClick(() => this.requestCloseDetails())
       }.width('100%').padding({ right: ANNOTATION_RECORD_HEADER_COMPENSATION })
       if (!this.detailLoading && !this.detailError && !this.expandedItems.length) {
         Column() {
-          Text(this.expandedKind === 'marks' ? '暂无书签' : '暂无笔记').fontSize(12).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center)
+          Text(this.expandedKind === 'marks' ? appUiText('暂无书签', this.appUiLanguage) : appUiText('暂无笔记', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).width('100%').textAlign(TextAlign.Center)
         }.id('readingRecordDetailEmpty').width('100%').padding({ right: ANNOTATION_RECORD_HEADER_COMPENSATION }).layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
       } else {
       Scroll(this.detailScroller) {
       Column({ space: 8 }) {
       if (this.detailLoading) {
-        Row({ space: 8 }) { LoadingProgress().width(18).height(18).color(this.tv().accent); Text('正在读取').fontSize(12).fontColor(this.tv().muted) }.width('100%')
+        Row({ space: 8 }) { LoadingProgress().width(18).height(18).color(this.tv().accent); Text(appUiText('正在读取', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted) }.width('100%')
       } else if (this.detailError) {
         Row({ space: 8 }) {
-          Text(this.detailError).fontSize(12).fontColor(this.tv().dangerText).layoutWeight(1)
-          Button('重试').height(44).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().accent).onClick(() => this.toggleDetails(record, this.expandedKind))
+          Text(appUiText(this.detailError, this.appUiLanguage)).fontSize(12).fontColor(this.tv().dangerText).layoutWeight(1)
+          Button(appUiText('重试', this.appUiLanguage)).height(44).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().accent).onClick(() => this.toggleDetails(record, this.expandedKind))
         }.width('100%')
       } else {
         ForEach(this.expandedItems, (item: RecordAnnotation, itemIndex: number) => {
           Row({ space: ANNOTATION_ACTION_GAP }) {
             Column({ space: 4 }) {
-              Text('第 ' + (item.chapter + 1) + ' 章').fontSize(11).fontColor(this.tv().muted)
+              Text(appUiText('第 ', this.appUiLanguage) + (item.chapter + 1) + appUiText(' 章', this.appUiLanguage)).fontSize(11).fontColor(this.tv().muted)
               if (item.quote) {
                 if (this.expandedKind === 'marks') { Text(formatBookmarkPreviewText(this.bookmarkPreviewQuotes.get(bookmarkPreviewKey(record.book.id,record.book.fingerprint,record.book.parserVersion,item)) ?? item.quote, this.bookmarkPageSentence, item.character === 0)).fontSize(13).fontColor(this.tv().text).width('100%').maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis }) }
                 else { Text(item.quote).fontSize(13).fontColor(this.tv().text).width('100%') }
               }
               if (this.expandedKind === 'notes') {
                 if (this.editBookId === item.bookId && this.editNoteId === item.id) {
-                  TextArea({ text: this.editDraft, placeholder: '编辑笔记' }).id('readingRecordEditInput_' + index + '_' + itemIndex)
+                  TextArea({ text: this.editDraft, placeholder: appUiText('编辑笔记', this.appUiLanguage) }).id('readingRecordEditInput_' + index + '_' + itemIndex)
                     .width('100%').height(112).maxLength(4000).fontSize(13).fontColor(this.tv().text).placeholderColor(this.tv().muted).backgroundColor(this.tv().field)
                     .enabled(!this.editSaving).onChange((value: string) => this.editDraft = value)
-                  if (this.editError) { Text(this.editError).fontSize(12).fontColor(this.tv().dangerText) }
+                  if (this.editError) { Text(appUiText(this.editError, this.appUiLanguage)).fontSize(12).fontColor(this.tv().dangerText) }
                   Row({ space: 8 }) {
-                    Button('取消').id('readingRecordEditCancel_' + index + '_' + itemIndex).height(44).layoutWeight(1).fontSize(12).fontColor(this.tv().text).backgroundColor(Color.Transparent)
+                    Button(appUiText('取消', this.appUiLanguage)).id('readingRecordEditCancel_' + index + '_' + itemIndex).height(44).layoutWeight(1).fontSize(12).fontColor(this.tv().text).backgroundColor(Color.Transparent)
                       .enabled(!this.editSaving).onClick(() => this.cancelNoteEdit())
-                    Button(this.editSaving ? '保存中' : '保存').id('readingRecordEditSave_' + index + '_' + itemIndex).height(44).layoutWeight(1)
+                    Button(this.editSaving ? appUiText('保存中', this.appUiLanguage) : appUiText('保存', this.appUiLanguage)).id('readingRecordEditSave_' + index + '_' + itemIndex).height(44).layoutWeight(1)
                       .fontSize(12).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary)
                       .enabled(!this.editSaving && this.editDraft.trim().length > 0).onClick(() => this.saveNoteEdit(record, item))
                   }.width('100%')
@@ -452,12 +456,12 @@ export struct ReadingRecordsBody {
             if (this.expandedKind === 'notes') {
               Button({ type: ButtonType.Circle }) { AppIcon({ name: 'square-pen', iconSize: 18 }) }
                 .id('readingRecordEdit_' + index + '_' + itemIndex).width(44).height(44).backgroundColor(Color.Transparent)
-                .accessibilityText('编辑笔记').enabled(!this.detailDeleting && !this.editSaving && !this.editNoteId)
+                .accessibilityText(appUiText('编辑笔记', this.appUiLanguage)).enabled(!this.detailDeleting && !this.editSaving && !this.editNoteId)
                 .onClick(() => this.beginNoteEdit(record, item))
             }
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger' }) }
-              .id('readingRecordDelete_' + index + '_' + itemIndex).width(44).height(44).backgroundColor(Color.Transparent)
-              .accessibilityText(this.expandedKind === 'marks' ? '删除书签' : '删除笔记').enabled(!this.detailDeleting && !this.editSaving && !this.editNoteId)
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: this.themeKey === APP_UI_THEME_KEY ? 'normal' : 'danger' }) }
+              .id('readingRecordDelete_' + index + '_' + itemIndex).width(44).height(44).backgroundColor(this.themeKey === APP_UI_THEME_KEY ? this.tv().surface : Color.Transparent).border({ width: this.themeKey === APP_UI_THEME_KEY ? 0.5 : 0, color: this.tv().border })
+              .accessibilityText(this.expandedKind === 'marks' ? appUiText('删除书签', this.appUiLanguage) : appUiText('删除笔记', this.appUiLanguage)).enabled(!this.detailDeleting && !this.editSaving && !this.editNoteId)
               .onClick(() => this.deleteAnnotation(record, this.expandedKind, item))
             }.alignItems(HorizontalAlign.Center)
           }.id('readingRecordAnnotationRow_' + index + '_' + itemIndex).width('100%').alignItems(VerticalAlign.Center).padding({ left: 8, right: ANNOTATION_ROW_TRAILING, top: 4, bottom: 4 }).backgroundColor(this.tv().surface).borderRadius(8)
@@ -468,7 +472,7 @@ export struct ReadingRecordsBody {
       }.id('readingRecordDetailScroll').layoutWeight(1).width('100%').scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring).align(Alignment.TopStart)
         .onAreaChange((_, area) => { this.detailScrollViewportHeight = Number(area.height); })
       }
-    }.id('readingRecordDetails_' + index).width('100%').height('100%').padding({ left: 12, right: ANNOTATION_RECORD_SHEET_TRAILING, top: 8, bottom: 8 }).backgroundColor(this.tv().surface)
+    }.id('readingRecordDetails_' + index).width('100%').height('100%').padding({ left: 12, right: ANNOTATION_RECORD_SHEET_TRAILING, top: 8, bottom: 8 }).backgroundColor(this.annotationPanelSurface())
       .border({ width: 0.5, color: this.tv().border }).borderRadius(READER_FLOATING_SHEET_RADIUS).shadow({ radius: 10, color: '#2b1f2b23', offsetY: 3 }).clip(true)
     }.width('100%').height('100%').padding({ left: READER_FLOATING_SHEET_SIDE, right: READER_FLOATING_SHEET_SIDE,
       top: READER_FLOATING_SHEET_TOP, bottom: READER_FLOATING_SHEET_BOTTOM })
@@ -476,13 +480,13 @@ export struct ReadingRecordsBody {
   @Builder emptyView() {
     Column({ space: 8 }) {
       Stack() { AppIcon({ name: 'book-open', iconSize: 26 }) }.width(56).height(56).backgroundColor(Color.Transparent)
-      Text('还没有阅读记录').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
-      Text('打开一本书开始阅读，时长、进度、书签和笔记会保存在这里').fontSize(13).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(21).width('86%')
+      Text(appUiText('还没有阅读记录', this.appUiLanguage)).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+      Text(appUiText('打开一本书开始阅读，时长、进度、书签和笔记会保存在这里', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(21).width('86%')
       Row({ space: 8 }) {
         if (this.canStartReading) {
-          Button('开始阅读').id('readingRecordsStartReading').layoutWeight(1).height(48).fontSize(15).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.startReading())
+          Button(appUiText('开始阅读', this.appUiLanguage)).id('readingRecordsStartReading').layoutWeight(1).height(48).fontSize(15).fontWeight(FontWeight.Medium).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.startReading())
         }
-        Button('返回书架').id('readingRecordsGoShelf').layoutWeight(1).height(48).fontSize(15).fontWeight(FontWeight.Medium).backgroundColor(this.canStartReading ? Color.Transparent : this.tv().primary).fontColor(this.canStartReading ? this.tv().text : this.tv().onPrimary).onClick(() => this.goShelf())
+        Button(appUiText('返回书架', this.appUiLanguage)).id('readingRecordsGoShelf').layoutWeight(1).height(48).fontSize(15).fontWeight(FontWeight.Medium).backgroundColor(this.canStartReading ? Color.Transparent : this.tv().primary).fontColor(this.canStartReading ? this.tv().text : this.tv().onPrimary).onClick(() => this.goShelf())
       }.width('100%').padding({ top: 8 })
     }.id('readingRecordsEmpty').width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
   }
@@ -490,16 +494,16 @@ export struct ReadingRecordsBody {
   build() {
     Stack() {
     Column() {
-      PageHeader({ title: '阅读记录', onBack: (): void => { this.route.back(); } })
+      PageHeader({ title: appUiText('阅读记录', this.appUiLanguage), onBack: (): void => { this.route.back(); } })
       if (this.loading || (!this.error && this.records.length > 0)) {
         Row({ space: 8 }) {
           Column({ space: 4 }) {
-            Text(this.loading && !this.records.length ? '累计阅读' : this.historyTotalKnown ? '累计阅读（全部记录）' : '累计阅读（可见书籍）').fontSize(12).fontColor(this.tv().muted)
-            Text(this.loading && !this.records.length ? '—' : readingDuration(this.totalReadMs())).id('readingRecordsTotalTime').fontSize(24).minFontSize(16).maxFontSize(24).heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).fontWeight(FontWeight.Bold).fontColor(this.tv().text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.loading && !this.records.length ? appUiText('累计阅读', this.appUiLanguage) : this.historyTotalKnown ? appUiText('累计阅读（全部记录）', this.appUiLanguage) : appUiText('累计阅读（可见书籍）', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
+            Text(this.loading && !this.records.length ? '—' : readingDuration(this.totalReadMs(), (label: string): string => appUiText(label, this.appUiLanguage))).id('readingRecordsTotalTime').fontSize(24).minFontSize(16).maxFontSize(24).heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).fontWeight(FontWeight.Bold).fontColor(this.tv().text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Column({ space: 4 }) {
-            Text('读过').fontSize(12).fontColor(this.tv().muted)
-            Text(this.loading && !this.records.length ? '—' : this.records.length + ' 本').id('readingRecordsCount').fontSize(24).minFontSize(16).maxFontSize(24).heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).fontWeight(FontWeight.Bold).fontColor(this.tv().text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(appUiText('读过', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
+            Text(this.loading && !this.records.length ? '—' : this.records.length + appUiText(' 本', this.appUiLanguage, this.records.length)).id('readingRecordsCount').fontSize(24).minFontSize(16).maxFontSize(24).heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).fontWeight(FontWeight.Bold).fontColor(this.tv().text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.End)
         }.id('readingRecordsSummary').width('100%').padding(12).backgroundColor(this.tv().surface).borderRadius(16)
       }
@@ -508,11 +512,11 @@ export struct ReadingRecordsBody {
           LazyForEach(this.recordSource, (record: ReadingRecord, index: number) => { ListItem() { this.recordCard(record, index) } }, (record: ReadingRecord, index: number) => record.book.id + ':' + index + ':' + record.readMs + ':' + record.progressBp + ':' + record.book.lastRead + ':' + record.marks + ':' + record.notes)
         }.cachedCount(2).id('readingRecordsList').height('100%').width('100%').padding({ top: 8 }).contentEndOffset(Math.max(0, this.navigationInset)).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
         if (this.loading && !this.records.length) {
-          Column({ space: 8 }) { LoadingProgress().width(28).height(28).color(this.tv().accent); Text('正在读取历史记录').fontSize(13).fontColor(this.tv().muted) }.width('100%').height('100%').justifyContent(FlexAlign.Center)
+          Column({ space: 8 }) { LoadingProgress().width(28).height(28).color(this.tv().accent); Text(appUiText('正在读取历史记录', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted) }.width('100%').height('100%').justifyContent(FlexAlign.Center)
         } else if (this.error) {
           Column({ space: 8 }) {
-            Text(this.error).id('readingRecordsError').fontSize(14).fontColor(this.tv().dangerText).textAlign(TextAlign.Center)
-            Button('重新读取').id('readingRecordsRetry').height(44).fontColor(this.tv().onPrimary).fontSize(14).backgroundColor(this.tv().primary).onClick(() => this.load())
+            Text(appUiText(this.error, this.appUiLanguage)).id('readingRecordsError').fontSize(14).fontColor(this.tv().dangerText).textAlign(TextAlign.Center)
+            Button(appUiText('重新读取', this.appUiLanguage)).id('readingRecordsRetry').height(44).fontColor(this.tv().onPrimary).fontSize(14).backgroundColor(this.tv().primary).onClick(() => this.load())
           }.width('100%').height('100%').justifyContent(FlexAlign.Center)
         } else if (!this.records.length) {
           this.emptyView()
@@ -534,6 +538,7 @@ export struct ReadingRecordsBody {
 @Entry
 @Component
 struct ReadingRecords {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State private pageVisible: boolean = false;
   @StorageProp('readingAppActive') private appActive: boolean = true;
   private route: AppRoutePort = new BoundAppRoute({

@@ -24,7 +24,7 @@ test('R3 compact: voice action visuals shrink but 44vp hit targets and semantic 
   assert.match(voice,/const VOICE_CARD_RADIUS: number = 14;/);
   assert.match(voice,/const VOICE_CARD_GAP: number = 8;/);
   assert.match(line(voice,"id('voiceSettings_'"),/iconSize: 16[\s\S]*?\.width\(44\)\.height\(44\)/);
-  assert.match(line(voice,"id('voiceRemove_'"),/iconSize: 16[\s\S]*?\.width\(44\)\.height\(44\)/);
+  assert.match(line(voice,"id('voiceRemove_'"),/\.width\(44\)\.height\(44\)/);
   assert.match(line(voice,"id('voicePreview_'"),/iconSize: 16[\s\S]*?\.width\(44\)\.height\(44\)[\s\S]*?\.width\(44\)\.height\(44\)/);
   assert.match(line(voice,"id('voiceEnabled_'"),/\.margin\(0\)\.width\(32\)\.height\(20\)\.responseRegion\(\{ x: -6, y: -12, width: 44, height: 44 \}\)/);
   assert.match(line(voice,"id('voiceEditAge_'"),/\.height\(36\)[\s\S]*?minWidth: 44[\s\S]*?responseRegion\(\{ x: 0, y: -4, width: '100%', height: 44 \}\)/);

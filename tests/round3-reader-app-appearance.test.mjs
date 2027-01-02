@@ -46,10 +46,23 @@ test('Reader local popup and palette editors follow app UI without painting actu
  }
 });
 
-test('native text selection opens one centered card and pronunciation follows the selected word',()=>{
+test('native text selection opens one selection-aware card and pronunciation follows the selected word',()=>{
  const panel=reader.slice(reader.indexOf('@Builder selectionMenu()'),reader.indexOf('@Builder replacePanel()'));
  assert.match(reader,/bindSelectionMenu\(TextSpanType\.TEXT, this\.selectionMenuAnchor\(\)/);
- assert.match(reader,/Stack\(\{ alignContent: Alignment.Center \}\) \{\s*this.selectionMenu\(\)\s*\}\.id\('readerSelectionOverlay'\)/);
- assert.match(panel,/Span\(this.selectedText\)[\s\S]*?Span\('  ' \+ dictionaryPinyinLabel\(this.definitions\[0\]\.pinyin\)\)/);
+ assert.match(reader,/Stack\(\{ alignContent: this\.selectionPlacement\.above \? Alignment\.Bottom : Alignment\.Top \}\) \{\s*this.selectionMenu\(\)\s*\}\.id\('readerSelectionOverlay'\)/);
+ assert.match(reader,/\.position\(\{ x: 0, y: this\.selectionPlacement\.y \}\)/);
+ assert.match(panel,/Span\(this.selectedText\)[\s\S]*?Span\('  ' \+ this\.selectionCloudEntry\.pronunciation\)/);
  assert.doesNotMatch(panel,/this\.selectionT\('拼音'\)/);
+});
+
+test('selection tools keep explicit icon and 48vp touch targets in copy, note, dictionary, replacement order',()=>{
+ const panel=reader.slice(reader.indexOf('@Builder selectionMenu()'),reader.indexOf('@Builder replacePanel()'));
+ const ids=['selectionCopy','selectionNote','selectionDictionary','selectionReplace'];
+ const offsets=ids.map(id=>panel.indexOf(".id('"+id+"')"));
+ assert.ok(offsets.every((v,i)=>v>=0 && (i===0||v>offsets[i-1])));
+ for(const id of ids){const line=panel.split('\n').find(s=>s.includes(".id('"+id+"')"));assert.match(line,/\.height\(48\)\.constraintSize\(\{ minWidth: 48 \}\)/);}
+ for(const icon of ['doc_text_on_doc_text','notebook-pen','book-open','refresh-cw'])assert.ok(panel.includes(icon));
+ assert.match(panel,/this.selectionT\('词典'\)/);
+ assert.doesNotMatch(panel,/selectionTranslate|translateSelection|TextTools/);
+ assert.match(reader,/getRectsForRange\(\{ start: start, end: end \}/);
 });

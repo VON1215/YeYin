@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { hexHsv, hsvHex, HsvColor } from '../service/ColorValues';
 import {
   HSV_PICKER_BAR_HIT_WIDTH,
@@ -22,6 +23,7 @@ import { APP_UI_THEME_KEY, AppThemeTokens, appThemeFor } from '../model/AppTheme
 // translucent overlay on the rectangle previews the current brightness.
 @Component
 export struct HsvColorPicker {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Link color: string;
   @Prop rectId: string = 'hsvColorRect';
   @Prop brightnessId: string = 'hsvBrightnessBar';
@@ -146,7 +148,7 @@ export struct HsvColorPicker {
         .layoutWeight(1)
         .borderRadius(HSV_PICKER_RECT_RADIUS)
         .clip(true)
-        .accessibilityText('色块选区，当前色相 ' + Math.round(this.hue) + ' 度，饱和度 ' + Math.round(this.saturation * 100) + '%')
+        .accessibilityText(appUiText('色块选区，当前色相 ', this.appUiLanguage) + Math.round(this.hue) + ' 度，饱和度 ' + Math.round(this.saturation * 100) + '%')
         .accessibilityDescription('左右拖动选择色相，上下拖动选择饱和度')
         .onTouch((event: TouchEvent) => this.handleRectTouch(event))
         .onAreaChange((_oldValue: Area, newValue: Area) => {
@@ -171,7 +173,7 @@ export struct HsvColorPicker {
         .id(this.brightnessId)
         .width(HSV_PICKER_BAR_HIT_WIDTH)
         .height(HSV_PICKER_RECT_HEIGHT)
-        .accessibilityText('明度条，当前 ' + Math.round(this.valueLevel * 100) + '%')
+        .accessibilityText(appUiText('明度条，当前 ', this.appUiLanguage) + Math.round(this.valueLevel * 100) + '%')
         .accessibilityDescription('上下滑动调整明度')
         .onTouch((event: TouchEvent) => this.handleBrightnessTouch(event))
       }
@@ -192,7 +194,7 @@ export struct HsvColorPicker {
           .padding({ left: 10, right: 10 })
           .maxLength(7)
           .border({ width: 1, color: this.hexError ? this.tv().dangerText : this.tv().border })
-          .accessibilityText('HEX 颜色值，可编辑')
+          .accessibilityText(appUiText('HEX 颜色值，可编辑', this.appUiLanguage))
           .onChange((value: string) => this.onHexChange(value))
           .onBlur(() => this.commitHexInput())
           .onSubmit(() => this.commitHexInput())
@@ -203,7 +205,7 @@ export struct HsvColorPicker {
         .id(this.dotId)
         .width(26)
         .height(44)
-        .accessibilityText('当前颜色圆点 ' + this.currentColor())
+        .accessibilityText(appUiText('当前颜色圆点 ', this.appUiLanguage) + this.currentColor())
         .accessibilityDescription('修改 HEX 或拖动色块后实时更新')
       }
       .width('100%')
@@ -219,7 +221,7 @@ export struct HsvColorPicker {
           .layoutWeight(1)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .accessibilityText('RGB 颜色值 ' + rgbLabel(this.currentColor()))
+          .accessibilityText(appUiText('RGB 颜色值 ', this.appUiLanguage) + rgbLabel(this.currentColor()))
       }
       .width('100%')
       .height(20)

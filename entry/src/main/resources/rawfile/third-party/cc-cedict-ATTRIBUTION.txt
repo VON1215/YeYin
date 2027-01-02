@@ -1,9 +1,0 @@
-CC-CEDICT — dictionary data
-Published by MDBG: https://www.mdbg.net/chinese/dictionary?page=cc-cedict
-Original CEDICT: Copyright (C) 1997, 1998 Paul Andrew Denisowski.
-The CC-CEDICT dataset and the derived dictionary data are licensed under
-Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
-License: https://creativecommons.org/licenses/by-sa/4.0/
-Downloaded 2026-12-21 (125610 entries). This application partitions entries by
-initial character and adds a binary index. Dictionary definitions were not
-changed. See the project's THIRD_PARTY.md and tests/build-dictionary.mjs.

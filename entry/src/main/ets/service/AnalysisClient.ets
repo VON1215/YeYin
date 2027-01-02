@@ -1,3 +1,5 @@
+import { cloudSelectionBinding } from './CloudSelectionBinding';
+import { CLOUD_SELECTION_MAX } from '../model/CloudSelectionDictionary';
 import { GeneratedServiceGate } from './GeneratedServiceGate';
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -139,7 +141,16 @@ export class AnalysisClient {
     if (!guard) { throw new Error('尚未确认本次文字发送授权'); }
     return await AnalysisClient.completeRequest(system, input, profile, key, json, efficient, guard, purpose, stillActive);
   }
-  private static async completeRequest(system: string, input: string, profile?: AnalysisProfile, key?: string, json: boolean = true, efficient: boolean = false, guard?: () => Promise<void>, purpose: 'analysis' | 'translation' = 'analysis', stillActive?: () => boolean, directAnalysis: boolean = false): Promise<string> {
+  /** Separate bound scope for an explicitly enabled cloud dictionary. Keep
+   * the legacy generated-service account lease and no-redirect HTTP pipeline. */
+  static async completeSelectionDictionary(system: string, input: string, profile: AnalysisProfile, binding: string,
+    active: () => boolean, guard: () => Promise<void>): Promise<string> {
+    if (!/^[0-9a-f]{64}$/.test(binding) || !active() || !input.trim() || input.length > CLOUD_SELECTION_MAX) { throw new Error('TRANSLATION_CANCELLED'); }
+    if (await cloudSelectionBinding(profile, AnalysisClient.endpoint(profile.baseUrl, 'chat/completions')) !== binding || !active()) { throw new Error('TRANSLATION_CANCELLED'); }
+    await guard();
+    return await AnalysisClient.completeRequest(system, input, profile, undefined, true, false, guard, 'translation', active, false, binding);
+  }
+  private static async completeRequest(system: string, input: string, profile?: AnalysisProfile, key?: string, json: boolean = true, efficient: boolean = false, guard?: () => Promise<void>, purpose: 'analysis' | 'translation' = 'analysis', stillActive?: () => boolean, directAnalysis: boolean = false, selectionBinding: string = ''): Promise<string> {
     if (!directAnalysis && !AnalysisClient.generationSubscribed) {
       AnalysisClient.generationSubscribed = true;
       GeneratedServiceGate.subscribe((): void => {
@@ -159,27 +170,29 @@ export class AnalysisClient {
     const p = profile || await AnalysisClient.active();
     const endpoint = AnalysisClient.endpoint(p.baseUrl, 'chat/completions');
     if (directAnalysis && stillActive) { await AnalysisClient.requireForegroundConfiguration(endpoint,stillActive); }
-    else { await RemoteSpeechConsent.require(purpose, endpoint); }
+    else { await RemoteSpeechConsent.require(purpose, endpoint, selectionBinding); }
     const credential = key === undefined ? await SecureStore.get('analysis:' + p.id) : key;
     const headers = analysisRequestHeaders(endpoint, credential, true);
     const request = new AnalysisRequest(); request.model = p.model; request.messages = [{ role: 'system', content: system }, { role: 'user', content: input }];
     if (json) { request.response_format = new AnalysisFormat(); }
     if (efficient) { request.max_tokens = 8000; }
-    if (/^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(p.baseUrl)) { applyAnalysisThinking(request, p.thinking); }
+    if (/^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(p.baseUrl)) { if (selectionBinding) { applyAnalysisThinking(request, 'off'); } else { applyAnalysisThinking(request, p.thinking); } }
     else { request.temperature = 0; }
+    if (selectionBinding) { request.max_tokens = 1024; }
     if (guard) { await guard(); }
     if (directAnalysis && stillActive) { await AnalysisClient.requireForegroundConfiguration(endpoint,stillActive); }
-    else { await RemoteSpeechConsent.require(purpose, endpoint); }
+    else { await RemoteSpeechConsent.require(purpose, endpoint, selectionBinding); }
     RemoteSpeechConsent.assertTransportSupported();
     if (stillActive && !stillActive()) { throw new Error('TRANSLATION_CANCELLED'); }
     if (guard && !AnalysisClient.activationCurrent(selectionGeneration)) { throw new Error('分析配置已变更，请重新发起分析'); }
     if (!RemoteSpeechConsent.current(generation)) { throw new Error('联网功能已关闭或授权已变更'); }
     if (!directAnalysis) { GeneratedServiceGate.assert(accountLease); }
     const client = http.createHttp(); if (!directAnalysis) { AnalysisClient.generationClients.add(client); }
+    const selectionCancellation = selectionBinding && stillActive ? setInterval((): void => { if (stillActive && !stillActive()) { try { client.destroy(); } catch (_) {} } }, 100) : -1;
     try {
       let response: http.HttpResponse;
       try {
-        response = await client.request(endpoint, { method: http.RequestMethod.POST, header: headers, extraData: JSON.stringify(request), expectDataType: http.HttpDataType.STRING, connectTimeout: 12000, readTimeout: 90000, maxLimit: 2097152, maxRedirects: 0 });
+        response = await client.request(endpoint, { method: http.RequestMethod.POST, header: headers, extraData: JSON.stringify(request), expectDataType: http.HttpDataType.STRING, connectTimeout: selectionBinding ? 8000 : 12000, readTimeout: selectionBinding ? 20000 : 90000, maxLimit: selectionBinding ? 65536 : 2097152, maxRedirects: 0 });
       } catch (error) {
         if (!directAnalysis) { GeneratedServiceGate.assert(accountLease); }
         if (stillActive && !stillActive()) { throw new Error('TRANSLATION_CANCELLED'); }
@@ -201,7 +214,7 @@ export class AnalysisClient {
       }
       if (typeof response.result !== 'string') { throw new Error(ANALYSIS_RESPONSE_INVALID); }
       return parseAnalysisCompletion(response.result);
-    } finally { AnalysisClient.generationClients.delete(client); try { client.destroy(); } catch (_) {} }
+    } finally { if (selectionCancellation >= 0) { clearInterval(selectionCancellation); } AnalysisClient.generationClients.delete(client); try { client.destroy(); } catch (_) {} }
     } finally { unwatchGeneration(); }
   }
   static async test(profile: AnalysisProfile, key?: string, foreground?: () => boolean): Promise<string> {

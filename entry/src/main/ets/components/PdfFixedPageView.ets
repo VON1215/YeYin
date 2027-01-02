@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { pdfService, pdfViewManager, PdfView } from '@kit.PDFKit';
 import { PdfSourceLease, nativePdfAvailable, pdfParseError } from '../service/PdfBookService';
 import { PDF_OUTLINE_VERSION, PdfOutlineEntry, PdfDirectoryRow, PdfDirectoryRows, PdfPageNavigation, pdfPageCountValid, pdfPageIndex, pdfSearchQuery } from '../model/PdfBookModel';
@@ -48,6 +49,7 @@ class PdfDirectorySource implements IDataSource {
  * page-index persistence, themed outer navigation and app-level marks. */
 @Component
 export struct PdfFixedPageView {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop sourceUri: string = '';
   @Prop sourceId: string = '';
   @Prop fingerprint: string = '';
@@ -298,7 +300,7 @@ export struct PdfFixedPageView {
           .width(20).height(20).hitTestBehavior(HitTestMode.None)
       }.id('pdfReaderBack').width(40).height(40).padding(0).responseRegion({x:-4,y:-4,width:48,height:48})
         .backgroundColor(this.tv().surface).border({width:0.5,color:this.tv().border})
-        .shadow({radius:10,color:'#2b1f2b23',offsetY:3}).accessibilityText('返回书架').onClick(()=>this.onExit())
+        .shadow({radius:10,color:'#2b1f2b23',offsetY:3}).accessibilityText(appUiText('返回书架', this.appUiLanguage)).onClick(()=>this.onExit())
       Row(){
         Row(){
           Text(this.title || 'PDF').fontSize(14).fontColor(this.tv().text).flexShrink(1).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
@@ -311,7 +313,7 @@ export struct PdfFixedPageView {
       }.id('pdfDirectoryToggle').width(40).height(40).padding(0).responseRegion({x:-4,y:-4,width:48,height:48})
         .backgroundColor(this.tv().surface).border({width:0.5,color:this.tv().border})
         .shadow({radius:10,color:'#2b1f2b23',offsetY:3})
-        .accessibilityText('目录').enabled(this.loaded&&this.count>0&&!this.navigationBusy)
+        .accessibilityText(appUiText('目录', this.appUiLanguage)).enabled(this.loaded&&this.count>0&&!this.navigationBusy)
         .onClick(()=>this.onDirectoryOpen(!this.directoryOpen))
         .bindPopup(this.directoryOpen,{
           builder:this.directoryPopup,placement:Placement.BottomRight,targetSpace:6,
@@ -325,10 +327,10 @@ export struct PdfFixedPageView {
       .position({left:0,top:this.topInset}).transition(TransitionEffect.OPACITY)
     if(this.loaded&&this.count>0){
       Row({space:8}){
-        Button('上一本').id('pdfPreviousBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
+        Button(appUiText('上一本', this.appUiLanguage)).id('pdfPreviousBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
           .responseRegion({x:0,y:-readerTouchInset(READER_OVERLAY_ACTION_VISUAL),width:'100%',height:READER_OVERLAY_TOUCH})
           .fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().text)
-          .accessibilityText('上一本').enabled(this.previousAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(-1))
+          .accessibilityText(appUiText('上一本', this.appUiLanguage)).enabled(this.previousAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(-1))
         Slider({value:this.seekPage,min:0,max:Math.max(1,this.count-1),step:1}).layoutWeight(1).height(READER_OVERLAY_TOUCH)
           .trackThickness(2).blockSize({width:14,height:14}).selectedColor(this.tv().accent).trackColor(this.tv().border).blockColor(this.tv().accent)
           .enabled(this.count>1&&!this.navigationBusy)
@@ -338,10 +340,10 @@ export struct PdfFixedPageView {
             if(!this.seeking){this.jump(this.seekPage);}
           })
         Text((this.seekPage+1)+' / '+this.count).fontSize(12).fontColor(this.tv().muted).maxLines(1)
-        Button('下一本').id('pdfNextBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
+        Button(appUiText('下一本', this.appUiLanguage)).id('pdfNextBook').height(READER_OVERLAY_ACTION_VISUAL).constraintSize({minWidth:READER_OVERLAY_TOUCH})
           .responseRegion({x:0,y:-readerTouchInset(READER_OVERLAY_ACTION_VISUAL),width:'100%',height:READER_OVERLAY_TOUCH})
           .fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().text)
-          .accessibilityText('下一本').enabled(this.nextAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(1))
+          .accessibilityText(appUiText('下一本', this.appUiLanguage)).enabled(this.nextAvailable&&!this.navigationBusy).onClick(()=>this.onOpenAdjacent(1))
       }.width('96%').padding({left:12,right:12,top:1,bottom:1}).borderRadius(18).backgroundColor(this.tv().surface)
         .position({left:'2%',bottom:this.bottomInset+8}).transition(TransitionEffect.OPACITY)
     }
@@ -350,9 +352,9 @@ export struct PdfFixedPageView {
     Stack({alignContent:Alignment.Center}){
       if(this.errorMessage){
         Column({space:16}){
-          Text(this.errorMessage).fontSize(16).fontColor('#222222')
+          Text(appUiText(this.errorMessage, this.appUiLanguage)).fontSize(16).fontColor('#222222')
           Button({type:ButtonType.Circle}){AppIcon({name:'chevron-left',iconSize:20,centeredBack:true,themeKey:this.appUiThemeKey})}
-            .width(40).height(40).backgroundColor(this.tv().surface).border({width:0.5,color:this.tv().border}).accessibilityText('返回书架').onClick(()=>this.onExit())
+            .width(40).height(40).backgroundColor(this.tv().surface).border({width:0.5,color:this.tv().border}).accessibilityText(appUiText('返回书架', this.appUiLanguage)).onClick(()=>this.onExit())
         }.padding(18)
       }else if(this.mounted&&this.lease){
         PdfView({controller:this.lease.controller,pageLayout:pdfService.PageLayout.LAYOUT_SINGLE,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import { readingDuration } from '../entry/src/main/ets/service/ReadingTime.ts';
 
 const page = readFileSync(new URL('../entry/src/main/ets/pages/ReadingRecords.ets', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -80,12 +80,12 @@ test('N73 P2: extreme durations stay bounded in the summary and record cards wit
   }
   const time = lineOf(".id('readingRecordTime_' + index)");
   assert.ok(
-    time.includes("Text('累计阅读 ' + readingDuration(record.readMs)).id('readingRecordTime_' + index).fontSize(12).fontColor(this.tv().muted).layoutWeight(1)"),
+    time.includes("Text('累计阅读 ' + readingDuration(record.readMs, (label: string): string => appUiText(label, this.appUiLanguage))).id('readingRecordTime_' + index).fontSize(12).fontColor(this.tv().muted).layoutWeight(1)"),
     'record duration keeps its N38/N73-B 12sp metadata contract'
   );
   assert.ok(time.includes('.maxLines(2)'), 'long record durations can use a second line instead of overflowing');
   assert.ok(time.includes('.textOverflow({ overflow: TextOverflow.Ellipsis })'));
-  const date = lineOf('Text(readingDateLabel(record.book.lastRead, this.now)).fontSize(12).fontColor');
+  const date = lineOf('Text(readingDateLabel(record.book.lastRead, this.now, (label: string): string => appUiText(label, this.appUiLanguage))).fontSize(12).fontColor');
   assert.ok(date.includes('.maxLines(1)') && date.includes('.flexShrink(0)'), 'the recent date stays on one line and is not squeezed by a long duration');
 
   assert.equal(readingDuration(999 * 3600000 + 59 * 60000), '999 小时 59 分钟');

@@ -1,3 +1,5 @@
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
+import { feedbackFormUrl } from '../model/FeedbackForm';
 import { AppRouteName, AppRouteParams, AppRoutePort, BoundAppRoute, unboundAppRoute } from '../navigation/AppRoutePort';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { SettingsIslandDestination } from '../components/SettingsIslandDestination';
@@ -184,6 +186,7 @@ export struct SettingsContent {
     if (cached) { this.huaweiAvatarUri = uri; this.huaweiAvatarGeneration = generation; this.huaweiAvatar = cached; }
   }
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
+  private selectionCardSurface(): string { const t = this.tv(); return t.dark ? t.surfaceAlt : t.surface; }
   private pageBacking():string{const t=this.tv();return this.loginVisible?t.surface:t.bg;}
   private onAppearanceThemeChanged(): void {
     if (!this.pageActive || this.disposed) { return; }
@@ -327,6 +330,7 @@ export struct SettingsContent {
     this.appLanguage = language;
     this.systemLanguage = this.readSystemLanguage();
     this.uiLanguage = resolveUiLanguage(language, this.systemLanguage);
+    try { AppStorage.setOrCreate('appUiLanguage', this.uiLanguage); } catch (_) {}
     return language;
   }
   private syncSystemLanguage(preference: string): void {
@@ -459,7 +463,7 @@ export struct SettingsContent {
     this.orphanHistoryClearing = true;
     const active=():boolean=>!this.disposed&&this.pageActive&&this.accountAppActive;
     try {
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.t('清除缓存？'),
         message:this.t('清除未在书架中的书籍阅读位置、书签、笔记及听书记录。累计阅读时长与无法定位的标注保留。此操作不可撤销。'),
         buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('确认清除'),color:$r('app.color.app_dialog_positive')}]
@@ -481,7 +485,7 @@ export struct SettingsContent {
     const generation = HuaweiAccount.sessionGeneration();
     this.huaweiAccountBusy = true;
     try {
-      const confirm = await this.getUIContext().getPromptAction().showDialog({
+      const confirm = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title: this.t('退出页音账号？'),
         message: this.t('仅清除此应用内本地授权及恢复许可，并关闭华为自动同步，不退出系统华为账号，也不删除本地阅读数据。'),
         buttons: [{ text: this.t('取消'), color: $r('app.color.app_dialog_cancel') },
@@ -582,7 +586,7 @@ export struct SettingsContent {
     this.huaweiSyncBusy = true; this.huaweiSyncSwitch = value;
     try {
       if (value) {
-        const answer = await this.getUIContext().getPromptAction().showDialog({
+        const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
           title: this.t('开启华为阅读同步？'),
           message: this.t('书架可见时，同步书籍标识、解析版本、阅读位置与时长、最近阅读时间及随机安装标识（含其他来源恢复的数据）。\n不含原书、正文、标注、设置、路径或凭据。\n与 WebDAV 互斥；还需在系统设置-云空间开启本应用同步。'),
           buttons: [{ text: this.t('取消'), color: $r('app.color.app_dialog_cancel') }, { text: this.t('确认开启'), color: $r('app.color.app_dialog_positive') }]
@@ -812,7 +816,7 @@ export struct SettingsContent {
     if (this.busy || !this.settingsUsable()) { return; }
     this.busy = true;
     try {
-      const choice = await this.getUIContext().getPromptAction().showDialog({ title: this.t('移除这个插件？'), buttons: [{ text: this.t('取消'), color: $r('app.color.app_dialog_cancel') }, { text: this.t('移除'), color: $r('app.color.app_dialog_danger') }] });
+      const choice = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: this.t('移除这个插件？'), buttons: [{ text: this.t('取消'), color: $r('app.color.app_dialog_cancel') }, { text: this.t('移除'), color: $r('app.color.app_dialog_danger') }] });
       if (choice.index !== 1) { return; }
       await Speech.stop('plugin-remove');
       await Plugins.remove(record.manifest.id);
@@ -1037,11 +1041,11 @@ export struct SettingsContent {
       Text(this.t(mode.label)).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text).width('100%').textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       Column() { this.shelfModePreview(mode.id) }.width('100%').height(SHELF_MODE_PREVIEW_HEIGHT)
     }.id('shelfModeCard_' + mode.id).width('100%').padding({ left: 10, right: 10, top: 12, bottom: 8 })
-      .backgroundColor(this.shelfDraft === mode.id ? this.tv().accentSoft : this.tv().surfaceAlt)
+      .backgroundColor(this.shelfDraft === mode.id ? this.tv().accentSoft : this.selectionCardSurface())
       .border({ width: 1, color: this.shelfDraft === mode.id ? this.tv().accent : this.tv().border }).borderRadius(14)
       .accessibilityText(this.t(mode.label) + this.t('样式') + (this.shelfDraft === mode.id ? this.t('，已选择') : ''))
       .accessibilitySelected(this.shelfDraft === mode.id)
-      .stateStyles({ normal: { .backgroundColor(this.shelfDraft === mode.id ? this.tv().accentSoft : this.tv().surfaceAlt) }, pressed: { .backgroundColor(this.tv().accentSoft) } })
+      .stateStyles({ normal: { .backgroundColor(this.shelfDraft === mode.id ? this.tv().accentSoft : this.selectionCardSurface()) }, pressed: { .backgroundColor(this.tv().accentSoft) } })
       .enabled(this.settingsUsable() && !this.settingsSaving()).onClick(() => { this.shelfDraft = mode.id; })
   }
   @Builder shelfStylePicker() {
@@ -1087,9 +1091,9 @@ export struct SettingsContent {
                 .width(22).height(22).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent)
                 .border({ width: 1.5, color: this.appearanceMode === mode ? this.tv().accent : this.tv().muted }).borderRadius(11)
             }.id('appearanceOption_' + mode).width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 }).constraintSize({ minHeight: 56 })
-              .backgroundColor(this.appearanceMode === mode ? this.tv().surface : this.tv().surfaceAlt)
+              .backgroundColor(this.appearanceMode === mode ? this.tv().surface : this.selectionCardSurface())
               .border({ width: this.appearanceMode === mode ? 2 : 1, color: this.appearanceMode === mode ? this.tv().accent : this.tv().border }).borderRadius(16)
-              .stateStyles({ normal: { .backgroundColor(this.appearanceMode === mode ? this.tv().surface : this.tv().surfaceAlt) }, pressed: { .backgroundColor(this.tv().accentSoft) } })
+              .stateStyles({ normal: { .backgroundColor(this.appearanceMode === mode ? this.tv().surface : this.selectionCardSurface()) }, pressed: { .backgroundColor(this.tv().accentSoft) } })
               .accessibilityText(this.appearanceLabel(mode) + '，' + this.appearanceDescription(mode) + (this.appearanceMode === mode ? this.t('，已选择') : ''))
               .enabled(!this.settingsSaving()).onClick(() => this.saveAppearanceMode(mode))
           }, (mode: string) => mode)
@@ -1121,10 +1125,10 @@ export struct SettingsContent {
                   .backgroundColor(Color.Transparent)
                   .border({ width: 1.5, color: this.languageDraft === option.id ? this.tv().accent : this.tv().muted })
               }.id('languageOption_' + option.key).width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 }).constraintSize({ minHeight: 56 })
-                .backgroundColor(this.languageDraft === option.id ? this.tv().surface : this.tv().surfaceAlt)
+                .backgroundColor(this.languageDraft === option.id ? this.tv().surface : this.selectionCardSurface())
                 .border({ width: this.languageDraft === option.id ? 2 : 1, color: this.languageDraft === option.id ? this.tv().primary : this.tv().border }).borderRadius(16)
                 .shadow({ radius: 12, color: this.languageDraft === option.id ? '#18000000' : '#0f000000', offsetY: 4 })
-                .stateStyles({ normal: { .backgroundColor(this.languageDraft === option.id ? this.tv().surface : this.tv().surfaceAlt) }, pressed: { .backgroundColor(this.tv().accentSoft) } })
+                .stateStyles({ normal: { .backgroundColor(this.languageDraft === option.id ? this.tv().surface : this.selectionCardSurface()) }, pressed: { .backgroundColor(this.tv().accentSoft) } })
                 .accessibilityText(this.languageLabel(option.id) + (this.languageDraft === option.id ? this.t('，已选择') : '')).enabled(this.settingsUsable() && !this.settingsSaving()).onClick(() => { this.languageDraft = option.id; })
             }, (option: AppLanguageOption) => option.id)
           }.padding({ left: 20, right: 20, top: 4, bottom: 12 }).width('100%')
@@ -1230,7 +1234,7 @@ export struct SettingsContent {
   private async removePendingVoiceCatalog(source:string):Promise<void>{
     if(this.busy||!this.settingsUsable())return;this.busy=true;
     try{
-      const choice=await this.getUIContext().getPromptAction().showDialog({title:this.pendingLabel('移除待授权目录？','移除待授權目錄？','Remove pending catalog?'),buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('移除'),color:$r('app.color.app_dialog_danger')}]});
+      const choice=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),title:this.pendingLabel('移除待授权目录？','移除待授權目錄？','Remove pending catalog?'),buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('移除'),color:$r('app.color.app_dialog_danger')}]});
       if(choice.index!==1)return;
       await PendingVoiceCatalogStore.remove(source);
       if(!this.disposed){this.pendingVoiceCatalogs=await PendingVoiceCatalogStore.list();if(this.pendingVoiceExpanded===source)this.pendingVoiceExpanded='';}
@@ -1252,7 +1256,7 @@ export struct SettingsContent {
                 Text(this.pendingLabel('待官方授权 / 未适配','待官方授權 / 未適配','Awaiting authorized integration')).fontSize(12).fontColor(this.tv().muted)
               }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(()=>{this.pendingVoiceExpanded=this.pendingVoiceExpanded===doc.source?'':doc.source;})
               Button(this.pendingVoiceExpanded===doc.source?this.pendingLabel('收起','收合','Hide'):this.pendingLabel('查看','查看','View')).height(44).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(()=>{this.pendingVoiceExpanded=this.pendingVoiceExpanded===doc.source?'':doc.source;})
-              Button({type:ButtonType.Circle}){AppIcon({name:'trash-2',iconSize:16,tone:'danger',themeKey:this.themeKey})}.width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(!this.busy&&this.settingsUsable()).onClick(()=>this.removePendingVoiceCatalog(doc.source))
+              Button({type:ButtonType.Circle}){AppIcon({name:'trash-2',iconSize:16,tone:this.tv().dark ? 'danger' : 'normal',themeKey:this.themeKey})}.width(44).height(44).padding(0).backgroundColor(this.tv().dark ? Color.Transparent : this.tv().surface).border({ width: this.tv().dark ? 0 : 0.5, color: this.tv().border }).enabled(!this.busy&&this.settingsUsable()).onClick(()=>this.removePendingVoiceCatalog(doc.source))
             }.width('100%')
             if(this.pendingVoiceExpanded===doc.source){
               ForEach(doc.voices,(row:PendingVoiceRow)=>{
@@ -1269,7 +1273,7 @@ export struct SettingsContent {
       Text(this.t('已安装插件')).fontSize(14).fontColor(this.tv().muted).width('100%').margin({ top: 2 })
       ForEach(this.plugins, (record: PluginRecord) => {
         Column({ space: 8 }) {
-          Row() { Column({ space: 2 }) { Text(record.manifest.name).fontSize(16).fontColor(this.tv().text); Text(this.t('版本 ') + record.manifest.version).fontSize(12).fontColor(this.tv().muted) }.alignItems(HorizontalAlign.Start).layoutWeight(1); Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger', themeKey: this.themeKey }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.t('移除这个插件？')).enabled(!this.busy && this.settingsUsable()).onClick(() => { this.removePlugin(record); }) }
+          Row() { Column({ space: 2 }) { Text(record.manifest.name).fontSize(16).fontColor(this.tv().text); Text(this.t('版本 ') + record.manifest.version).fontSize(12).fontColor(this.tv().muted) }.alignItems(HorizontalAlign.Start).layoutWeight(1); Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'trash-2', iconSize: 16, tone: this.tv().dark ? 'danger' : 'normal', themeKey: this.themeKey }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.width(44).height(44).padding(0).backgroundColor(this.tv().dark ? Color.Transparent : this.tv().surface).border({ width: this.tv().dark ? 0 : 0.5, color: this.tv().border }).accessibilityText(this.t('移除这个插件？')).enabled(!this.busy && this.settingsUsable()).onClick(() => { this.removePlugin(record); }) }
           Text(record.manifest.contributes?.tts ? record.manifest.contributes.tts.voices.length + this.t(' 款在线音色') : this.t('多角色配置入口')).fontSize(12).fontColor(this.tv().muted).width('100%')
           Row({ space: 2 }) { ForEach(record.manifest.actions || [], (action: PluginAction) => {
             if (action.id === 'login_huawei' || action.id === 'logout_huawei' || action.id === 'clear_synthesis_cache') { Button(action.label).height(32).constraintSize({ minWidth: 44 }).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.tv().text).padding({ left: 4, right: 4 }).borderRadius(16).margin({ left: 1, right: 1 }).responseRegion({ x: 0, y: -6, width: '100%', height: 44 }).enabled(!this.busy).onClick(() => this.pluginAction(record, action.handler)) }
@@ -1324,18 +1328,18 @@ export struct SettingsContent {
       Row({ space: 12 }) {
         Text(this.t('随机阅读')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.shelfRandomReadingVisible }).id('shelfRandomReadingSwitch')
-          .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
+          .selectedColor(this.tv().accent).width(34).height(20).responseRegion({ x: -7, y: -14, width: 48, height: 48 })
           .accessibilityText(this.t('随机阅读')).enabled(this.settingsUsable() && !this.settingsSaving())
           .onChange((value: boolean) => { this.saveShelfReadingVisibility('shelfRandomReadingVisible', value); })
       }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
       Row({ space: 12 }) {
         Text(this.t('最近阅读')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.shelfRecentReadingVisible }).id('shelfRecentReadingSwitch')
-          .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
+          .selectedColor(this.tv().accent).width(34).height(20).responseRegion({ x: -7, y: -14, width: 48, height: 48 })
           .accessibilityText(this.t('最近阅读')).enabled(this.settingsUsable() && !this.settingsSaving())
           .onChange((value: boolean) => { this.saveShelfReadingVisibility('shelfRecentReadingVisible', value); })
       }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
-      Row({ space: 12 }) { Text(this.t('与其他应用同时播放')).fontSize(16).fontColor(this.tv().text).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.mix }).selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 }).accessibilityText(this.t('与其他应用同时播放')).enabled(this.settingsUsable() && !this.settingsSaving()).onChange((value: boolean) => { this.saveMixAudio(value); }) }.id('mixAudioRow').padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
+      Row({ space: 12 }) { Text(this.t('与其他应用同时播放')).fontSize(16).fontColor(this.tv().text).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.mix }).selectedColor(this.tv().accent).width(34).height(20).responseRegion({ x: -7, y: -14, width: 48, height: 48 }).accessibilityText(this.t('与其他应用同时播放')).enabled(this.settingsUsable() && !this.settingsSaving()).onChange((value: boolean) => { this.saveMixAudio(value); }) }.id('mixAudioRow').padding({ left: 12, right: 12, top: 10, bottom: 10 }).backgroundColor(this.tv().surface).borderRadius(16).width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
     }.id('otherSettingsPanel').width('100%')
   }
   @Builder readingPreferences() {
@@ -1356,11 +1360,11 @@ export struct SettingsContent {
             .enabled(this.settingsUsable() && !this.settingsSaving())
             .bindMenu(this.pageMotionMenu, { placement: Placement.BottomRight })
         }.id('pageMotionEntry').width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
-        Row() { Text(this.t('音量键翻页')).fontSize(16).fontColor(this.tv().text).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.volumePages }).id('volumePageSwitch').selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 }).accessibilityText(this.t('音量键翻页')).enabled(this.settingsUsable() && !this.settingsSaving()).onChange((value: boolean) => { this.saveVolumePages(value); }) }.width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
+        Row() { Text(this.t('音量键翻页')).fontSize(16).fontColor(this.tv().text).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.volumePages }).id('volumePageSwitch').selectedColor(this.tv().accent).width(34).height(20).responseRegion({ x: -7, y: -14, width: 48, height: 48 }).accessibilityText(this.t('音量键翻页')).enabled(this.settingsUsable() && !this.settingsSaving()).onChange((value: boolean) => { this.saveVolumePages(value); }) }.width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
         Row() {
           Text(this.t('书签从本页句首截取')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.bookmarkPageSentence }).id('bookmarkPageSentenceSwitch')
-            .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
+            .selectedColor(this.tv().accent).width(34).height(20).responseRegion({ x: -7, y: -14, width: 48, height: 48 })
             .enabled(this.settingsUsable() && !this.settingsSaving())
             .accessibilityText(this.t('书签从本页句首截取'))
             .onChange((value: boolean) => { this.saveBookmarkPageSentence(value); })
@@ -1368,7 +1372,7 @@ export struct SettingsContent {
         Row() {
           Text(this.t('阅读时隐藏状态栏')).fontSize(16).fontColor(this.tv().text).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.hideReadingStatusBar }).id('hideReadingStatusBarCheckbox')
-            .selectedColor(this.tv().accent).width(40).height(24).responseRegion({ x: -4, y: -12, width: 48, height: 48 })
+            .selectedColor(this.tv().accent).width(34).height(20).responseRegion({ x: -7, y: -14, width: 48, height: 48 })
             .enabled(this.settingsUsable() && !this.settingsSaving())
             .accessibilityText(this.t('阅读时隐藏状态栏'))
             .onChange((value: boolean) => { this.saveHideReadingStatusBar(value); })
@@ -1390,6 +1394,9 @@ export struct SettingsContent {
         }.width('100%').constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center)
       }.padding(12).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
     }.width('100%')
+  }
+  private showFeedback(): void {
+    if (this.section === '' && feedbackFormUrl()) { this.onOpen('Feedback', settingsIslandParams('', '', this.uiLanguage)); }
   }
   private showAbout(): void {
     this.onOpen('About', settingsIslandParams('', '', this.uiLanguage));
@@ -1436,6 +1443,9 @@ export struct SettingsContent {
                   }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 56 }).backgroundColor(this.tv().surface).borderRadius(16).stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(() => { this.openLanguagePicker(); }).id('appLanguageEntry')
                   Row() { this.row('settings-2', '应用外观', this.appearanceLabel(this.appearanceMode), () => this.openAppearancePicker()) }.id('appearanceEntry').width('100%')
                   Row() { this.row('settings-2', '其他设置', '随机阅读 · 最近阅读 · 同时播放', () => this.openOtherSettings()) }.id('otherSettingsEntry').width('100%')
+                  if (feedbackFormUrl()) {
+                    Row() { this.row('square-pen', '问题反馈', '匿名反馈使用问题', () => this.showFeedback()) }.id('settingsFeedback').width('100%')
+                  }
                   Row() { this.row('book-open', '关于', '应用信息、隐私与开源许可', () => this.showAbout()) }.id('settingsAbout').width('100%')
                 }.id('personalSettingsList').width('100%').alignItems(HorizontalAlign.Center)
               }
@@ -1539,7 +1549,7 @@ export struct SettingsIslandHost {
     await this.route.push('Reader', { openListening: '1' });
   }
   private openIsland(name: string, params: SettingsIslandParams, owner: ReplacementRulesBackGate): void {
-    if (this.rulesPushing || this.rulesPopping || !this.hostVisible || !knownSettingsIslandRoute(name, params)) { return; }
+    if (this.rulesPushing || this.rulesPopping || !this.hostVisible || !knownSettingsIslandRoute(name, params, name === 'Feedback' && !!feedbackFormUrl())) { return; }
     const nested = this.rulesRouteOpen;
     if (owner !== (nested ? this.rulesGate : this.rootGate) || owner.handle()) { return; }
     this.rulesRouteOpen = true; this.rulesPushing = true;

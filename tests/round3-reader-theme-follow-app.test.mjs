@@ -29,12 +29,12 @@ test('Reader reactive app change updates effective paper and ink together withou
  r.appUiThemeKey='app-ui-white';r.refreshReaderAppearance();assert.equal(r.hasImageBackground(),true);assert.equal(r.bodyFg(),palette.READER_IMAGE_INK);assert.equal(r.contentBg(),'#00000000');assert.equal(r.backgroundImageFile,'reader-bg-test.jpg');
  assert.match(reader,/@StorageProp\('appUiResolvedThemeKey'\)\s*@Watch\('refreshReaderAppearance'\)/);assert.match(reader,/this\.themeKey = readerThemeForAppearance\(s\.theme, this\.tv\(\)\.dark\)/);assert.match(reader,/this\.themeKey = readerThemeForAppearance\(Library\.style\.theme, this\.tv\(\)\.dark\)/);assert.match(reader,/this\.themeKey = readerThemeForAppearance\(next, this\.tv\(\)\.dark\)/);
 });
-test('floating ListeningPanel uses same reader card surface as its two neighbors in every subview; Player remains unchanged',()=>{
+test('floating ListeningPanel host uses the reader surface; only the role list adopts gray and white layers; Player remains unchanged',()=>{
  const host=reader.slice(reader.indexOf('@Builder listeningPanel('),reader.indexOf('@Builder notePanel('));
  assert.match(host,/ListeningPanel\(\{\s*floatingCard: true,/);assert.match(host,/\.backgroundColor\(this\.surface\(\)\)\.borderRadius\(READER_FLOATING_SHEET_RADIUS\)/);
- const ctx={appThemeFor};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class P{'+['tv','panelSurface','nestedCardSurface'].map(n=>method(listening,n)).join('\n')+'};globalThis.P=P;'),ctx);
- const p=new ctx.P();for(const key of ['app-ui-white','app-ui-dark']){p.themeKey=key;const t=appThemeFor(key);p.floatingCard=true;assert.equal(p.panelSurface(),t.surface);assert.equal(p.nestedCardSurface(),t.surfaceAlt);p.floatingCard=false;assert.equal(p.panelSurface(),t.bg);assert.equal(p.nestedCardSurface(),t.surface);}
- assert.equal([...listening.matchAll(/\.backgroundColor\(this\.panelSurface\(\)\)/g)].length,5);assert.doesNotMatch(listening,/\.backgroundColor\(this\.tv\(\)\.bg\)/);
+ const ctx={appThemeFor};vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class P{'+['tv','panelSurface','nestedCardSurface','roleListSurface','roleCardSurface'].map(n=>method(listening,n)).join('\n')+'};globalThis.P=P;'),ctx);
+ const p=new ctx.P();for(const key of ['app-ui-white','app-ui-dark']){p.themeKey=key;const t=appThemeFor(key);p.floatingCard=true;assert.equal(p.panelSurface(),t.surface);assert.equal(p.nestedCardSurface(),t.surfaceAlt);p.floatingCard=false;assert.equal(p.panelSurface(),t.dark?t.bg:t.surface);assert.equal(p.nestedCardSurface(),t.dark?t.surface:t.surfaceAlt);assert.equal(p.roleListSurface(),t.dark?t.surface:t.bg);assert.equal(p.roleCardSurface(),t.dark?t.surfaceAlt:t.surface);}
+ assert.equal([...listening.matchAll(/\.backgroundColor\(this\.panelSurface\(\)\)/g)].length,5);assert.equal([...listening.matchAll(/\.backgroundColor\(this\.roleListSurface\(\)\)/g)].length,1);assert.doesNotMatch(listening,/\.backgroundColor\(this\.tv\(\)\.bg\)/);assert.match(listening.slice(listening.indexOf('@Builder aliasView()'),listening.indexOf('@Builder roleEditor()')),/\.backgroundColor\(this\.panelSurface\(\)\)/);
 });
 
 test('dark rich text presentation adjusts unreadable explicit ink without modifying book runs or speech highlights',async()=>{

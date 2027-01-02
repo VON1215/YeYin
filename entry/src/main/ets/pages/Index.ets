@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { CentralDestination, CentralRouteEntry } from '../navigation/CentralDestination';
 import { parseReaderSpeechAnchor } from '../service/ReaderSpeechReturn';
 import { AppRoutePort, AppRouteName, AppRouteParams, BoundAppRoute, unboundAppRoute } from '../navigation/AppRoutePort';
@@ -31,7 +32,7 @@ import { isDefaultTxtCover } from '../model/TxtCovers';
 import { recentShelfLayout, recentShelfBoardWidth, recentShelfCoverFrameWidth, ShelfPlacement, RECENT_SHELF_LIMIT, RECENT_SHELF_COVER_ASPECT, RECENT_SHELF_COVER_RADIUS, recentShelfSideShadeSide, recentShelfSideShadeWidth } from '../service/RecentShelf';
 import { shelfReadingHours, shelfReadingHoursParts } from '../service/ReadingTime';
 import { i18n } from '@kit.LocalizationKit';
-import { normalizeUiLanguage } from '../service/AppLanguage';
+import { normalizeUiLanguage, shelfImportProgressText, shelfImportResultText } from '../service/AppLanguage';
 import { shelfOrder, shelfSortMode, ShelfSortEntry, ShelfSortChanges, shelfSortScope } from '../service/ShelfSort';
 import { shelfManageLabel } from '../service/ShelfMenu';
 import { shelfSearchMatches } from '../service/ShelfSearch';
@@ -139,6 +140,7 @@ interface ShelfScrollAnchor {
 
 @Component
 export struct IndexBody {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   route: AppRoutePort = unboundAppRoute();
   @Prop @Watch('onHostVisibleChanged') hostVisible: boolean = true;
   @Prop @Watch('onShelfRefreshHeldChanged') shelfRefreshHeld:boolean=false;
@@ -351,6 +353,8 @@ export struct IndexBody {
   @State private sortSheetNativeClosing:boolean=false;
   @State nativeDockedSheets: string[] = [];
   @State private nativeDockedClosingSheets:string[]=[];
+  private nativeDockedSheetEpochs:Map<string,number>=new Map<string,number>();
+  private sortSheetEpoch:number=0;
   // Optional native material: never construct or load it during shelf startup.
   @State shelfMenuMaterialReady: boolean = false;
   private shelfMenuMaterialProbed: boolean = false;
@@ -363,6 +367,12 @@ export struct IndexBody {
   private importSources: ShelfImportSource[] = []; private pickerOpen: boolean = false;
   private context(): common.UIAbilityContext { return this.getUIContext().getHostContext() as common.UIAbilityContext; }
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
+  // The default white UI uses a gray page and white elevated panels. Keep
+  // custom and dark palettes exactly as they were.
+  private shelfPanelSurface(): string { return this.themeKey === APP_UI_THEME_KEY ? this.tv().surface : this.tv().bg; }
+  private shelfPanelField(): string { return this.themeKey === APP_UI_THEME_KEY ? this.tv().field : this.tv().surface; }
+  private shelfPageField(): string { return this.themeKey === APP_UI_THEME_KEY ? this.tv().surface : this.tv().field; }
+  private shelfFolderCard(): string { return this.themeKey === APP_UI_THEME_KEY ? this.tv().surface : this.tv().surfaceAlt; }
   private folderSurface(): string { return this.tv().dark ? this.tv().surface : this.tv().bg; }
   private shelfUiThemeChanged(): void {
     this.resetShelfMenuPalette();
@@ -432,13 +442,23 @@ export struct IndexBody {
       this.groupCreateSheet || this.importSheet || this.sortSheet || this.sortSheetNativeVisible || this.randomScopeSheet === true;
   }
   private nativeDockedSheetShown(kind: string): void {
+    this.nativeDockedSheetEpochs.set(kind,(this.nativeDockedSheetEpochs.get(kind)??0)+1);
     if (!this.nativeDockedSheets.includes(kind)) { this.nativeDockedSheets = this.nativeDockedSheets.concat(kind); }
     this.nativeDockedClosingSheets=this.nativeDockedClosingSheets.filter((item:string):boolean=>item!==kind);
   }
   private nativeDockedSheetClosing(kind:string):void{
-    if(!this.nativeDockedClosingSheets.includes(kind)){this.nativeDockedClosingSheets=this.nativeDockedClosingSheets.concat(kind);}
+    // ArkUI forbids reactive state mutations inside Sheet.onWillDisappear.
+    // The normal binding already owns explicit closes; a platform-only close
+    // starts the shared scrim/bottom fade in the next event-loop turn instead.
+    const epoch=this.nativeDockedSheetEpochs.get(kind);
+    setTimeout(():void=>{
+      if(!this.disposed&&epoch===this.nativeDockedSheetEpochs.get(kind)&&this.nativeDockedSheets.includes(kind)&&!this.nativeDockedClosingSheets.includes(kind)){
+        this.nativeDockedClosingSheets=this.nativeDockedClosingSheets.concat(kind);
+      }
+    },0);
   }
   private nativeDockedSheetHidden(kind: string): void {
+    this.nativeDockedSheetEpochs.set(kind,(this.nativeDockedSheetEpochs.get(kind)??0)+1);
     this.nativeDockedSheets = this.nativeDockedSheets.filter((item: string): boolean => item !== kind);
     this.nativeDockedClosingSheets=this.nativeDockedClosingSheets.filter((item:string):boolean=>item!==kind);
   }
@@ -1516,13 +1536,13 @@ export struct IndexBody {
     try {
       snapshot = cached || await this.loadShelfSnapshot(groupId ? '' : root, groupId);
     } catch (_) {
-      if (request === this.folderMotionRequest) { this.resetShelfMotion(); this.toast('无法打开文件夹，请稍后重试'); }
+      if (request === this.folderMotionRequest) { this.resetShelfMotion(); this.toast(appUiText('无法打开文件夹，请稍后重试', this.appUiLanguage)); }
       return;
     }
     if (request !== this.folderMotionRequest) { return; }
     const metadataAt=Date.now();
     if (groupId && !snapshot.groups.some((group: BookGroup): boolean => group.id === groupId)) {
-      this.resetShelfMotion(); this.toast('文件夹已不存在'); return;
+      this.resetShelfMotion(); this.toast(appUiText('文件夹已不存在', this.appUiLanguage)); return;
     }
     this.groupReturnGroupId = root; this.groupReturnQuery = this.query; this.groupReturnSearching = this.searching;
     // Start actual native pixels before creating lazy destination nodes. Do
@@ -1604,7 +1624,7 @@ export struct IndexBody {
     try { snapshot = cached || await this.loadShelfSnapshot('', '', false); }
     catch (_) {
       if (!cached) {
-        if (request === this.folderMotionRequest) { this.resetShelfMotion(); this.toast('暂时无法返回书架，请稍后重试'); }
+        if (request === this.folderMotionRequest) { this.resetShelfMotion(); this.toast(appUiText('暂时无法返回书架，请稍后重试', this.appUiLanguage)); }
         return;
       }
       snapshot = cached; refreshFailed = true;
@@ -1649,15 +1669,15 @@ export struct IndexBody {
     if (!this.foreground || this.disposed || !this.ready || !this.incomingUri || this.busy) { return; }
     this.busy = true; this.updateAutoSyncVisibility();
     const uri = this.incomingUri; this.incomingUri = '';
-    if (/\.qyplugin$/i.test(Library.fileName(uri))) { Plugins.install(uri).then(() => { this.toast('插件已导入'); this.route.push('Settings').catch((): void => {}); }).catch((e: Error) => this.toast(e.message)).finally(() => this.busy = false); return; }
+    if (/\.qyplugin$/i.test(Library.fileName(uri))) { Plugins.install(uri).then(() => { this.toast(appUiText('插件已导入', this.appUiLanguage)); this.route.push('Settings').catch((): void => {}); }).catch((e: Error) => this.toast(e.message)).finally(() => this.busy = false); return; }
     Library.persist(uri).then(async (persisted: boolean): Promise<void> => {
       // A temporary sharing grant may still work. Do not copy the source or
       // discard existing records when long-term authorization is unavailable.
       await this.importFiles([uri]);
-      if (!persisted) { this.toast('未取得长期访问权限，失效时请重新选择原文件'); }
+      if (!persisted) { this.toast(appUiText('未取得长期访问权限，失效时请重新选择原文件', this.appUiLanguage)); }
     }).catch((): void => {
       this.busy = false;
-      this.toast('无法导入，请重新选择原文件');
+      this.toast(appUiText('无法导入，请重新选择原文件', this.appUiLanguage));
     });
   }
   private currentBooks(): Book[] {
@@ -1714,7 +1734,7 @@ export struct IndexBody {
   private pageImportLine(folderPage: boolean): string {
     if (this.pageImportFinishing(folderPage)) { return '正在更新书架…'; }
     if (this.pageImportCancelPending(folderPage)) { return '正在停止，等待当前任务完成…'; }
-    if (this.pageImportTotal(folderPage) > 0) { return this.pageStatus(folderPage) || '导入中 · 已处理 ' + this.pageImportDone(folderPage) + ' / ' + this.pageImportTotal(folderPage); }
+    if (this.pageImportTotal(folderPage) > 0) { return this.pageStatus(folderPage) || shelfImportProgressText(this.pageImportDone(folderPage), this.pageImportTotal(folderPage), this.appUiLanguage || this.shelfUiLanguage); }
     return this.pageStatus(folderPage);
   }
   private pageCount(folderPage: boolean): number { return folderPage ? this.currentBooks().length : this.rootBookCount; }
@@ -1937,7 +1957,7 @@ export struct IndexBody {
         }
         if(root===this.sortScope()){this.sortMode=choice.previous;this.filter();}
       }
-      this.toast('排序未保存，请重试');
+      this.toast(appUiText('排序未保存，请重试', this.appUiLanguage));
     } finally {
       this.sortChanges.finish(choice); --this.pendingSortWrites; this.updateAutoSyncVisibility();
       if((refreshAfterFailure||refreshAfterWrite)&&this.foreground&&!this.disposed){this.reload();}
@@ -2016,13 +2036,18 @@ export struct IndexBody {
     else { this.sortSheet = false; }
   }
   private sortSheetAppearing(): void {
+    ++this.sortSheetEpoch;
     this.sortSheetNativeClosing=false;
     this.sortSheetNativeVisible = true;
   }
   private sortSheetWillDisappear():void{
-    this.sortSheetNativeClosing=true;
+    const epoch=this.sortSheetEpoch;
+    setTimeout(():void=>{
+      if(!this.disposed&&epoch===this.sortSheetEpoch&&this.sortSheetNativeVisible){this.sortSheetNativeClosing=true;}
+    },0);
   }
   private sortSheetDisappeared(): void {
+    ++this.sortSheetEpoch;
     // The native lifetime is authoritative. System Back/outside/drag
     // may deliver the terminal callback before the two-way binding update.
     // Do not retain the application scrim or gesture strip in that state.
@@ -2112,7 +2137,7 @@ export struct IndexBody {
         this.renameTarget = undefined;
         this.renameSheet = false;
         try { await this.reload(); }
-        catch (_) { this.toast('文件夹已重命名，列表刷新失败，请重试'); }
+        catch (_) { this.toast(appUiText('文件夹已重命名，列表刷新失败，请重试', this.appUiLanguage)); }
       } finally {
         this.renameBusy = false;
       }
@@ -2130,7 +2155,7 @@ export struct IndexBody {
       this.renameTarget = undefined;
       this.renameSheet = false;
       try { await this.reload(); }
-      catch (_) { this.toast('文件夹已重命名，列表刷新失败，请重试'); }
+      catch (_) { this.toast(appUiText('文件夹已重命名，列表刷新失败，请重试', this.appUiLanguage)); }
     } finally {
       this.renameBusy = false;
     }
@@ -2146,6 +2171,10 @@ export struct IndexBody {
   }
   private dissolveSummary(): string {
     const realCount: number = Math.max(0, this.dissolveFolderCount - this.dissolveGroupCount);
+    if ((this.appUiLanguage || this.shelfUiLanguage) === 'en') {
+      if(this.dissolveGroupCount===0){return 'Remove '+realCount+' folders and their exclusive shelf entries.';}
+      return 'Dissolve '+this.dissolveGroupCount+' book folders ('+this.dissolveBookCount+' books)'+(realCount>0?', and remove '+realCount+' physical folder entries':'')+'.';
+    }
     if(this.dissolveGroupCount===0){return '将移除 '+realCount+' 个文件夹及其独占书籍条目。';}
     let summary: string = '将解散 ' + this.dissolveGroupCount + ' 个书籍文件夹（共 ' + this.dissolveBookCount + ' 本书）';
     if (realCount > 0) { summary += '，并移除 ' + realCount + ' 个真实文件夹条目'; }
@@ -2203,7 +2232,7 @@ export struct IndexBody {
           const groupBookIdsToDelete: string[] = deleteGroupBooks ? this.groupMemberIds(groupIds) : [];
           // Dissolving a book folder returns its members to the shelf root unless the user opts in.
           if (!await this.saveGroups(removeGroupFolders(this.groups, groupIds), groupIds)) {
-            this.toast('文件夹未能解散，请重试');
+            this.toast(appUiText('文件夹未能解散，请重试', this.appUiLanguage));
             return;
           }
           for (const book of virtualFolders) { droppedSelection.push(book.id); }
@@ -2229,13 +2258,13 @@ export struct IndexBody {
         this.selected = this.selected.filter((id: string) => !droppedSelection.includes(id));
         if (this.selected.length === 0) { this.managing = false; }
         await this.reload();
-        if(failedRealFolders>0){this.toast('有 '+failedRealFolders+' 个文件夹移除失败，请重试');}
+        if(failedRealFolders>0){this.toast(appUiText('有 ', this.appUiLanguage)+failedRealFolders+' 个文件夹移除失败，请重试');}
         else if (virtualFolders.length > 0) {
           if (deleteGroupBooks) {
             if (failedGroupBooks > 0) {
-              this.toast('文件夹已解散，' + deletedGroupBooks + ' 本书已从书架删除，' + failedGroupBooks + ' 本删除失败');
+              this.toast(appUiText('文件夹已解散，', this.appUiLanguage) + deletedGroupBooks + ' 本书已从书架删除，' + failedGroupBooks + ' 本删除失败');
             } else {
-              this.toast('文件夹已解散，已从书架删除 ' + deletedGroupBooks + ' 本书（不删源文件）');
+              this.toast(appUiText('文件夹已解散，已从书架删除 ', this.appUiLanguage) + deletedGroupBooks + ' 本书（不删源文件）');
             }
           } else {
             this.toast(virtualFolders.length === 1 ? '文件夹已解散，书籍已回到书架' : '已解散 ' + virtualFolders.length + ' 个文件夹，书籍已回到书架');
@@ -2255,16 +2284,16 @@ export struct IndexBody {
     }
     if (realCount <= 0) { return groupFolderDeleteCopy(groupCount); }
     return {
-      title: '移除选中的 ' + (realCount + groupCount) + ' 个文件夹？',
-      message: '真实文件夹中的书籍条目将从书架移除；书籍文件夹会解散，里面的书回到书架。原文件、阅读进度、书签和笔记均保留。',
+      title: appUiText('移除选中的 ', this.appUiLanguage) + (realCount + groupCount) + ' 个文件夹？',
+      message: appUiText('真实文件夹中的书籍条目将从书架移除；书籍文件夹会解散，里面的书回到书架。原文件、阅读进度、书签和笔记均保留。', this.appUiLanguage),
       confirm: '移除文件夹'
     };
   }
   @Builder randomScopePanel() {
     Column({ space: 12 }) {
       Row() {
-        Text('随机阅读范围').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text).layoutWeight(1)
-        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('randomScopeClose').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).accessibilityText('关闭').enabled(!this.randomScopeSaving).onClick(() => { this.randomScopeSheet = false; })
+        Text(appUiText('随机阅读范围', this.appUiLanguage)).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.tv().text).layoutWeight(1)
+        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('randomScopeClose').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).accessibilityText(appUiText('关闭', this.appUiLanguage)).enabled(!this.randomScopeSaving).onClick(() => { this.randomScopeSheet = false; })
       }.width('100%')
       Scroll() {
         Column({ space: 8 }) {
@@ -2274,7 +2303,7 @@ export struct IndexBody {
               if (this.randomScopeAll) { AppIcon({ name: 'check', iconSize: 18, tone: 'accent' }) }
             }.width('100%').padding({ left: 12, right: 12 }).hitTestBehavior(HitTestMode.None)
           }.id('randomScopeAllBooks').width('100%').height(52).padding(0).borderRadius(14)
-            .backgroundColor(this.randomScopeAll ? this.tv().accentSoft : this.tv().surface)
+            .backgroundColor(this.randomScopeAll ? this.tv().accentSoft : this.shelfPanelField())
             .accessibilityText('\u5168\u90e8\u4e66\u7c4d').accessibilityDescription(this.randomScopeAll ? '\u5df2\u52fe\u9009' : '\u672a\u52fe\u9009')
             .enabled(!this.randomScopeSaving).onClick(() => { this.chooseRandomScope('all'); })
           // Keep state reads inside the keyed ForEach body. Primitive @Builder
@@ -2286,16 +2315,16 @@ export struct IndexBody {
                 if (!this.randomScopeAll && this.randomScopeDraft.includes(item.id)) { AppIcon({ name: 'check', iconSize: 18, tone: 'accent' }) }
               }.width('100%').padding({ left: 12, right: 12 }).hitTestBehavior(HitTestMode.None)
             }.id('randomScopeFolder_' + item.id).width('100%').height(52).padding(0).borderRadius(14)
-              .backgroundColor(!this.randomScopeAll && this.randomScopeDraft.includes(item.id) ? this.tv().accentSoft : this.tv().surface)
+              .backgroundColor(!this.randomScopeAll && this.randomScopeDraft.includes(item.id) ? this.tv().accentSoft : this.shelfPanelField())
               .accessibilityText(item.title).accessibilityDescription(!this.randomScopeAll && this.randomScopeDraft.includes(item.id) ? '\u5df2\u52fe\u9009' : '\u672a\u52fe\u9009')
               .enabled(!this.randomScopeSaving).onClick(() => { this.chooseRandomScope(item.id); })
           }, (item: RandomScopeOption): string => item.id)
         }.width('100%')
       }.layoutWeight(1).width('100%').scrollBar(BarState.Auto)
-      Button('确定').id('randomScopeConfirm').width('100%').height(48).fontSize(16)
+      Button(appUiText('确定', this.appUiLanguage)).id('randomScopeConfirm').width('100%').height(48).fontSize(16)
         .fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.randomScopeSaving && (this.randomScopeAll || this.randomScopeDraft.length > 0))
         .onClick(() => { this.saveRandomScope(); })
-    }.width('100%').height('100%').padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).backgroundColor(this.tv().bg)
+    }.width('100%').height('100%').padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).backgroundColor(this.shelfPanelSurface())
   }
   @Builder sheetActionGlyph(name: string) {
     Stack({ alignContent: Alignment.Center }) {
@@ -2307,31 +2336,31 @@ export struct IndexBody {
   @Builder sortPanel() {
     Scroll() {
     Column({ space: SHELF_SHEET_GAP }) {
-      Row() { Text(this.showingFolder() ? '书籍排序' : '书架排序').fontSize(18).fontColor(this.tv().text).layoutWeight(1); Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('shelfSortClose').accessibilityText('关闭排序').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).onClick(() => this.closeSort()) }.width('100%')
+      Row() { Text(this.showingFolder() ? appUiText('书籍排序', this.appUiLanguage) : appUiText('书架排序', this.appUiLanguage)).fontSize(18).fontColor(this.tv().text).layoutWeight(1); Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('shelfSortClose').accessibilityText(appUiText('关闭排序', this.appUiLanguage)).width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).onClick(() => this.closeSort()) }.width('100%')
       ForEach(['title', 'title-desc', 'recent', 'imported'], (mode: string) => {
-        Button(mode === 'title' ? '书名升序' : mode === 'title-desc' ? '书名降序' : mode === 'recent' ? '最近阅读' : '最近导入').id('shelfSort_' + mode).width('100%').height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.sortMode === mode ? this.tv().accent : this.tv().text).backgroundColor(this.sortMode === mode ? this.tv().accentSoft : this.tv().field).accessibilityDescription(this.sortMode === mode ? '已选中' : '未选中').onClick(() => this.chooseSort(mode))
+        Button(mode === 'title' ? appUiText('书名升序', this.appUiLanguage) : mode === 'title-desc' ? appUiText('书名降序', this.appUiLanguage) : mode === 'recent' ? appUiText('最近阅读', this.appUiLanguage) : appUiText('最近导入', this.appUiLanguage)).id('shelfSort_' + mode).width('100%').height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.sortMode === mode ? this.tv().accent : this.tv().text).backgroundColor(this.sortMode === mode ? this.tv().accentSoft : this.tv().field).accessibilityDescription(this.sortMode === mode ? appUiText('已选中', this.appUiLanguage) : appUiText('未选中', this.appUiLanguage)).onClick(() => this.chooseSort(mode))
       })
-    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.tv().bg)
+    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.shelfPanelSurface())
     }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
   }
   @Builder renamePanel() {
     Scroll() {
     Column({ space: SHELF_SHEET_GAP }) {
       Row() {
-        Text('重命名文件夹').fontSize(18).fontColor(this.tv().text).layoutWeight(1)
-        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('folderRenameClose').accessibilityText('关闭重命名').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.renameBusy).onClick(() => this.closeRename())
+        Text(appUiText('重命名文件夹', this.appUiLanguage)).fontSize(18).fontColor(this.tv().text).layoutWeight(1)
+        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('folderRenameClose').accessibilityText(appUiText('关闭重命名', this.appUiLanguage)).width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.renameBusy).onClick(() => this.closeRename())
       }.width('100%')
-      Text(this.renameHint()).fontSize(12).fontColor(this.tv().muted).width('100%')
+      Text(appUiText(this.renameHint(), this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).width('100%')
       TextInput({ text: this.renameValue, placeholder: this.renamePlaceholder() }).id('folderRenameInput').width('100%').height(SHELF_INPUT_HEIGHT).fontSize(15).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).borderRadius(SHELF_INSET_RADIUS).onChange((value: string) => {
         this.renameValue = value;
         if (this.renameError) { this.renameError = ''; }
       })
-      if (this.renameError) { Text(this.renameError).id('folderRenameError').width('100%').fontSize(12).fontColor(this.tv().dangerText) }
+      if (this.renameError) { Text(appUiText(this.renameError, this.appUiLanguage)).id('folderRenameError').width('100%').fontSize(12).fontColor(this.tv().dangerText) }
       Row({ space: SHELF_SHEET_GAP }) {
-        Button('取消').id('folderRenameCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.renameBusy).onClick(() => this.closeRename())
-        Button('保存').id('folderRenameSave').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.renameBusy).onClick(() => { this.saveRename(); })
+        Button(appUiText('取消', this.appUiLanguage)).id('folderRenameCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.renameBusy).onClick(() => this.closeRename())
+        Button(appUiText('保存', this.appUiLanguage)).id('folderRenameSave').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.renameBusy).onClick(() => { this.saveRename(); })
       }.width('100%')
-    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.tv().bg)
+    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.shelfPanelSurface())
     }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
   }
   @Builder deletePanel() {
@@ -2339,7 +2368,7 @@ export struct IndexBody {
     Column({ space: SHELF_SHEET_GAP }) {
       Row() {
         Text(this.deleteCopy().title).id('batchDeleteTitle').fontSize(18).fontColor(this.tv().text).layoutWeight(1)
-        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('batchDeleteClose').accessibilityText('关闭删除').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.deleteBusy).onClick(() => this.closeDeleteSheet())
+        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('batchDeleteClose').accessibilityText(appUiText('关闭删除', this.appUiLanguage)).width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.deleteBusy).onClick(() => this.closeDeleteSheet())
       }.width('100%')
       if (this.deleteCopy().message) { Text(this.deleteCopy().message).id('batchDeleteMessage').fontSize(13).fontColor(this.tv().dangerText).width('100%') }
       if (this.deleteCopy().localOption) {
@@ -2355,7 +2384,7 @@ export struct IndexBody {
           Column({ space: 2 }) {
             Text(this.deleteCopy().checkbox).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.deleteLocal ? this.tv().dangerText : this.tv().text)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        }.id('batchDeleteLocal').accessibilityText(this.deleteCopy().checkbox).accessibilityDescription(this.deleteLocal ? '已勾选' : '未勾选').width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.deleteLocal ? this.tv().dangerSoft : this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.deleteLocal ? this.tv().dangerSoft : this.tv().field) }, pressed: { .backgroundColor(this.tv().dangerSoft) } }).onClick(() => { if (!this.deleteBusy) { this.deleteLocal = !this.deleteLocal; } })
+        }.id('batchDeleteLocal').accessibilityText(this.deleteCopy().checkbox).accessibilityDescription(this.deleteLocal ? appUiText('已勾选', this.appUiLanguage) : appUiText('未勾选', this.appUiLanguage)).width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.deleteLocal ? this.tv().dangerSoft : this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.deleteLocal ? this.tv().dangerSoft : this.tv().field) }, pressed: { .backgroundColor(this.tv().dangerSoft) } }).onClick(() => { if (!this.deleteBusy) { this.deleteLocal = !this.deleteLocal; } })
       }
       if (this.deleteCopy().readingOption) {
         Row({ space: SHELF_CHIP_GAP }) {
@@ -2370,26 +2399,26 @@ export struct IndexBody {
           Column({ space: 2 }) {
             Text(this.deleteCopy().readingCheckbox).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.deleteReadingData ? this.tv().dangerText : this.tv().text)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        }.id('batchDeleteReadingData').accessibilityText(this.deleteCopy().readingCheckbox).accessibilityDescription(this.deleteReadingData ? '已勾选' : '未勾选').width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.deleteReadingData ? this.tv().dangerSoft : this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.deleteReadingData ? this.tv().dangerSoft : this.tv().field) }, pressed: { .backgroundColor(this.tv().dangerSoft) } }).onClick(() => { if (!this.deleteBusy) { this.deleteReadingData = !this.deleteReadingData; } })
+        }.id('batchDeleteReadingData').accessibilityText(this.deleteCopy().readingCheckbox).accessibilityDescription(this.deleteReadingData ? appUiText('已勾选', this.appUiLanguage) : appUiText('未勾选', this.appUiLanguage)).width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.deleteReadingData ? this.tv().dangerSoft : this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.deleteReadingData ? this.tv().dangerSoft : this.tv().field) }, pressed: { .backgroundColor(this.tv().dangerSoft) } }).onClick(() => { if (!this.deleteBusy) { this.deleteReadingData = !this.deleteReadingData; } })
       }
-      if (this.deleteBusy) { Row({ space: SHELF_CHIP_GAP }) { LoadingProgress().width(18).height(18).color(this.tv().accent); Text('正在删除…').fontSize(12).fontColor(this.tv().muted) }.width('100%') }
+      if (this.deleteBusy) { Row({ space: SHELF_CHIP_GAP }) { LoadingProgress().width(18).height(18).color(this.tv().accent); Text(appUiText('正在删除…', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted) }.width('100%') }
       if (this.deleteCopy().note) { Text(this.deleteCopy().note).id('batchDeleteNote').fontSize(12).fontColor(this.tv().muted).width('100%') }
       Row({ space: SHELF_SHEET_GAP }) {
-        Button('取消').id('batchDeleteCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.deleteBusy).onClick(() => this.closeDeleteSheet())
+        Button(appUiText('取消', this.appUiLanguage)).id('batchDeleteCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.deleteBusy).onClick(() => this.closeDeleteSheet())
         Button(this.deleteCopy().confirm).id('batchDeleteConfirm').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().danger).enabled(!this.deleteBusy).onClick(() => { this.confirmDelete(); })
       }.width('100%')
-    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.tv().bg)
+    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.shelfPanelSurface())
     }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
   }
   @Builder dissolvePanel() {
     Scroll() {
     Column({ space: SHELF_SHEET_GAP }) {
       Row() {
-        Text(this.dissolveGroupCount>0?'解散书籍文件夹':'移除文件夹').id('dissolveTitle').fontSize(18).fontColor(this.tv().text).layoutWeight(1)
-        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('dissolveClose').accessibilityText('关闭解散文件夹').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.dissolveBusy).onClick(() => { this.closeDissolveSheet(); })
+        Text(this.dissolveGroupCount>0?appUiText('解散书籍文件夹', this.appUiLanguage):appUiText('移除文件夹', this.appUiLanguage)).id('dissolveTitle').fontSize(18).fontColor(this.tv().text).layoutWeight(1)
+        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('dissolveClose').accessibilityText(appUiText('关闭解散文件夹', this.appUiLanguage)).width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.dissolveBusy).onClick(() => { this.closeDissolveSheet(); })
       }.width('100%')
       Text(this.dissolveSummary()).id('dissolveSummary').fontSize(13).fontColor(this.tv().muted).width('100%')
-      Text(this.dissolveClearReadingData?'原文件保留；实际移出的书籍的阅读数据将删除。':'原文件、阅读进度、书签和笔记均保留。').id('dissolveNote').fontSize(12).fontColor(this.tv().muted).width('100%')
+      Text(this.dissolveClearReadingData?appUiText('原文件保留；实际移出的书籍的阅读数据将删除。', this.appUiLanguage):appUiText('原文件、阅读进度、书签和笔记均保留。', this.appUiLanguage)).id('dissolveNote').fontSize(12).fontColor(this.tv().muted).width('100%')
       if(this.dissolveGroupCount>0){
       Row({ space: SHELF_CHIP_GAP }) {
         Stack({ alignContent: Alignment.Center }) {
@@ -2401,10 +2430,10 @@ export struct IndexBody {
           .border({ width: 1.5, color: this.dissolveDeleteBooks ? this.tv().danger : this.tv().muted })
           .shadow({ radius: 3, color: '#22000000', offsetY: 1 })
         Column({ space: 2 }) {
-          Text('同时从书架删除这些书籍').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.dissolveDeleteBooks ? this.tv().dangerText : this.tv().text)
-          Text('仅删除书架记录，不删除源文件').fontSize(12).fontColor(this.tv().muted)
+          Text(appUiText('同时从书架删除这些书籍', this.appUiLanguage)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.dissolveDeleteBooks ? this.tv().dangerText : this.tv().text)
+          Text(appUiText('仅删除书架记录，不删除源文件', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      }.id('dissolveDeleteBooks').accessibilityText('同时从书架删除这些书籍').accessibilityDescription(this.dissolveDeleteBooks ? '已勾选' : '未勾选').width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.dissolveDeleteBooks ? this.tv().dangerSoft : this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.dissolveDeleteBooks ? this.tv().dangerSoft : this.tv().field) }, pressed: { .backgroundColor(this.tv().dangerSoft) } }).onClick(() => { if (!this.dissolveBusy) { this.dissolveDeleteBooks = !this.dissolveDeleteBooks; if(!this.dissolveDeleteBooks&&this.dissolveGroupCount===this.dissolveFolderCount){this.dissolveClearReadingData=false;} } })
+      }.id('dissolveDeleteBooks').accessibilityText(appUiText('同时从书架删除这些书籍', this.appUiLanguage)).accessibilityDescription(this.dissolveDeleteBooks ? appUiText('已勾选', this.appUiLanguage) : appUiText('未勾选', this.appUiLanguage)).width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.dissolveDeleteBooks ? this.tv().dangerSoft : this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.dissolveDeleteBooks ? this.tv().dangerSoft : this.tv().field) }, pressed: { .backgroundColor(this.tv().dangerSoft) } }).onClick(() => { if (!this.dissolveBusy) { this.dissolveDeleteBooks = !this.dissolveDeleteBooks; if(!this.dissolveDeleteBooks&&this.dissolveGroupCount===this.dissolveFolderCount){this.dissolveClearReadingData=false;} } })
       }
       Row({ space: SHELF_CHIP_GAP }) {
           Stack({ alignContent: Alignment.Center }) {
@@ -2412,23 +2441,23 @@ export struct IndexBody {
           }.width(SHELF_SELECTION_DISC).height(SHELF_SELECTION_DISC).borderRadius(SHELF_SELECTION_DISC/2)
             .backgroundColor(this.dissolveClearReadingData?this.tv().danger:this.tv().surface)
             .border({width:1.5,color:this.dissolveClearReadingData?this.tv().danger:this.tv().muted})
-          Text('同时删除阅读进度、书签和笔记').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.dissolveClearReadingData?this.tv().dangerText:this.tv().text).layoutWeight(1)
-        }.id('dissolveClearReadingData').accessibilityText('同时删除阅读进度、书签和笔记').accessibilityDescription(this.dissolveClearReadingData?'已勾选':'未勾选').width('100%').constraintSize({minHeight:SHELF_MIN_TOUCH}).padding({left:12,right:12,top:6,bottom:6}).backgroundColor(this.dissolveClearReadingData?this.tv().dangerSoft:this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({normal:{.backgroundColor(this.dissolveClearReadingData?this.tv().dangerSoft:this.tv().field)},pressed:{.backgroundColor(this.tv().dangerSoft)}}).opacity(this.dissolveDeleteBooks||this.dissolveFolderCount>this.dissolveGroupCount?1:0.5).onClick(()=>{if(!this.dissolveBusy&&(this.dissolveDeleteBooks||this.dissolveFolderCount>this.dissolveGroupCount)){this.dissolveClearReadingData=!this.dissolveClearReadingData;}})
-      if(this.dissolveGroupCount>0){Text(this.dissolveDeleteBooks?'勾选后将移出其中的书籍。':'不勾选时，文件夹中的书籍会回到书架。').id('dissolveHint').fontSize(12).fontColor(this.tv().muted).width('100%').lineHeight(18)}
-      if(this.dissolveClearReadingData){Text('阅读数据删除后不可恢复。').fontSize(12).fontColor(this.tv().dangerText).width('100%')}
+          Text(appUiText('同时删除阅读进度、书签和笔记', this.appUiLanguage)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.dissolveClearReadingData?this.tv().dangerText:this.tv().text).layoutWeight(1)
+        }.id('dissolveClearReadingData').accessibilityText(appUiText('同时删除阅读进度、书签和笔记', this.appUiLanguage)).accessibilityDescription(this.dissolveClearReadingData?appUiText('已勾选', this.appUiLanguage):appUiText('未勾选', this.appUiLanguage)).width('100%').constraintSize({minHeight:SHELF_MIN_TOUCH}).padding({left:12,right:12,top:6,bottom:6}).backgroundColor(this.dissolveClearReadingData?this.tv().dangerSoft:this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({normal:{.backgroundColor(this.dissolveClearReadingData?this.tv().dangerSoft:this.tv().field)},pressed:{.backgroundColor(this.tv().dangerSoft)}}).opacity(this.dissolveDeleteBooks||this.dissolveFolderCount>this.dissolveGroupCount?1:0.5).onClick(()=>{if(!this.dissolveBusy&&(this.dissolveDeleteBooks||this.dissolveFolderCount>this.dissolveGroupCount)){this.dissolveClearReadingData=!this.dissolveClearReadingData;}})
+      if(this.dissolveGroupCount>0){Text(this.dissolveDeleteBooks?appUiText('勾选后将移出其中的书籍。', this.appUiLanguage):appUiText('不勾选时，文件夹中的书籍会回到书架。', this.appUiLanguage)).id('dissolveHint').fontSize(12).fontColor(this.tv().muted).width('100%').lineHeight(18)}
+      if(this.dissolveClearReadingData){Text(appUiText('阅读数据删除后不可恢复。', this.appUiLanguage)).fontSize(12).fontColor(this.tv().dangerText).width('100%')}
       Row({ space: SHELF_SHEET_GAP }) {
-        Button('取消').id('dissolveCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.dissolveBusy && !this.busy).onClick(() => { this.closeDissolveSheet(); })
-        Button(this.dissolveGroupCount>0?'解散文件夹':'移除文件夹').id('dissolveConfirm').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor((this.dissolveDeleteBooks||this.dissolveClearReadingData) ? this.tv().danger : this.tv().primary).enabled(!this.dissolveBusy && !this.busy).onClick(() => { this.confirmDissolveFolders(); })
+        Button(appUiText('取消', this.appUiLanguage)).id('dissolveCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.dissolveBusy && !this.busy).onClick(() => { this.closeDissolveSheet(); })
+        Button(this.dissolveGroupCount>0?appUiText('解散文件夹', this.appUiLanguage):appUiText('移除文件夹', this.appUiLanguage)).id('dissolveConfirm').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor((this.dissolveDeleteBooks||this.dissolveClearReadingData) ? this.tv().danger : this.tv().primary).enabled(!this.dissolveBusy && !this.busy).onClick(() => { this.confirmDissolveFolders(); })
       }.width('100%')
-    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.tv().bg)
+    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.shelfPanelSurface())
     }.width('100%').height(LayoutPolicy.wrapContent).align(Alignment.TopStart).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
   }
   @Builder groupPickerPage() {
     Column() {
       Row() {
-        Button('取消').id('groupCancel').width(64).height(SHELF_CONTROL_SIZE).fontSize(15).fontColor(this.tv().text).backgroundColor(Color.Transparent).borderRadius(0).enabled(!this.groupBusy).onClick(() => { this.closeGroupSheet(); })
+        Button(appUiText('取消', this.appUiLanguage)).id('groupCancel').width(64).height(SHELF_CONTROL_SIZE).fontSize(15).fontColor(this.tv().text).backgroundColor(Color.Transparent).borderRadius(0).enabled(!this.groupBusy).onClick(() => { this.closeGroupSheet(); })
         Text(this.groupMove().title).id('groupMoveTitle').fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text).textAlign(TextAlign.Center).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        Button('全选').id('groupSelectAll').width(64).height(SHELF_CONTROL_SIZE).fontSize(15).fontColor(this.tv().text).backgroundColor(Color.Transparent).borderRadius(0).enabled(!this.groupBusy && this.visibleBooks().length > 0).onClick(() => { this.selectAllInPicker(); })
+        Button(appUiText('全选', this.appUiLanguage)).id('groupSelectAll').width(64).height(SHELF_CONTROL_SIZE).fontSize(15).fontColor(this.tv().text).backgroundColor(Color.Transparent).borderRadius(0).enabled(!this.groupBusy && this.visibleBooks().length > 0).onClick(() => { this.selectAllInPicker(); })
       }.width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER, top: SHELF_HEADER_PADDING_Y, bottom: SHELF_HEADER_PADDING_Y }).alignItems(VerticalAlign.Center)
       if (this.groupMove().hint) {
         Text(this.groupMove().hint).id('groupMoveHint').fontSize(12).fontColor(this.tv().muted).width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER }).margin({ bottom: SHELF_CHIP_GAP })
@@ -2439,22 +2468,22 @@ export struct IndexBody {
       if (this.groupLoading) {
         Column({ space: 10 }) {
           LoadingProgress().width(24).height(24).color(this.tv().accent)
-          Text('正在整理文件夹…').fontSize(12).fontColor(this.tv().muted)
+          Text(appUiText('正在整理文件夹…', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else if (this.groupPreviewError) {
         Column({ space: SHELF_CHIP_GAP }) {
-          Text('文件夹暂时无法读取，请重试').fontSize(13).fontColor(this.tv().muted).textAlign(TextAlign.Center)
-          Button('重试').id('groupPreviewRetry').height(SHELF_CONTROL_SIZE).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).onClick(() => this.retryGroupPreviews())
+          Text(appUiText('文件夹暂时无法读取，请重试', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted).textAlign(TextAlign.Center)
+          Button(appUiText('重试', this.appUiLanguage)).id('groupPreviewRetry').height(SHELF_CONTROL_SIZE).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).onClick(() => this.retryGroupPreviews())
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
       } else {
         if (this.groups.length === 0) {
-          Text('还没有文件夹，点“新建文件夹”新建第一个文件夹').id('groupEmptyHint').fontSize(13).fontColor(this.tv().muted).width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER }).margin({ bottom: SHELF_SECTION_GAP })
+          Text(appUiText('还没有文件夹，点“新建文件夹”新建第一个文件夹', this.appUiLanguage)).id('groupEmptyHint').fontSize(13).fontColor(this.tv().muted).width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER }).margin({ bottom: SHELF_SECTION_GAP })
         }
         this.groupTargetGrid()
       }
       if (this.activeGroup && !this.groupLoading) {
         Row() {
-          Button('移出当前文件夹，放回书架').id('groupLeaveFolder').width('100%').height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.groupBusy).onClick(() => { this.removeSelectedFromCurrentGroup(); })
+          Button(appUiText('移出当前文件夹，放回书架', this.appUiLanguage)).id('groupLeaveFolder').width('100%').height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).enabled(!this.groupBusy).onClick(() => { this.removeSelectedFromCurrentGroup(); })
         }.width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER, bottom: 12 })
       }
     }.id('groupPickerPage').width('100%').height('100%').padding({ bottom: this.shelfBottomInset() }).backgroundColor(this.tv().bg).transition(settingsSectionTransition())
@@ -2464,18 +2493,18 @@ export struct IndexBody {
     Column({ space: SHELF_SHEET_GAP }) {
       Row() {
         Row().width(64).height(SHELF_CONTROL_SIZE).accessibilityLevel('no')
-        Text('新建文件夹').id('groupCreateTitle').fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text).textAlign(TextAlign.Center).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        Text(appUiText('新建文件夹', this.appUiLanguage)).id('groupCreateTitle').fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text).textAlign(TextAlign.Center).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         Row() {
-          Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('check') }.id('groupCreateConfirm').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.groupBusy && !this.busy).accessibilityText('确认新建文件夹').onClick(() => { this.createGroupFromSelection(); })
+          Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('check') }.id('groupCreateConfirm').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.groupBusy && !this.busy).accessibilityText(appUiText('确认新建文件夹', this.appUiLanguage)).onClick(() => { this.createGroupFromSelection(); })
         }.width(64).height(SHELF_CONTROL_SIZE).justifyContent(FlexAlign.End)
       }.width('100%').alignItems(VerticalAlign.Center)
-      Text('将已选的 ' + this.selectedBookRows().length + ' 本书移入新文件夹 · 每本书只属于一个文件夹' + (this.selectedFolderBooks().length > 0 ? '（文件夹将跳过 ' + this.selectedFolderBooks().length + ' 个）' : '')).id('groupCreateHint').fontSize(12).fontColor(this.tv().muted).width('100%').lineHeight(19)
-      TextInput({ text: this.groupName, placeholder: '文件夹名称（1～20 个字符）' }).id('groupNameInput').width('100%').height(SHELF_INPUT_HEIGHT).fontSize(15).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).borderRadius(SHELF_INSET_RADIUS).onChange((value: string) => {
+      Text(appUiText('将已选的 ', this.appUiLanguage) + this.selectedBookRows().length + appUiText(' 本书移入新文件夹 · 每本书只属于一个文件夹', this.appUiLanguage) + (this.selectedFolderBooks().length > 0 ? appUiText('（文件夹将跳过 ', this.appUiLanguage) + this.selectedFolderBooks().length + appUiText(' 个）', this.appUiLanguage) : '')).id('groupCreateHint').fontSize(12).fontColor(this.tv().muted).width('100%').lineHeight(19)
+      TextInput({ text: this.groupName, placeholder: appUiText('文件夹名称（1～20 个字符）', this.appUiLanguage) }).id('groupNameInput').width('100%').height(SHELF_INPUT_HEIGHT).fontSize(15).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).borderRadius(SHELF_INSET_RADIUS).onChange((value: string) => {
         this.groupName = value;
         if (this.groupError) { this.groupError = ''; }
       })
       if (this.groupError) { Text(this.groupError).id('groupNameError').width('100%').fontSize(12).fontColor(this.tv().dangerText) }
-    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.tv().bg)
+    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.shelfPanelSurface())
     }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
   }
   private onGroupPreviewsChanged(): void { this.groupPreviewSource.replace(this.groupPreviews); }
@@ -2490,7 +2519,7 @@ export struct IndexBody {
   @Builder groupPreviewCover(group: GroupPreviewRow) {
     Stack({ alignContent: Alignment.Center }) {
       if (group.covers.length === 0) {
-        Text('暂无图书').fontSize(12).fontColor(this.tv().muted)
+        Text(appUiText('暂无图书', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
       } else {
         Column({ space: 5 }) {
           ForEach([0, 1], (row: number) => {
@@ -2504,21 +2533,21 @@ export struct IndexBody {
           })
         }.padding(7).width('100%').height('100%')
       }
-    }.width('100%').aspectRatio(0.69).backgroundColor(group.covers.length === 0 ? this.tv().surfaceAlt : this.tv().surfaceAlt).border({ width: 1, color: this.tv().border }).borderRadius(6).clip(true)
+    }.width('100%').aspectRatio(0.69).backgroundColor(this.shelfFolderCard()).border({ width: 1, color: this.tv().border }).borderRadius(6).clip(true)
   }
   @Builder groupMoveCard(group: GroupPreviewRow) {
     Column({ space: 8 }) {
       this.groupPreviewCover(group)
       Text(group.name).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tv().text).lineHeight(22).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-    }.id('groupChoice_' + group.id).accessibilityText('移入文件夹 ' + group.name).width('100%').alignItems(HorizontalAlign.Start).borderRadius(12).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).enabled(!this.groupBusy).onClick(() => { this.assignExistingGroup(group.id); })
+    }.id('groupChoice_' + group.id).accessibilityText(appUiText('移入文件夹 ', this.appUiLanguage) + group.name).width('100%').alignItems(HorizontalAlign.Start).borderRadius(12).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).enabled(!this.groupBusy).onClick(() => { this.assignExistingGroup(group.id); })
   }
   @Builder groupAddCard() {
     Column({ space: 8 }) {
       Stack({ alignContent: Alignment.Center }) {
         AppIcon({ name: 'plus', iconSize: 22 })
-      }.width('100%').aspectRatio(0.69).backgroundColor(this.tv().surfaceAlt).border({ width: 1, color: this.tv().border }).borderRadius(6)
-      Text('新建文件夹').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tv().text).lineHeight(22).maxLines(1).width('100%')
-    }.id('groupCreateCard').width('100%').alignItems(HorizontalAlign.Start).borderRadius(12).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).enabled(!this.groupBusy).accessibilityText('新建文件夹').onClick(() => { this.beginGroupCreate(); })
+      }.width('100%').aspectRatio(0.69).backgroundColor(this.shelfFolderCard()).border({ width: 1, color: this.tv().border }).borderRadius(6)
+      Text(appUiText('新建文件夹', this.appUiLanguage)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tv().text).lineHeight(22).maxLines(1).width('100%')
+    }.id('groupCreateCard').width('100%').alignItems(HorizontalAlign.Start).borderRadius(12).stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).enabled(!this.groupBusy).accessibilityText(appUiText('新建文件夹', this.appUiLanguage)).onClick(() => { this.beginGroupCreate(); })
   }
   @Builder selectMark(book: Book) {
     Stack({ alignContent: Alignment.Center }) {
@@ -2535,10 +2564,10 @@ export struct IndexBody {
     Scroll() {
     Column({ space: SHELF_SHEET_GAP }) {
       Row() {
-        Text('导出书籍').fontSize(18).fontColor(this.tv().text).layoutWeight(1)
-        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('exportClose').accessibilityText('关闭导出').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.exportBusy && !this.exportPickerOpen).onClick(() => this.closeExportSheet())
+        Text(appUiText('导出书籍', this.appUiLanguage)).fontSize(18).fontColor(this.tv().text).layoutWeight(1)
+        Button({ type: ButtonType.Circle }) { this.sheetActionGlyph('x') }.id('exportClose').accessibilityText(appUiText('关闭导出', this.appUiLanguage)).width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).padding(0).backgroundColor(Color.Transparent).enabled(!this.exportBusy && !this.exportPickerOpen).onClick(() => this.closeExportSheet())
       }.width('100%')
-      Text('已选 ' + this.selectedBookRows().length + ' 本书' + (this.selectedFolderBooks().length > 0 ? '（文件夹不支持导出，将跳过 ' + this.selectedFolderBooks().length + ' 个）' : '') + ' · 有文字的书籍导出为 TXT').id('exportSummary').fontSize(12).fontColor(this.tv().muted).width('100%')
+      Text(appUiText('已选 ', this.appUiLanguage) + this.selectedBookRows().length + appUiText(' 本书', this.appUiLanguage) + (this.selectedFolderBooks().length > 0 ? appUiText('（文件夹不支持导出，将跳过 ', this.appUiLanguage) + this.selectedFolderBooks().length + appUiText(' 个）', this.appUiLanguage) : '') + appUiText(' · 有文字的书籍导出为 TXT', this.appUiLanguage)).id('exportSummary').fontSize(12).fontColor(this.tv().muted).width('100%')
       Row({ space: SHELF_CHIP_GAP }) {
         Stack({ alignContent: Alignment.Center }) {
           if (this.exportApplyRules) {
@@ -2549,35 +2578,35 @@ export struct IndexBody {
           .border({ width: 1.5, color: this.exportApplyRules ? this.tv().primary : this.tv().muted })
           .shadow({ radius: 3, color: '#22000000', offsetY: 1 })
         Column({ space: 2 }) {
-          Text('应用替换规则').fontSize(14).fontColor(this.tv().text).fontWeight(FontWeight.Medium)
-          Text('使用该书已启用的全局与本书替换规则').fontSize(12).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(appUiText('应用替换规则', this.appUiLanguage)).fontSize(14).fontColor(this.tv().text).fontWeight(FontWeight.Medium)
+          Text(appUiText('使用该书已启用的全局与本书替换规则', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      }.id('exportApplyRules').accessibilityText('应用替换规则').accessibilityDescription(this.exportApplyRules ? '已勾选' : '未勾选').width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.tv().field) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => { if (!this.exportBusy && !this.exportPickerOpen) { this.exportApplyRules = !this.exportApplyRules; } })
-      if (this.exportBusy || this.exportPickerOpen) { Row({ space: SHELF_CHIP_GAP }) { LoadingProgress().width(18).height(18).color(this.tv().accent); Text(this.exportPickerOpen ? '正在选择保存位置…' : '正在导出…').fontSize(12).fontColor(this.tv().muted) }.width('100%') }
+      }.id('exportApplyRules').accessibilityText(appUiText('应用替换规则', this.appUiLanguage)).accessibilityDescription(this.exportApplyRules ? appUiText('已勾选', this.appUiLanguage) : appUiText('未勾选', this.appUiLanguage)).width('100%').constraintSize({ minHeight: SHELF_MIN_TOUCH }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(this.tv().field).borderRadius(SHELF_INSET_RADIUS).stateStyles({ normal: { .backgroundColor(this.tv().field) }, pressed: { .backgroundColor(this.tv().accentSoft) } }).onClick(() => { if (!this.exportBusy && !this.exportPickerOpen) { this.exportApplyRules = !this.exportApplyRules; } })
+      if (this.exportBusy || this.exportPickerOpen) { Row({ space: SHELF_CHIP_GAP }) { LoadingProgress().width(18).height(18).color(this.tv().accent); Text(this.exportPickerOpen ? appUiText('正在选择保存位置…', this.appUiLanguage) : appUiText('正在导出…', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted) }.width('100%') }
       if (this.exportNote) { Text(this.exportNote).id('exportNote').fontSize(12).fontColor(this.tv().dangerText).width('100%') }
       Row({ space: SHELF_SHEET_GAP }) {
-        Button('取消').id('exportCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.exportBusy && !this.exportPickerOpen).onClick(() => this.closeExportSheet())
-        Button('导出').id('exportConfirm').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.exportBusy && !this.exportPickerOpen).onClick(() => { this.exportSelected(); })
+        Button(appUiText('取消', this.appUiLanguage)).id('exportCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.exportBusy && !this.exportPickerOpen).onClick(() => this.closeExportSheet())
+        Button(appUiText('导出', this.appUiLanguage)).id('exportConfirm').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.exportBusy && !this.exportPickerOpen).onClick(() => { this.exportSelected(); })
       }.width('100%')
-    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.tv().bg)
+    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.shelfPanelSurface())
     }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
   }
   private toast(message: string): void { this.getUIContext().getPromptAction().showToast({ message: message, duration: 2500 }); }
   @Builder importPanel() {
     Scroll() {
     Column({ space: SHELF_SHEET_GAP }) {
-      Text('导入').fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text).width('100%')
-      Text('已选择 ' + this.importSelectionCount + ' 个文件或文件夹').fontSize(13).fontColor(this.tv().muted).width('100%')
+      Text(appUiText('导入', this.appUiLanguage)).fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text).width('100%')
+      Text(appUiText('已选择 ', this.appUiLanguage) + this.importSelectionCount + appUiText(' 个文件或文件夹', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted).width('100%')
       Row({ space: 10 }) {
         Checkbox({ name: 'importDirectoryGroups' }).id('importDirectoryGroups').select(this.importGroups).selectedColor(this.tv().accent).onChange((value: boolean): void => { this.importGroups = value; })
-        Text('同时导入目录分组信息').fontSize(15).fontColor(this.tv().text).layoutWeight(1).constraintSize({ minHeight: SHELF_MIN_TOUCH }).onClick(() => { this.importGroups = !this.importGroups; })
+        Text(appUiText('同时导入目录分组信息', this.appUiLanguage)).fontSize(15).fontColor(this.tv().text).layoutWeight(1).constraintSize({ minHeight: SHELF_MIN_TOUCH }).onClick(() => { this.importGroups = !this.importGroups; })
       }.width('100%').constraintSize({ minHeight: SHELF_CONTROL_SIZE })
-      Text(this.importGroups ? '所选文件夹保留同名分组；单独选择的书籍按原目录名放入同名文件夹。' : '新导入书籍直接放入书架；已有分组不变。').fontSize(12).fontColor(this.tv().muted).lineHeight(19).width('100%')
+      Text(this.importGroups ? appUiText('所选文件夹保留同名分组；单独选择的书籍按原目录名放入同名文件夹。', this.appUiLanguage) : appUiText('新导入书籍直接放入书架；已有分组不变。', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).lineHeight(19).width('100%')
       Row({ space: SHELF_SHEET_GAP }) {
-        Button('取消').id('importSelectionCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).onClick(() => { this.cancelImportSelection(); })
-        Button('导入').id('importSelectionConfirm').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.busy && this.importSelectionCount > 0).onClick(() => { this.confirmImportSelection(); })
+        Button(appUiText('取消', this.appUiLanguage)).id('importSelectionCancel').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).onClick(() => { this.cancelImportSelection(); })
+        Button(appUiText('导入', this.appUiLanguage)).id('importSelectionConfirm').layoutWeight(1).height(SHELF_CTA_HEIGHT).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).enabled(!this.busy && this.importSelectionCount > 0).onClick(() => { this.confirmImportSelection(); })
       }.width('100%')
-    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.tv().bg)
+    }.padding({ left: SHELF_SHEET_PADDING, right: SHELF_SHEET_PADDING, top: SHELF_SHEET_PADDING, bottom: SHELF_SHEET_PADDING_BOTTOM }).width('100%').backgroundColor(this.shelfPanelSurface())
     }.width('100%').height(LayoutPolicy.wrapContent).align(Alignment.TopStart).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
   }
   private cancelImportSelection(): void { this.importSheet = false; this.importSources = []; this.importSelectionCount = 0; }
@@ -2599,9 +2628,9 @@ export struct IndexBody {
       if(this.disposed)return;
       const sources=selected.sources,failed=selected.failed;
       if (!sources.length) { this.toast(failed > 0 ? '无法读取所选位置，请检查授权或文件类型' : '请选择电子书或书籍文件夹'); return; }
-      if (failed > 0) { this.toast('有 ' + failed + ' 个项目无法读取，已保留其余选择'); }
+      if (failed > 0) { this.toast(appUiText('有 ', this.appUiLanguage) + failed + ' 个项目无法读取，已保留其余选择'); }
       this.importSources = sources; this.importSelectionCount = sources.length; this.importGroups = false; this.importSheet = true;
-    } catch (_) { this.toast('无法读取所选位置，请检查授权或重新选择'); }
+    } catch (_) { this.toast(appUiText('无法读取所选位置，请检查授权或重新选择', this.appUiLanguage)); }
     finally { this.pickerOpen = false; this.updateAutoSyncVisibility(); }
   }
   private requestImportCancel(): void {
@@ -2624,7 +2653,7 @@ export struct IndexBody {
           if(this.cancelled||this.disposed){break;}
           const source=chunk[index];
           try{
-            if(!permissions[index]){this.toast('未取得长期访问权限；失效时请重新选择原文件');}
+            if(!permissions[index]){this.toast(appUiText('未取得长期访问权限；失效时请重新选择原文件', this.appUiLanguage));}
             if(source.directory){
               const scans=new ShelfImportControl();this.importControl=scans;
               try{for(const uri of await BookTasks.folder(source.uri,scans)){if(this.cancelled||this.disposed){break;}plan.push(importBookPlan(uri,source.uri));}}
@@ -2633,10 +2662,10 @@ export struct IndexBody {
           }catch(_){if(!this.cancelled&&!this.disposed){failed++;}}
         }
       }
-      if (failed > 0) { this.toast('有 ' + failed + ' 个所选位置无法读取，其他书籍仍可导入'); }
+      if (failed > 0) { this.toast(appUiText('有 ', this.appUiLanguage) + failed + ' 个所选位置无法读取，其他书籍仍可导入'); }
       if(this.disposed)return;
       await this.importPlan(uniqueImportPlan(plan), grouped);
-    } catch (_) { this.toast('无法整理所选书籍，请检查目录权限'); }
+    } catch (_) { this.toast(appUiText('无法整理所选书籍，请检查目录权限', this.appUiLanguage)); }
     finally { this.busy = false; this.status = ''; this.importProgressActive = false; this.importCancelPending = false; this.importProgressFinishing = false; }
   }
   private async importPlan(plan: ShelfImportBook[], grouped: boolean): Promise<void> {
@@ -2662,7 +2691,7 @@ export struct IndexBody {
       if(!pendingIds.length){return;}
       const existing=nextGroups.find((group:BookGroup):boolean=>group.name.toLowerCase()===pendingName.toLowerCase());
       if(existing){nextGroups=assignToGroup(nextGroups,existing.id,groupBookIds(nextGroups,existing.id).concat(pendingIds));groupsChanged=true;}
-      else{const check=checkGroupName(pendingName,nextGroups);if(check.valid){nextGroups=createBookGroup(nextGroups,check.name,pendingIds);groupsChanged=true;}else{this.toast('原目录名无法建立分组，书籍已保留在书架');}}
+      else{const check=checkGroupName(pendingName,nextGroups);if(check.valid){nextGroups=createBookGroup(nextGroups,check.name,pendingIds);groupsChanged=true;}else{this.toast(appUiText('原目录名无法建立分组，书籍已保留在书架', this.appUiLanguage));}}
       pendingName='';pendingIds=[];
     };
     // Snapshot only committed rows; reuse the existing sorted/filtered shelf projection.
@@ -2730,7 +2759,7 @@ export struct IndexBody {
         }
         if(this.cancelled||this.disposed){break;}
         if(this.importReaderRequest){requested=this.importReaderRequest;this.importReaderRequest=undefined;}
-        if(!canOpen){this.toast('当前导入未完成，请稍后打开');}
+        if(!canOpen){this.toast(appUiText('当前导入未完成，请稍后打开', this.appUiLanguage));}
         this.importPausedForReader=canOpen;
         if(canOpen){this.status='导入已暂停';}
         try{
@@ -2761,7 +2790,7 @@ export struct IndexBody {
         this.importCancelPending = false; this.importProgressFinishing = false;
       }
       console.info('R3IMPORT completed count=' + plan.length + ' imported=' + (success-updated-existing) + ' updated=' + updated + ' verifiedExisting=' + existing + ' skipped=' + skipped + ' failed=' + failed + ' elapsedMs=' + (Date.now() - start));
-      this.toast((this.cancelled ? '已停止 · ' : '') + '已处理 ' + (success+skipped) + ' 本' + (skipped?'，未变化 '+skipped+' 本':'') + (failed || error ? '，' + (failed ? '失败 ' + failed + ' 本：' : '') + error : ''));
+      this.toast(shelfImportResultText(this.cancelled,success,skipped,failed,error,this.appUiLanguage || this.shelfUiLanguage));
     }
   }
   private async importFiles(files: string[], rootUri: string = ''): Promise<void> {
@@ -2824,7 +2853,7 @@ export struct IndexBody {
     if (this.syncJobs.has(root)) { return; } this.stoppedRoots.delete(root);
     const job = this.scanQuietly(root); this.syncJobs.set(root, job); this.updateAutoSyncVisibility();
     try { await job; }
-    catch (_) { if (this.foreground && this.activeRoot === root) { this.toast('文件夹暂时不可用，请重新连接原位置；阅读记录会保留'); } }
+    catch (_) { if (this.foreground && this.activeRoot === root) { this.toast(appUiText('文件夹暂时不可用，请重新连接原位置；阅读记录会保留', this.appUiLanguage)); } }
     finally { this.syncJobs.delete(root); this.updateAutoSyncVisibility(); }
   }
   private async stopSync(root: string): Promise<void> {
@@ -2843,8 +2872,8 @@ export struct IndexBody {
       return;
     }
     if(this.importProgressActive&&!this.importPausedForReader){
-      if(this.importProgressFinishing||this.importCancelPending||this.importProgressTotal===0){this.toast('请等待当前导入结束');return;}
-      this.importReaderRequest=book;this.toast('正在完成当前书籍，随后打开阅读');return;
+      if(this.importProgressFinishing||this.importCancelPending||this.importProgressTotal===0){this.toast(appUiText('请等待当前导入结束', this.appUiLanguage));return;}
+      this.importReaderRequest=book;this.toast(appUiText('正在完成当前书籍，随后打开阅读', this.appUiLanguage));return;
     }
     this.openingReader = true; this.updateAutoSyncVisibility();this.syncControls?.forEach((control:ShelfImportControl):void=>control.cancel());
     const previous = Library.current;
@@ -2856,7 +2885,7 @@ export struct IndexBody {
       this.openingReader = false; this.updateAutoSyncVisibility();
       if(this.pendingShelfActivation>=0){this.finishShelfActivation(this.hostGeneration);}
       this.importResume?.();
-      if (this.foreground) { this.toast('暂时无法打开书籍，请重试'); }
+      if (this.foreground) { this.toast(appUiText('暂时无法打开书籍，请重试', this.appUiLanguage)); }
     };
     try {
       const scope=this.activeGroup?groupFolderUri(this.activeGroup):this.activeRoot;
@@ -2897,7 +2926,7 @@ export struct IndexBody {
       this.randomScopeAll = scope.all;
       this.randomScopeDraft = scope.ids.filter((id: string): boolean => options.some((row: RandomScopeOption): boolean => row.id === id));
       this.randomScopeSheet = true;
-    } catch (_) { if (host === this.hostGeneration && this.foreground) { this.toast('随机阅读范围读取失败，请重试'); } }
+    } catch (_) { if (host === this.hostGeneration && this.foreground) { this.toast(appUiText('随机阅读范围读取失败，请重试', this.appUiLanguage)); } }
     finally { this.randomActionBusy = false; }
   }
   private chooseRandomScope(id: string): void {
@@ -2913,7 +2942,7 @@ export struct IndexBody {
     try {
       await Library.saveSettingsPreference(SHELF_RANDOM_SCOPE_KEY, encodeRandomReadingScope(this.randomScopeAll, this.randomScopeDraft));
       this.randomScopeSheet = false;
-    } catch (_) { this.toast('随机阅读范围未保存，请重试'); }
+    } catch (_) { this.toast(appUiText('随机阅读范围未保存，请重试', this.appUiLanguage)); }
     finally { this.randomScopeSaving = false; }
   }
   private async randomReadingIds(scope: RandomReadingScope, active: () => boolean): Promise<string[]> {
@@ -2956,16 +2985,16 @@ export struct IndexBody {
       const ids = await this.randomReadingIds(scope, active);
       if (!active()) { return; }
       const selected = chooseRandomReadingId(ids, this.lastRandomReadId);
-      if (!selected) { this.toast('所选范围暂无可读书籍，长按重新选择'); return; }
+      if (!selected) { this.toast(appUiText('所选范围暂无可读书籍，长按重新选择', this.appUiLanguage)); return; }
       const book = await Library.find(selected, true);
       if (!active()) { return; }
       if (book && !book.folderUri) { this.lastRandomReadId = selected; this.open(book); }
-      else { this.toast('书籍暂时无法读取，请重试'); }
-    } catch (_) { if (active()) { this.toast('随机阅读暂时不可用，请重试'); } }
+      else { this.toast(appUiText('书籍暂时无法读取，请重试', this.appUiLanguage)); }
+    } catch (_) { if (active()) { this.toast(appUiText('随机阅读暂时不可用，请重试', this.appUiLanguage)); } }
     finally { this.randomActionBusy = false; }
   }
   private openRecent(): void {
-    if (!this.recent.length) { this.toast('还没有最近阅读'); return; }
+    if (!this.recent.length) { this.toast(appUiText('还没有最近阅读', this.appUiLanguage)); return; }
     this.open(this.recent[0]);
   }
   private openReadingAction(): void {
@@ -2974,7 +3003,7 @@ export struct IndexBody {
   }
   private openListeningAction(): void {
     if (!this.foreground || !this.route.active() || this.openingReader || this.folderMotion !== 'idle') { return; }
-    if(this.importProgressActive){this.toast('请等待导入结束后打开听书');return;}
+    if(this.importProgressActive){this.toast(appUiText('请等待导入结束后打开听书', this.appUiLanguage));return;}
     const session = Speech.sessionBook();
     if (!session || !shelfUsesListeningAction(Speech.activeBookId, session.id)) {
       this.syncReadingAction(); return;
@@ -2983,7 +3012,7 @@ export struct IndexBody {
     const routeFailed = (): void => {
       this.openingReader = false; this.updateAutoSyncVisibility();
       if(this.pendingShelfActivation>=0){this.finishShelfActivation(this.hostGeneration);}
-      if (this.foreground) { this.toast('暂时无法打开听书，请重试'); }
+      if (this.foreground) { this.toast(appUiText('暂时无法打开听书，请重试', this.appUiLanguage)); }
     };
     try {
       const anchor = JSON.stringify({ id: session.id, chapter: session.chapter, paragraph: session.paragraph,
@@ -3010,9 +3039,9 @@ export struct IndexBody {
   }
   private deleteCopy(): BatchDeleteCopy {
     const realCount=this.deleteFolderTargets.filter((book:Book):boolean=>!groupFolderIdFromUri(book.folderUri)).length;
-    const copy: BatchDeleteCopy = batchDeleteCopy(this.deleteBookTargets.length, this.deleteFolderTargets.length, this.deleteLocal, this.deleteReadingData,realCount);
+    const copy: BatchDeleteCopy = batchDeleteCopy(this.deleteBookTargets.length, this.deleteFolderTargets.length, this.deleteLocal, this.deleteReadingData,realCount, this.appUiLanguage || this.shelfUiLanguage);
     if (this.deleteFolderTargets.some((book: Book) => groupFolderIdFromUri(book.folderUri).length > 0)) {
-      copy.note = '书籍文件夹会解散，书籍回到书架。阅读数据选项仅适用于实际移出书架的书籍；本地文件选项仅适用于直接选中的书籍。';
+      copy.note = (this.appUiLanguage || this.shelfUiLanguage) === 'en' ? 'Book folders are dissolved and books return to the shelf. Reading data options apply only to books actually removed; local file options apply only to directly selected books.' : '书籍文件夹会解散，书籍回到书架。阅读数据选项仅适用于实际移出书架的书籍；本地文件选项仅适用于直接选中的书籍。';
     }
     return copy;
   }
@@ -3213,7 +3242,7 @@ export struct IndexBody {
       this.busy = false;
     }
     this.deleteSheet = false;
-    this.toast(deleteResultMessage(removed, failedLocal, failedRemove) + (failedLocal > 0 ? '；系统未授予删除权限或原文件已变化，已保留书架记录' : ''));
+    this.toast(deleteResultMessage(removed, failedLocal, failedRemove, this.appUiLanguage || this.shelfUiLanguage) + (failedLocal > 0 ? ((this.appUiLanguage || this.shelfUiLanguage) === 'en' ? '; system deletion permission was unavailable or the original file changed; shelf records kept' : '；系统未授予删除权限或原文件已变化，已保留书架记录') : ''));
     if (!folderChanged && removedIds.length > 0) {
       this.reload().catch((_error: Error): void => {});
     }
@@ -3253,7 +3282,7 @@ export struct IndexBody {
     this.groupPreviews = [];
   }
   private groupMove(): GroupMoveCopy {
-    return moveGroupCopy(this.selectedBookRows().length, this.selectedFolderBooks().length);
+    return moveGroupCopy(this.selectedBookRows().length, this.selectedFolderBooks().length, this.appUiLanguage || this.shelfUiLanguage);
   }
   private async loadGroupPreviews(generation: number): Promise<void> {
     let previews: GroupPreviewRow[] = []; let failed = false;
@@ -3330,7 +3359,7 @@ export struct IndexBody {
       this.managing = false;
       this.selected = [];
       await this.reload();
-      this.toast('已移入文件夹「' + check.name + '」');
+      this.toast(appUiText('已移入文件夹「', this.appUiLanguage) + check.name + '」');
     } finally {
       this.groupBusy = false;
     }
@@ -3357,7 +3386,7 @@ export struct IndexBody {
       this.managing = false;
       this.selected = [];
       await this.reload();
-      this.toast('已移入文件夹「' + name + '」');
+      this.toast(appUiText('已移入文件夹「', this.appUiLanguage) + name + '」');
     } finally {
       this.groupBusy = false;
     }
@@ -3381,7 +3410,7 @@ export struct IndexBody {
       this.managing = false;
       this.selected = [];
       await this.reload();
-      this.toast('已移出文件夹，放回书架');
+      this.toast(appUiText('已移出文件夹，放回书架', this.appUiLanguage));
     } finally {
       this.groupBusy = false;
     }
@@ -3391,11 +3420,11 @@ export struct IndexBody {
     if (!this.activeGroup || this.busy || this.groupBusy) { return; }
     const selectedIds: string[] = this.selectedBookRows().map((book: Book): string => book.id);
     if (!selectedIds.length) { return; }
-    if (!await this.saveGroups(removeFromGroups(this.groups, selectedIds))) { this.toast('未能移出文件夹，请重试'); return; }
+    if (!await this.saveGroups(removeFromGroups(this.groups, selectedIds))) { this.toast(appUiText('未能移出文件夹，请重试', this.appUiLanguage)); return; }
     this.managing = false;
     this.selected = [];
     await this.reload();
-    this.toast('已移出文件夹，放回书架');
+    this.toast(appUiText('已移出文件夹，放回书架', this.appUiLanguage));
   }
   private openExportSheet(): void {
     if (!this.selectedBookRows().length || this.busy || this.exportBusy) { return; }
@@ -3469,7 +3498,7 @@ export struct IndexBody {
         } catch (_) { failed++; }
       }
       this.exportSheet = false;
-      this.toast(exportResultMessage(exported, failed, exportLocationLabel(uris)));
+      this.toast(exportResultMessage(exported, failed, exportLocationLabel(uris), this.appUiLanguage || this.shelfUiLanguage));
       if (exported > 0) {
         this.managing = false;
         this.selected = [];
@@ -3485,7 +3514,7 @@ export struct IndexBody {
   private async shareSelected(): Promise<void> {
     if (this.shareBusy || this.busy) { return; }
     const books = this.selectedBookRows();
-    if (!books.length) { this.toast('所选项目没有可分享的书籍文件'); return; }
+    if (!books.length) { this.toast(appUiText('所选项目没有可分享的书籍文件', this.appUiLanguage)); return; }
     this.shareBusy = true;
     try {
       const records: systemShare.SharedRecord[] = [];
@@ -3501,13 +3530,13 @@ export struct IndexBody {
         } catch (_) {}
         records.push({ utd: uniformTypeDescriptor.UniformDataType.FILE, uri: shareUri, title: book.title || '未命名' });
       }
-      if (!records.length) { this.toast('所选项目没有可分享的书籍文件'); return; }
+      if (!records.length) { this.toast(appUiText('所选项目没有可分享的书籍文件', this.appUiLanguage)); return; }
       const data = new systemShare.SharedData(records[0]);
       for (let index = 1; index < records.length; index++) { data.addRecord(records[index]); }
       const controller = new systemShare.ShareController(data);
       await controller.show(this.context(), { selectionMode: records.length > 1 ? systemShare.SelectionMode.BATCH : systemShare.SelectionMode.SINGLE });
     } catch (_) {
-      this.toast('暂时无法调起系统分享，请重试');
+      this.toast(appUiText('暂时无法调起系统分享，请重试', this.appUiLanguage));
     } finally {
       this.shareBusy = false;
     }
@@ -3563,17 +3592,17 @@ export struct IndexBody {
   }
   @Builder menu() {
     Menu() {
-      MenuItem({ content: '排序' }).id('shelfSort').onClick(() => this.requestRootSort())
-      MenuItem({ content: '导入' }).id('shelfImport').enabled(!this.busy && this.ready).onClick(() => this.pick())
-      MenuItem({ content: shelfManageLabel(this.managing) }).id('shelfManage').enabled(!this.busy).onClick(() => { if (this.managing) { this.endManage(); } else { this.changeManagement(true, []); } })
-      MenuItem({ content: '阅读记录' }).id('shelfReadingRecords').onClick(() => this.requestShelfMenuPage('ReadingRecords'))
-      MenuItem({ content: '个人设置' }).onClick(() => this.requestShelfMenuPage('Settings'))
+      MenuItem({ content: appUiText('排序', this.appUiLanguage) }).id('shelfSort').onClick(() => this.requestRootSort())
+      MenuItem({ content: appUiText('导入', this.appUiLanguage) }).id('shelfImport').enabled(!this.busy && this.ready).onClick(() => this.pick())
+      MenuItem({ content: shelfManageLabel(this.managing, this.appUiLanguage || this.shelfUiLanguage) }).id('shelfManage').enabled(!this.busy).onClick(() => { if (this.managing) { this.endManage(); } else { this.changeManagement(true, []); } })
+      MenuItem({ content: appUiText('阅读记录', this.appUiLanguage) }).id('shelfReadingRecords').onClick(() => this.requestShelfMenuPage('ReadingRecords'))
+      MenuItem({ content: appUiText('个人设置', this.appUiLanguage) }).onClick(() => this.requestShelfMenuPage('Settings'))
     }.fontColor(this.tv().text).backgroundColor(this.tv().surface)
   }
   @Builder bookMenu(book: Book) {
     Menu() {
-      MenuItem({ content: book.folderUri ? '打开文件夹' : '开始阅读' }).onClick(() => this.open(book))
-      MenuItem({ content: book.folderUri ? (groupFolderIdFromUri(book.folderUri) ? '解散文件夹' : '删除文件夹') : '删除' }).onClick(() => this.remove(book))
+      MenuItem({ content: book.folderUri ? appUiText('打开文件夹', this.appUiLanguage) : appUiText('开始阅读', this.appUiLanguage) }).onClick(() => this.open(book))
+      MenuItem({ content: book.folderUri ? (groupFolderIdFromUri(book.folderUri) ? appUiText('解散文件夹', this.appUiLanguage) : appUiText('删除文件夹', this.appUiLanguage)) : appUiText('删除', this.appUiLanguage) }).onClick(() => this.remove(book))
     }.fontColor(this.tv().text).backgroundColor(this.tv().surface)
   }
   @Builder readingDock() {
@@ -3586,7 +3615,7 @@ export struct IndexBody {
             .backgroundColor(this.tv().surface).border({ width: 0.5, color: this.tv().border }).borderRadius(SHELF_DOCK_VISUAL_DISC / 2)
             .shadow({ radius: 10, color: this.tv().dark ? '#66000000' : '#2b1f2b23', offsetY: 3 }).hitTestBehavior(HitTestMode.None)
         }.id('shelfRandomReading').width(SHELF_DOCK_CIRCLE_SIZE).height(SHELF_DOCK_CIRCLE_SIZE)
-          .padding(0).backgroundColor(Color.Transparent).accessibilityText('随机阅读').accessibilityDescription('长按选择文件夹范围')
+          .padding(0).backgroundColor(Color.Transparent).accessibilityText(appUiText('随机阅读', this.appUiLanguage)).accessibilityDescription(appUiText('长按选择文件夹范围', this.appUiLanguage))
           .onClick(() => { this.openRandomReading(); })
           .gesture(LongPressGesture({ repeat: false, duration: 500 }).onAction(() => { this.openRandomScope(); }))
       }
@@ -3640,7 +3669,7 @@ export struct IndexBody {
           })
         }.layoutWeight(1).width('100%')
       })
-    }.padding(7).width('100%').height('100%').backgroundColor(this.tv().surfaceAlt).border({ width: 1, color: this.tv().border }).borderRadius(6)
+    }.padding(7).width('100%').height('100%').backgroundColor(this.shelfFolderCard()).border({ width: 1, color: this.tv().border }).borderRadius(6)
   }
   @Builder shelfMiniCover(book: Book) {
     FolderCoverImage({book:book,coverBackground:this.tv().field,mini:true,frames:this.rootFrames})
@@ -3680,12 +3709,12 @@ export struct IndexBody {
           Text(book.title).id('bookTitle_' + book.id).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text).lineHeight(22).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).wordBreak(WordBreak.BREAK_ALL).width('100%')
         }.id('bookTitleFrame_' + book.id).height(44).width('100%').justifyContent(FlexAlign.Center)
         if (!book.folderUri && !isComicFormat(book.format) && shelfModeShowsAuthor(this.shelfType) && book.author) {
-          Text('作者：' + book.author).id('bookAuthor_' + book.id).fontSize(12).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          Text(appUiText('作者：', this.appUiLanguage) + book.author).id('bookAuthor_' + book.id).fontSize(12).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }
         if (!book.folderUri) {
           Text((folderPage?this.folderProgressRows:this.rootProgressRows).get(book.id)||this.shelfProgressText(book)).id('bookProgress_' + book.id).fontSize(12).fontColor(this.tv().muted).maxLines(1).width('100%')
         } else {
-          Text(book.bookCount > 0 ? '文件夹 · ' + book.bookCount + ' 本' : '文件夹').id('bookProgress_' + book.id).fontSize(12).fontColor(this.tv().muted).maxLines(1).width('100%')
+          Text(book.bookCount > 0 ? appUiText('文件夹 · ', this.appUiLanguage) + book.bookCount + appUiText(' 本', this.appUiLanguage, book.bookCount) : appUiText('文件夹', this.appUiLanguage)).id('bookProgress_' + book.id).fontSize(12).fontColor(this.tv().muted).maxLines(1).width('100%')
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Center)
     }.id('book_' + book.id).width('100%').padding({ left: 12, right: 12, top: SHELF_LIST_ROW_PADDING_Y, bottom: SHELF_LIST_ROW_PADDING_Y })
@@ -3702,7 +3731,7 @@ export struct IndexBody {
         Column() {
           Text(book.title).id('bookTitle_' + book.id).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text).lineHeight(22).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).wordBreak(WordBreak.BREAK_ALL).width('100%')
         }.id('bookTitleFrame_' + book.id).height(44).width('100%').justifyContent(FlexAlign.Center)
-        Text(book.bookCount > 0 ? '文件夹 · ' + book.bookCount + ' 本' : '文件夹').id('bookProgress_' + book.id).fontSize(12).fontColor(this.tv().muted).maxLines(1).width('100%')
+        Text(book.bookCount > 0 ? appUiText('文件夹 · ', this.appUiLanguage) + book.bookCount + appUiText(' 本', this.appUiLanguage) : appUiText('文件夹', this.appUiLanguage)).id('bookProgress_' + book.id).fontSize(12).fontColor(this.tv().muted).maxLines(1).width('100%')
       }.layoutWeight(1).alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Center)
     }.id('book_' + book.id).width('100%').padding({ left: 12, right: 12, top: SHELF_LIST_ROW_PADDING_Y, bottom: SHELF_LIST_ROW_PADDING_Y })
       .backgroundColor(this.pageManaging(folderPage) && this.selected.includes(book.id) ? this.tv().accentSoft : this.tv().surface).borderRadius(SHELF_CARD_RADIUS)
@@ -3766,7 +3795,7 @@ export struct IndexBody {
         LoadingProgress().width(14).height(14).color(this.tv().accent)
       }
       Column({ space: 6 }) {
-        Text(this.pageImportActive(folderPage) ? this.pageImportLine(folderPage) : this.pageStatus(folderPage))
+        Text(appUiText(this.pageImportActive(folderPage) ? this.pageImportLine(folderPage) : this.pageStatus(folderPage), this.appUiLanguage))
           .id('shelfImportStatusText').fontSize(12).fontColor(this.tv().text).maxLines(2).width('100%')
         if (this.pageImportActive(folderPage) && this.pageImportTotal(folderPage) > 0 && !this.pageImportFinishing(folderPage)) {
           Progress({ value: this.pageImportDone(folderPage), total: this.pageImportTotal(folderPage), type: ProgressType.Linear })
@@ -3774,7 +3803,7 @@ export struct IndexBody {
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (this.pageImportActive(folderPage) && !this.pageImportFinishing(folderPage)) {
-        Button(this.pageImportCancelPending(folderPage) ? '正在停止' : '取消').id('shelfImportCancel').height(44)
+        Button(this.pageImportCancelPending(folderPage) ? appUiText('正在停止', this.appUiLanguage) : appUiText('取消', this.appUiLanguage)).id('shelfImportCancel').height(44)
           .constraintSize({ minWidth: 44 }).fontSize(12).fontColor(this.tv().muted).backgroundColor(Color.Transparent)
           .padding({ left: 8, right: 8 }).enabled(!this.pageImportCancelPending(folderPage)).onClick(() => this.requestImportCancel())
       }
@@ -3820,7 +3849,7 @@ export struct IndexBody {
     Column() {
       if (!this.pageManaging(folderPage)) {
         Row() {
-          if (folderPage) { Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: SHELF_NAV_ICON_SIZE }) }.id('shelfBack').accessibilityText('返回书架').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).onClick(() => this.backToShelf()) }
+          if (folderPage) { Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: SHELF_NAV_ICON_SIZE }) }.id('shelfBack').accessibilityText(appUiText('返回书架', this.appUiLanguage)).width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).onClick(() => this.backToShelf()) }
           if (folderPage) {
             Text(this.rootTitle).id('folderTitle').fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center).layoutWeight(1)
@@ -3837,10 +3866,10 @@ export struct IndexBody {
 
           }
           if (!folderPage) {
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: this.pageSearching(folderPage) ? 'x' : 'search', iconSize: SHELF_NAV_ICON_SIZE }) }.id('shelfSearch').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).accessibilityText(this.pageSearching(folderPage) ? '关闭搜索' : '搜索书架').onClick(() => { this.changeSearch(!this.pageSearching(folderPage)); })
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'menu', iconSize: SHELF_NAV_ICON_SIZE }) }.id('shelfMenu').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).accessibilityText('功能菜单').onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) { this.prepareShelfMenuMaterial(); } }).bindMenu(this.menu, this.shelfMenuOptions(this.shelfMenuMaterialReady))
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: this.pageSearching(folderPage) ? 'x' : 'search', iconSize: SHELF_NAV_ICON_SIZE }) }.id('shelfSearch').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).accessibilityText(this.pageSearching(folderPage) ? appUiText('关闭搜索', this.appUiLanguage) : appUiText('搜索书架', this.appUiLanguage)).onClick(() => { this.changeSearch(!this.pageSearching(folderPage)); })
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'menu', iconSize: SHELF_NAV_ICON_SIZE }) }.id('shelfMenu').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).accessibilityText(appUiText('功能菜单', this.appUiLanguage)).onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) { this.prepareShelfMenuMaterial(); } }).bindMenu(this.menu, this.shelfMenuOptions(this.shelfMenuMaterialReady))
           } else {
-            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'menu', iconSize: SHELF_NAV_ICON_SIZE }) }.id('folderSort').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).accessibilityText('书籍排序').onClick(() => this.requestFolderSort())
+            Button({ type: ButtonType.Circle }) { AppIcon({ name: 'menu', iconSize: SHELF_NAV_ICON_SIZE }) }.id('folderSort').width(SHELF_CONTROL_SIZE).height(SHELF_CONTROL_SIZE).backgroundColor(Color.Transparent).accessibilityText(appUiText('书籍排序', this.appUiLanguage)).onClick(() => this.requestFolderSort())
           }
         }.width('100%')
           .onTouch((event:TouchEvent)=>{if(folderPage){this.folderPullTouch(event);}})
@@ -3851,14 +3880,14 @@ export struct IndexBody {
           left: shelfGridGutter(this.shelfType, this.shelfPageWidth(folderPage)), right: shelfGridGutter(this.shelfType, this.shelfPageWidth(folderPage)) })
       } else {
         Row() {
-          Button('取消').id('shelfBatchCancel').width(88).height(SHELF_CONTROL_SIZE).fontSize(13).fontColor(this.tv().text).backgroundColor(this.tv().field).padding({ left: 0, right: 0 }).onClick(() => { this.endManage(); })
-          Text('已选 ' + this.selected.length + ' 本').id('shelfBatchCount').layoutWeight(1).fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.tv().text).textAlign(TextAlign.Center).maxLines(1)
-          Button(this.allVisibleSelected() ? '取消全选' : '全选').id('shelfSelectAll').width(88).height(SHELF_CONTROL_SIZE).fontSize(13).fontColor(this.allVisibleSelected() ? this.tv().accent : this.tv().text).backgroundColor(this.allVisibleSelected() ? this.tv().accentSoft : this.tv().field).padding({ left: 0, right: 0 }).onClick(() => { this.selectAllVisible(); })
+          Button(appUiText('取消', this.appUiLanguage)).id('shelfBatchCancel').width(88).height(SHELF_CONTROL_SIZE).fontSize(13).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).padding({ left: 0, right: 0 }).onClick(() => { this.endManage(); })
+          Text(appUiText('已选 ', this.appUiLanguage) + this.selected.length + appUiText(' 本', this.appUiLanguage, this.selected.length)).id('shelfBatchCount').layoutWeight(1).fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.tv().text).textAlign(TextAlign.Center).maxLines(1)
+          Button(this.allVisibleSelected() ? appUiText('取消全选', this.appUiLanguage) : appUiText('全选', this.appUiLanguage)).id('shelfSelectAll').width(88).height(SHELF_CONTROL_SIZE).fontSize(13).fontColor(this.allVisibleSelected() ? this.tv().accent : this.tv().text).backgroundColor(this.allVisibleSelected() ? this.tv().accentSoft : this.shelfPageField()).padding({ left: 0, right: 0 }).onClick(() => { this.selectAllVisible(); })
         }.width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER, top: SHELF_HEADER_PADDING_Y, bottom: SHELF_HEADER_PADDING_Y }).transition(shelfManageTransition(-1))
       }
       if (this.pageSearching(folderPage)) {
         Row() {
-          TextInput({ text: this.pageQuery(), placeholder: '搜索书名或作者', controller: this.queryController }).id('shelfQuery').layoutWeight(1).height(SHELF_CONTROL_SIZE).fontSize(14).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).borderRadius(SHELF_INSET_RADIUS).padding({ left: 12, right: 12 }).onChange((value: string) => {
+          TextInput({ text: this.pageQuery(), placeholder: appUiText('搜索书名或作者', this.appUiLanguage), controller: this.queryController }).id('shelfQuery').layoutWeight(1).height(SHELF_CONTROL_SIZE).fontSize(14).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.shelfPageField()).borderRadius(SHELF_INSET_RADIUS).padding({ left: 12, right: 12 }).onChange((value: string) => {
             this.query = value; if (this.searchTimer >= 0) { clearTimeout(this.searchTimer); } this.searchTimer = setTimeout(() => { this.searchTimer = -1; if (this.pageSearching(folderPage)) { this.filter(); this.refreshRootSearch(); } }, 180);
           })
         }.width('100%').padding({ left: shelfGridGutter(this.shelfType, this.shelfPageWidth(folderPage)), right: shelfGridGutter(this.shelfType, this.shelfPageWidth(folderPage)), bottom: SHELF_SECTION_GAP }).transition(shelfSearchTransition())
@@ -3867,18 +3896,18 @@ export struct IndexBody {
       if (!folderPage && !this.shelfLoaded && this.shelfLoading && !this.pageBusy(false)) {
         Column({ space: 8 }) {
           LoadingProgress().width(24).height(24).color(this.tv().accent)
-          Text('正在读取书架…').fontSize(12).fontColor(this.tv().muted)
+          Text(appUiText('正在读取书架…', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted)
         }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
       } else if (!folderPage && this.pageSearching(false) && this.shelfLoaded && !this.pageBusy(false) && this.rootFilteredCount === 0) {
         Column() {
-          Text('未找到匹配的书籍').id('shelfSearchEmpty').fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center)
+          Text(appUiText('未找到匹配的书籍', this.appUiLanguage)).id('shelfSearchEmpty').fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center)
         }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
       } else if (this.pageCount(folderPage) === 0 && !this.pageBusy(folderPage)) {
         Column({ space: SHELF_SECTION_GAP }) {
           Blank()
-          Text(folderPage ? '这个文件夹还没有书籍' : '一本书，一段安静时光').fontSize(21).fontColor(this.tv().muted)
-          Text(folderPage && this.activeRoot ? '进入文件夹时会检查新增书籍' : folderPage && this.activeGroup ? '返回书架，选择书籍后移入文件夹' : '从右上角菜单导入 TXT / EPUB\n支持同时选择书籍与文件夹').fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(25)
-          Button('导入').id('emptyImport').height(SHELF_CTA_HEIGHT).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => { if (!this.folderAnimating) { this.pick(); } }).enabled(this.ready)
+          Text(folderPage ? appUiText('这个文件夹还没有书籍', this.appUiLanguage) : appUiText('一本书，一段安静时光', this.appUiLanguage)).fontSize(21).fontColor(this.tv().muted)
+          Text(folderPage && this.activeRoot ? appUiText('进入文件夹时会检查新增书籍', this.appUiLanguage) : folderPage && this.activeGroup ? appUiText('返回书架，选择书籍后移入文件夹', this.appUiLanguage) : appUiText('从右上角菜单导入 TXT / EPUB\n支持同时选择书籍与文件夹', this.appUiLanguage)).fontSize(14).fontColor(this.tv().muted).textAlign(TextAlign.Center).lineHeight(25)
+          Button(appUiText('导入', this.appUiLanguage)).id('emptyImport').height(SHELF_CTA_HEIGHT).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => { if (!this.folderAnimating) { this.pick(); } }).enabled(this.ready)
           Blank()
         }.layoutWeight(1).width('100%')
           .onTouch((event:TouchEvent)=>{if(folderPage){this.folderPullTouch(event);}})
@@ -3913,17 +3942,17 @@ export struct IndexBody {
       }
       if (this.pageManaging(folderPage) && this.showsFolderActions()) {
         Row({ space: SHELF_CHIP_GAP }) {
-          Text('文件夹操作').fontSize(12).fontColor(this.tv().muted).layoutWeight(1)
-          Button('重命名').id('folderRename').height(SHELF_BATCH_ACTION_HEIGHT).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(canRenameFolderSelection(this.selected.length, this.selectedFolderBooks().length) && !this.busy && !this.renameBusy).onClick(() => this.openRename())
-          Button('删除').id('folderDelete').height(SHELF_BATCH_ACTION_HEIGHT).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.busy).onClick(() => { this.removeFolders(this.selectedFolderBooks()); })
+          Text(appUiText('文件夹操作', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).layoutWeight(1)
+          Button(appUiText('重命名', this.appUiLanguage)).id('folderRename').height(SHELF_BATCH_ACTION_HEIGHT).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).enabled(canRenameFolderSelection(this.selected.length, this.selectedFolderBooks().length) && !this.busy && !this.renameBusy).onClick(() => this.openRename())
+          Button(appUiText('删除', this.appUiLanguage)).id('folderDelete').height(SHELF_BATCH_ACTION_HEIGHT).constraintSize({ minWidth: SHELF_MIN_TOUCH }).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).enabled(!this.busy).onClick(() => { this.removeFolders(this.selectedFolderBooks()); })
         }.id('folderSelectionBar').width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER, top: 8, bottom: 12 + this.shelfBottomInset() }).transition(shelfManageTransition(1))
       }
       if (this.pageManaging(folderPage) && this.selected.length > 0 && !this.showsFolderActions()) {
         Row({ space: SHELF_CHIP_GAP }) {
-          Button('分享').id('shelfBatchShare').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.busy && !this.shareBusy).onClick(() => { this.shareSelected(); })
-          Button('移动').id('shelfBatchGroup').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.busy && !this.groupBusy).accessibilityText('移动到文件夹').onClick(() => { this.openGroupSheet(); })
-          Button('导出').id('shelfBatchExport').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.busy && !this.exportBusy).onClick(() => { this.openExportSheet(); })
-          Button('删除').id('shelfBatchDelete').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.tv().field).enabled(!this.busy && !this.deleteBusy).onClick(() => { this.openDeleteSheet(); })
+          Button(appUiText('分享', this.appUiLanguage)).id('shelfBatchShare').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).enabled(!this.busy && !this.shareBusy).onClick(() => { this.shareSelected(); })
+          Button(appUiText('移动', this.appUiLanguage)).id('shelfBatchGroup').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).enabled(!this.busy && !this.groupBusy).accessibilityText(appUiText('移动到文件夹', this.appUiLanguage)).onClick(() => { this.openGroupSheet(); })
+          Button(appUiText('导出', this.appUiLanguage)).id('shelfBatchExport').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).enabled(!this.busy && !this.exportBusy).onClick(() => { this.openExportSheet(); })
+          Button(appUiText('删除', this.appUiLanguage)).id('shelfBatchDelete').layoutWeight(1).height(SHELF_BATCH_ACTION_HEIGHT).fontSize(14).fontColor(this.tv().text).backgroundColor(this.shelfPageField()).enabled(!this.busy && !this.deleteBusy).onClick(() => { this.openDeleteSheet(); })
         }.id('shelfBatchBar').width('100%').padding({ left: SHELF_PAGE_GUTTER, right: SHELF_PAGE_GUTTER, top: 8, bottom: 12 + this.shelfBottomInset() }).transition(shelfManageTransition(1))
       }
     }.width('100%').height('100%').backgroundColor(folderPage ? this.folderSurface() : this.tv().bg)
@@ -3942,12 +3971,14 @@ export struct IndexBody {
         .opacity(this.folderFrameOpacity).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
       if (!this.folderAnimating && !this.groupSheet && !this.nativeShelfSheetVisible() && !this.folderSortOverlayOpen && this.folderFrameY > 0) {
         Row().id('folderDismissTop').width('100%').height(this.folderFrameY)
-          .position({ x: 0, y: 0 }).backgroundColor(Color.Transparent).accessibilityText('关闭文件夹')
+          .position({ x: 0, y: 0 }).backgroundColor(Color.Transparent).accessibilityText(appUiText('关闭文件夹', this.appUiLanguage))
           .hitTestBehavior(HitTestMode.Default).onClick(() => this.backToShelf())
       }
       Stack({ alignContent: Alignment.TopStart }) {
         // Fixed target content is clipped by the expanding shell. It is
         // never laid out at the source-cover size or scaled with the shell.
+        // TOP_LEFT render fit preserves that clipping during native size
+        // animation; the moving origin uses a translation rather than layout.
         Column() { this.shelfPage(true) }
           .id('folderOverlayContent')
           .width(this.folderContentWidth > 0 ? this.folderContentWidth : '100%')
@@ -3960,7 +3991,8 @@ export struct IndexBody {
         .backgroundColor(this.folderSurface()).borderRadius({ topLeft: this.folderFrameRadius, topRight: this.folderFrameRadius,
           bottomLeft: this.folderFrameY + this.folderFrameHeight >= this.shelfHeight - 1 ? 0 : this.folderFrameRadius,
           bottomRight: this.folderFrameY + this.folderFrameHeight >= this.shelfHeight - 1 ? 0 : this.folderFrameRadius }).clip(true)
-        .position({ x: this.folderFrameX, y: this.folderFrameY }).translate({y:this.folderPullOffset}).opacity(this.folderFrameOpacity)
+        .renderFit(RenderFit.TOP_LEFT)
+        .position({ x: 0, y: 0 }).translate({ x: this.folderFrameX, y: this.folderFrameY + this.folderPullOffset }).opacity(this.folderFrameOpacity)
 
     }.id('folderOverlayLayer').width('100%').height('100%').hitTestBehavior(HitTestMode.Default)
   }
@@ -4014,34 +4046,34 @@ export struct IndexBody {
       // No permanent band clips root/folder scrolling.
       if (this.shelfBottomPaintVisible() && this.shelfBottomInset() > 0) {
         Row().id('shelfNativeSheetBottom').width('100%').height(this.shelfBottomInset())
-          .backgroundColor(this.tv().bg).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+          .backgroundColor(this.shelfPanelSurface()).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .transition(TransitionEffect.OPACITY.animation({ duration: SHELF_FOLDER_SORT_MS, curve: Curve.FastOutSlowIn }))
       }
       if (this.folderSortOverlayOpen) {
         Column() { this.sortPanel() }
           .id('folderSortOverlayPanel').width('100%').height(this.folderSortPanelHeight())
-          .padding({ bottom: this.shelfBottomInset() }).backgroundColor(this.tv().bg).borderRadius({ topLeft: 24, topRight: 24, bottomLeft: 0, bottomRight: 0 }).clip(true)
+          .padding({ bottom: this.shelfBottomInset() }).backgroundColor(this.shelfPanelSurface()).borderRadius({ topLeft: 24, topRight: 24, bottomLeft: 0, bottomRight: 0 }).clip(true)
           .transition(folderSortPanelTransition(this.folderSortPanelTravel()))
       }
       // Stable hosts remain mounted across both pages and the group picker.
       Row().id('randomScopeSheetHost').width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.randomScopeSheet, this.randomScopePanel(), { height: '68%', showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('randomScope'), onWillDisappear: (): void => this.nativeDockedSheetClosing('randomScope'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.randomScopeSaving) { this.randomScopeSheet = false; action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('randomScope') })
+        .bindSheet($$this.randomScopeSheet, this.randomScopePanel(), { height: '68%', showClose: false, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('randomScope'), onWillDisappear: (): void => this.nativeDockedSheetClosing('randomScope'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.randomScopeSaving) { this.randomScopeSheet = false; action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('randomScope') })
       Row().id('shelfSortSheetHost').width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.sortSheet, this.sortPanel(), { height: SHELF_SORT_SHEET_HEIGHT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.sortSheetAppearing(), onWillDisappear: (): void => this.sortSheetWillDisappear(), onDisappear: (): void => this.sortSheetDisappeared() })
+        .bindSheet($$this.sortSheet, this.sortPanel(), { height: SHELF_SORT_SHEET_HEIGHT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.sortSheetAppearing(), onWillDisappear: (): void => this.sortSheetWillDisappear(), onDisappear: (): void => this.sortSheetDisappeared() })
       Row().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.renameSheet, this.renamePanel(), { height: SHELF_RENAME_SHEET_HEIGHT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('rename'), onWillDisappear: (): void => this.nativeDockedSheetClosing('rename'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.renameBusy) { this.closeRename(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('rename') })
+        .bindSheet($$this.renameSheet, this.renamePanel(), { height: SHELF_RENAME_SHEET_HEIGHT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('rename'), onWillDisappear: (): void => this.nativeDockedSheetClosing('rename'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.renameBusy) { this.closeRename(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('rename') })
       Row().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.deleteSheet, this.deletePanel(), { height: 360, showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('delete'), onWillDisappear: (): void => this.nativeDockedSheetClosing('delete'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.deleteBusy) { this.closeDeleteSheet(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('delete') })
+        .bindSheet($$this.deleteSheet, this.deletePanel(), { height: 360, showClose: false, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('delete'), onWillDisappear: (): void => this.nativeDockedSheetClosing('delete'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.deleteBusy) { this.closeDeleteSheet(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('delete') })
       Row().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.exportSheet, this.exportPanel(), { height: SHELF_EXPORT_SHEET_HEIGHT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('export'), onWillDisappear: (): void => this.nativeDockedSheetClosing('export'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.exportBusy && !this.exportPickerOpen) { this.closeExportSheet(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('export') })
+        .bindSheet($$this.exportSheet, this.exportPanel(), { height: SHELF_EXPORT_SHEET_HEIGHT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('export'), onWillDisappear: (): void => this.nativeDockedSheetClosing('export'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.exportBusy && !this.exportPickerOpen) { this.closeExportSheet(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('export') })
       Row().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.dissolveSheet, this.dissolvePanel(), { height: SheetSize.FIT_CONTENT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('dissolve'), onWillDisappear: (): void => this.nativeDockedSheetClosing('dissolve'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.dissolveBusy) { this.closeDissolveSheet(); action.dismiss(); } }, onDisappear: (): void => { this.nativeDockedSheetHidden('dissolve'); if (!this.dissolveSheet && !this.dissolveBusy && !this.realFolderDeleteDialogOpen) { this.closeDissolveSheet(); } } })
+        .bindSheet($$this.dissolveSheet, this.dissolvePanel(), { height: SheetSize.FIT_CONTENT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('dissolve'), onWillDisappear: (): void => this.nativeDockedSheetClosing('dissolve'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.dissolveBusy) { this.closeDissolveSheet(); action.dismiss(); } }, onDisappear: (): void => { this.nativeDockedSheetHidden('dissolve'); if (!this.dissolveSheet && !this.dissolveBusy && !this.realFolderDeleteDialogOpen) { this.closeDissolveSheet(); } } })
       // The new-folder name sheet is reached from the full-page group picker overlay, so its host
       // must live outside the picker/ordinary-content switch above.
       Row().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.groupCreateSheet, this.groupCreatePanel(), { height: SHELF_CREATE_SHEET_HEIGHT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('groupCreate'), onWillDisappear: (): void => this.nativeDockedSheetClosing('groupCreate'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.groupBusy) { this.backToGroupPicker(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('groupCreate') })
+        .bindSheet($$this.groupCreateSheet, this.groupCreatePanel(), { height: SHELF_CREATE_SHEET_HEIGHT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('groupCreate'), onWillDisappear: (): void => this.nativeDockedSheetClosing('groupCreate'), onWillDismiss: (action: DismissSheetAction): void => { if (!this.groupBusy) { this.backToGroupPicker(); action.dismiss(); } }, onDisappear: (): void => this.nativeDockedSheetHidden('groupCreate') })
       Row().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.importSheet, this.importPanel(), { height: SheetSize.FIT_CONTENT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().bg, mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('import'), onWillDisappear: (): void => this.nativeDockedSheetClosing('import'), onWillDismiss: (action: DismissSheetAction): void => { this.cancelImportSelection(); action.dismiss(); }, onDisappear: (): void => this.nativeDockedSheetHidden('import') })
+        .bindSheet($$this.importSheet, this.importPanel(), { height: SheetSize.FIT_CONTENT, showClose: false, maskColor: Color.Transparent, backgroundColor: this.shelfPanelSurface(), mode: SheetMode.EMBEDDED, onWillAppear: (): void => this.nativeDockedSheetShown('import'), onWillDisappear: (): void => this.nativeDockedSheetClosing('import'), onWillDismiss: (action: DismissSheetAction): void => { this.cancelImportSelection(); action.dismiss(); }, onDisappear: (): void => this.nativeDockedSheetHidden('import') })
     }.width('100%').height('100%').backgroundColor(this.tv().bg).clip(false)
       .onAreaChange((_, area) => {
         const width = Number(area.width); const height = Number(area.height); const position = area.globalPosition;
@@ -4064,6 +4096,7 @@ export struct IndexBody {
 @Entry
 @Component
 struct Index {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State private pageVisible:boolean=false;
   @StorageProp('readingAppActive') @Watch('invalidateReadingRouteOnBackground') private appActive:boolean=true;
   @State private ownerId:number=0;

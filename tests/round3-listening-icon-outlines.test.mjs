@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 const read=p=>readFileSync(new URL('../entry/src/main/ets/'+p,import.meta.url),'utf8');
 const player=read('pages/Player.ets'), panel=read('components/ListeningPanel.ets'), legacy=read('pages/Listening.ets');
 const part=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)+a.length));

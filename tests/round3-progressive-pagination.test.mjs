@@ -1,3 +1,4 @@
+import { readUiContractSource } from './ui-contract-source.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {paginate} from '../entry/src/main/ets/service/Pagination.ts';
@@ -29,7 +30,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import {pageAt} from '../entry/src/main/ets/service/Pagination.ts';
-const source=fs.readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8');
+const source=readUiContractSource(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8');
 function method(name){const start=source.indexOf('  private '+name);assert.ok(start>=0,name);const end=source.indexOf('\n  private ',start+3);return source.slice(start,end);}
 function readerHarness(){
  const ctx={pageAt,globalPageTarget:paginationModule.globalPageTarget,Library:{activate:async()=>{}},console:{info(){}}};
@@ -85,7 +86,7 @@ test('whole-book count failure pauses rather than claiming loaded and retry comp
 });
 test('toolbar loads with a non-draggable real progress bar, no visible chapter-count text, and retains accessible retry',()=>{
  const start=source.indexOf('if (!this.wholeTotal && this.book.chapters.length > 0) {');
- const end=source.indexOf("Button('下一章')",start);
+ const end=source.indexOf("Button() { AppIcon({ name: 'player-chapter-next'",start);
  assert.ok(start>0 && end>start);
  const row=source.slice(start,end);
  const progress=row.slice(0,row.indexOf('} else {'));
@@ -156,4 +157,18 @@ test('mounted chapter controls read all reactive readiness inputs on the initial
  assert.equal(r.chapterProgressAvailable(1),true);assert.equal(r.chapterProgressAvailable(-1),false);
  fields.loading=false;fields.wholeTotal=12;assert.equal(r.chapterProgressAvailable(1),true);
  fields.requestedChapter=2;assert.equal(r.chapterProgressAvailable(1),false);assert.equal(r.chapterProgressAvailable(-1),true);
+});
+test('Reader chapter seek controls use existing player chapter icons with unchanged direction, availability and translated accessible labels',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const actual=readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8');
+ for(const [id,icon,label,direction] of [['readerPrevious','player-chapter-previous','上一章',-1],['readerNext','player-chapter-next','下一章',1]]){
+  const line=actual.split('\n').find(l=>l.includes(".id('"+id+"')"));
+  assert.ok(line);
+  assert.ok(line.includes("Button() { AppIcon({ name: '"+icon+"'"));
+  assert.ok(line.includes(".accessibilityText(appUiText('"+label+"', this.appUiLanguage))"));
+  assert.ok(line.includes('changeProgressChapter('+direction+')'));
+  assert.ok(line.includes('.enabled(this.chapterProgressAvailable('+direction+'))'));
+  assert.match(line,/\.height\(READER_OVERLAY_ACTION_VISUAL\)\.constraintSize\(\{ minWidth: READER_OVERLAY_TOUCH \}\)\.responseRegion\(/);
+  assert.doesNotMatch(line,/Button\(appUiText/);
+ }
 });

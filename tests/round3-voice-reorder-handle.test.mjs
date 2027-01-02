@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 const source=readFileSync(new URL('../entry/src/main/ets/pages/VoiceManager.ets',import.meta.url),'utf8');
 const line=id=>source.split(/\r?\n/).find(x=>x.includes("id('"+id))||'';
 test('voice drag handle uses the existing thin neutral three equal horizontal strokes, unchanged hit region and accessible manual sorting',()=>{

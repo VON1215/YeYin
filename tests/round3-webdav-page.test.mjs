@@ -1,3 +1,4 @@
+import { simplifiedUiText } from './ui-contract-source.mjs';
 import {backupSummaryText} from '../entry/src/main/ets/model/BackupUiSummary.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,7 +77,7 @@ function mockPage(answers, overrides={}, autoOverrides={}) {
   async setEnabled(value,destination,key){autoCalls.push([value,destination,key]);enabled=value;return autoStatus();},
   ...autoOverrides
  };
- const context={readingDataLabel:(_l,s)=>s,webDavServerLabel:()=> 'example.invalid',backupSummaryText,WebDavSync,WebDavAutoProgress,ProgressAutoProvider:{async retireLegacyWebDavConsent(){return 'none';}},Library:{async readSettingsPreference(){return '';}},WebDavAutoReadingData:{statusMessage(){return '';}},WEBDAV_AUTO_PROGRESS_CONSENT_KEY:'legacy',WEBDAV_AUTO_READING_DATA_CONSENT_KEY:'full',WEBDAV_AUTO_COMPOSITE_V3_CONSENT_KEY:'v3',WEBDAV_AUTO_COMPOSITE_V4_CONSENT_KEY:'v4',WebDavAutoCompositeV3:{status(){return 'idle'}},APP_UI_THEME_KEY:'app-ui-light',$r:r=>r};
+ const context={appUiText:simplifiedUiText,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,readingDataLabel:(_l,s)=>s,webDavServerLabel:()=> 'example.invalid',backupSummaryText,WebDavSync,WebDavAutoProgress,ProgressAutoProvider:{async retireLegacyWebDavConsent(){return 'none';}},Library:{async readSettingsPreference(){return '';}},WebDavAutoReadingData:{statusMessage(){return '';}},WEBDAV_AUTO_PROGRESS_CONSENT_KEY:'legacy',WEBDAV_AUTO_READING_DATA_CONSENT_KEY:'full',WEBDAV_AUTO_COMPOSITE_V3_CONSENT_KEY:'v3',WEBDAV_AUTO_COMPOSITE_V4_CONSENT_KEY:'v4',WebDavAutoCompositeV3:{status(){return 'idle'}},APP_UI_THEME_KEY:'app-ui-light',$r:r=>r};
  vm.runInNewContext(stripTypeScriptTypes(source),context);
  const page=context.page;
  page.getUIContext=()=>({getPromptAction:()=>({async showDialog(d){calls.push(['dialog',d.title]);return {index:answers.shift()??0};}})});

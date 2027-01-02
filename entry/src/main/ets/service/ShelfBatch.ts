@@ -147,7 +147,7 @@ export function buildExportContent(book: BatchBook, chapters: ExportChapter[], r
 }
 
 /** 批量删除确认弹层文案；本地文件删除永远默认关闭，仅对直接书籍提供选项。 */
-export function batchDeleteCopy(bookCount: number, folderCount: number, removeLocal: boolean, clearReadingData: boolean = false, realFolderCount: number = folderCount): BatchDeleteCopy {
+export function batchDeleteCopy(bookCount: number, folderCount: number, removeLocal: boolean, clearReadingData: boolean = false, realFolderCount: number = folderCount, language: string = 'zh-Hans'): BatchDeleteCopy {
   const books: number = Math.max(0, Math.floor(bookCount || 0));
   const folders: number = Math.max(0, Math.floor(folderCount || 0));
   const total: number = books + folders;
@@ -163,6 +163,14 @@ export function batchDeleteCopy(bookCount: number, folderCount: number, removeLo
   copy.confirm = '删除';
   copy.message = local && reading ? '本地文件和勾选的阅读数据删除后不可恢复。' : local ? '本地文件删除后不可恢复。' : reading ? '勾选的阅读数据删除后不可恢复。' : '';
   copy.note = folders > 0 ? '原文件保留，阅读数据选项仅适用于实际移出书架的书籍。' : '';
+  if (language === 'en') {
+    copy.title = books === 1 && folders === 0 ? 'Delete book?' : 'Delete ' + total + ' selected items?';
+    copy.checkbox = books > 0 ? 'Also delete local files' : '';
+    copy.readingCheckbox = readingAllowed ? 'Also delete reading progress, bookmarks and notes' : '';
+    copy.confirm = 'Delete';
+    copy.message = local && reading ? 'Deleting local files and selected reading data cannot be undone.' : local ? 'Deleting local files cannot be undone.' : reading ? 'Deleting selected reading data cannot be undone.' : '';
+    copy.note = folders > 0 ? 'Original files are kept. Reading data options apply only to books removed from the shelf.' : '';
+  }
   return copy;
 }
 function decodePart(value: string): string {
@@ -217,20 +225,27 @@ export function exportLocationLabel(uris: string[]): string {
   return dirs.length > 1 ? dirs[0] + ' 等' : dirs[0];
 }
 
-export function exportResultMessage(count: number, failed: number, location: string): string {
+export function exportResultMessage(count: number, failed: number, location: string, language: string = 'zh-Hans'): string {
   const ok: number = Math.max(0, Math.floor(count || 0));
   const bad: number = Math.max(0, Math.floor(failed || 0));
   const where: string = String(location ?? '').trim();
+  if (language === 'en') { return (ok === 0 ? 'No books exported' : 'Exported ' + ok + (ok === 1 ? ' book' : ' books') + (where ? ' to ' + where : '')) + (bad > 0 ? '; ' + bad + ' failed' : ''); }
   if (ok === 0) {
     return '未导出任何书籍' + (bad > 0 ? '，' + bad + ' 本失败' : '');
   }
   return '已导出 ' + ok + ' 本' + (where.length > 0 ? '至 ' + where : '') + (bad > 0 ? '；' + bad + ' 本失败' : '');
 }
 
-export function deleteResultMessage(removed: number, failedLocal: number, failedRemove: number): string {
+export function deleteResultMessage(removed: number, failedLocal: number, failedRemove: number, language: string = 'zh-Hans'): string {
   const ok: number = Math.max(0, Math.floor(removed || 0));
   const localBad: number = Math.max(0, Math.floor(failedLocal || 0));
   const removeBad: number = Math.max(0, Math.floor(failedRemove || 0));
+  if (language === 'en') {
+    if (ok === 0 && localBad === 0 && removeBad === 0) { return 'No items removed'; }
+    return 'Removed ' + ok + (ok === 1 ? ' item' : ' items') +
+      (localBad ? '; ' + localBad + ' local files could not be deleted, the corresponding books were kept' : '') +
+      (removeBad ? '; ' + removeBad + ' items could not be removed' : '');
+  }
   if (ok === 0 && localBad === 0 && removeBad === 0) {
     return '未移除任何项目';
   }

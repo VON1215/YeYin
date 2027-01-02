@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import {ANNOTATION_ACTION_GAP,ANNOTATION_ROW_TRAILING,ANNOTATION_RECORD_SHEET_TRAILING,ANNOTATION_RECORD_HEADER_COMPENSATION} from '../entry/src/main/ets/model/AnnotationRowLayout.ts';
 const root=new URL('../entry/src/main/ets/pages/',import.meta.url);
 const reader=readFileSync(new URL('Reader.ets',root),'utf8');

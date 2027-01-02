@@ -1,3 +1,5 @@
+import { appUiText } from '../service/AppUiText';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { i18n } from '@kit.LocalizationKit';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { APP_LANGUAGE_PREFERENCE_KEY, DEFAULT_APP_LANGUAGE, resolveUiLanguage } from '../service/AppLanguage';
@@ -81,10 +83,10 @@ export struct DataStorageContent {
       backup.settings = await PortableSettings.snapshot();
       const bytes = ReadingBackupStore.encode(backup);
       if (generation !== this.generation) { return; }
-      const result = await this.getUIContext().getPromptAction().showDialog({
-        title: '导出阅读数据？',
-        message: '备份包含阅读进度、时长、书签、笔记和部分软件偏好（明文 JSON）。不包含书籍原文件、路径、账号、密钥、网络配置、外观语言、阅读背景或字体文件。请选择本机安全保存位置，勿上传或分享给不可信对象。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '选择保存位置', color: $r('app.color.app_dialog_positive') }]
+      const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('导出阅读数据？', this.uiLanguage),
+        message: appUiText('备份包含阅读进度、时长、书签、笔记和部分软件偏好（明文 JSON）。不包含书籍原文件、路径、账号、密钥、网络配置、外观语言、阅读背景或字体文件。请选择本机安全保存位置，勿上传或分享给不可信对象。', this.uiLanguage),
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('选择保存位置', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (result.index !== 1 || generation !== this.generation) { return; }
       const options = new picker.DocumentSaveOptions();
@@ -129,9 +131,9 @@ export struct DataStorageContent {
       if (generation !== this.generation) { return; }
       let resultText: string = this.summaryText(preview);
       if (hasBackupChanges(preview)) {
-        const answer = await this.getUIContext().getPromptAction().showDialog({
-          title: '确认合并阅读数据？', message: this.summaryText(preview),
-          buttons: [{ text: '跳过阅读数据', color: $r('app.color.app_dialog_cancel') }, { text: '合并导入', color: $r('app.color.app_dialog_positive') }]
+        const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+          title: appUiText('确认合并阅读数据？', this.uiLanguage), message: this.summaryText(preview),
+          buttons: [{ text: appUiText('跳过阅读数据', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('合并导入', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
         });
         if (generation !== this.generation) { return; }
         if (answer.index !== 1) { resultText = '已跳过阅读数据。'; }
@@ -147,9 +149,9 @@ export struct DataStorageContent {
       if (backup.settings && generation === this.generation) {
         const settings = backup.settings;
         try {
-        const choice = await this.getUIContext().getPromptAction().showDialog({
-          title: '是否另行恢复软件偏好？', message: this.settingsSummary(settings),
-          buttons: [{ text: '保留本机设置', color: $r('app.color.app_dialog_cancel') }, { text: '覆盖以上设置', color: $r('app.color.app_dialog_positive') }]
+        const choice = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+          title: appUiText('是否另行恢复软件偏好？', this.uiLanguage), message: this.settingsSummary(settings),
+          buttons: [{ text: appUiText('保留本机设置', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('覆盖以上设置', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
         });
         if (generation !== this.generation) { return; }
         if (choice.index === 1) {
@@ -171,9 +173,9 @@ export struct DataStorageContent {
     this.busy = true; this.status = ''; this.statusError = false; const generation = ++this.generation;
     const active = (): boolean => generation === this.generation;
     try {
-      const answer = await this.getUIContext().getPromptAction().showDialog({
-        title: '导出阅读数据？', message: readingDataScopeText(this.uiLanguage)+'\n文件为未加密 JSON，可能包含私人笔记。请选择安全位置。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '选择保存位置', color: $r('app.color.app_dialog_positive') }]
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('导出阅读数据？', this.uiLanguage), message: readingDataScopeText(this.uiLanguage)+'\n文件为未加密 JSON，可能包含私人笔记。请选择安全位置。',
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('选择保存位置', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (answer.index !== 1 || !active()) { return; }
       const archive = await ReadingDataOperations.snapshot(active);
@@ -199,15 +201,15 @@ export struct DataStorageContent {
       if (!uris.length || !active()) { return; }
       const decoded = await ReadingDataArchiveFile.readFile(uris[0]);
       const preview = await ReadingDataOperations.preview(decoded.archive,false,active);
-      const answer = await this.getUIContext().getPromptAction().showDialog({
-        title: '合并阅读数据？', message: readingDataPreviewText(preview,this.uiLanguage)+'\n'+readingDataScopeText(this.uiLanguage),
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '确认合并', color: $r('app.color.app_dialog_positive') }]
+      const answer = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('合并阅读数据？', this.uiLanguage), message: readingDataPreviewText(preview,this.uiLanguage)+'\n'+readingDataScopeText(this.uiLanguage),
+        buttons: [{ text: appUiText('取消', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('确认合并', this.uiLanguage), color: $r('app.color.app_dialog_positive') }]
       });
       if (answer.index !== 1 || !active()) { return; }
       let preferences = false;
       if (decoded.archive.preferences.length) {
-        const consent = await this.getUIContext().getPromptAction().showDialog({ title: '同时恢复可移植偏好？', message: '恢复偏好会合并对应的排版、书架和应用选择，不更改账号、授权或本机文件。',
-          buttons: [{ text: '保留本机', color: $r('app.color.app_dialog_cancel') }, { text: '恢复偏好', color: $r('app.color.app_dialog_positive') }] });
+        const consent = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('同时恢复可移植偏好？', this.uiLanguage), message: appUiText('恢复偏好会合并对应的排版、书架和应用选择，不更改账号、授权或本机文件。', this.uiLanguage),
+          buttons: [{ text: appUiText('保留本机', this.uiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('恢复偏好', this.uiLanguage), color: $r('app.color.app_dialog_positive') }] });
         if (!active()) { return; } preferences = consent.index === 1;
       }
       const result = await ReadingDataOperations.restoreLocal(decoded.archive,preferences,active);
@@ -219,7 +221,7 @@ export struct DataStorageContent {
   private async chooseV3(archive:ReadingDataCompositeV3,active:()=>boolean):Promise<CompositeRestoreSelectionV3> {
     const out=new CompositeRestoreSelectionV3();
     if(archive.listening){
-      const choice=await this.getUIContext().getPromptAction().showDialog({
+      const choice=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('恢复最近听书记录？','恢復最近聽書記錄？','Restore latest listening record?'),
         message:this.v3('合并位置与时长，不自动播放。','合併位置與時長，不自動播放。','Merge position and time without autoplay.'),
         buttons:[{text:this.v3('保留本机','保留本機','Keep local'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('合并','合併','Merge'),color:$r('app.color.app_dialog_positive')}]
@@ -227,7 +229,7 @@ export struct DataStorageContent {
       if(!active()){throw new Error('Canceled');}out.listening=choice.index===1;
     }
     if(archive.reading.preferences.length||archive.systemVoices||archive.toc||archive.shelfSort){
-      const choice=await this.getUIContext().getPromptAction().showDialog({
+      const choice=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('恢复可移植偏好？','恢復可移植偏好？','Restore portable preferences?'),
         message:this.v3('恢复阅读、系统音色、目录、排序偏好；不含账号、文件、第三方配置/授权。','恢復閱讀、系統音色、目錄、排序偏好；不含帳號、檔案、第三方設定/授權。','Restore reading, system voice, TOC and sort preferences; excludes accounts, files and third-party settings/permissions.'),
         buttons:[{text:this.v3('保留本机','保留本機','Keep local'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('恢复偏好','恢復偏好','Restore preferences'),color:$r('app.color.app_dialog_positive')}]
@@ -241,7 +243,7 @@ export struct DataStorageContent {
     if(this.busy){return;}this.busy=true;this.status='';this.statusError=false;this.operationStage='';const generation=++this.generation;
     const active=():boolean=>generation===this.generation;
     try{
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('导出完整数据？','匯出完整資料？','Export complete data?'),
         message:this.v3('书架、阅读/听书位置与时长、书签笔记、规则与偏好。\n未加密 JSON，可能含私人笔记，请妥善保存。','書架、閱讀/聽書位置與時長、書籤筆記、規則與偏好。\n未加密 JSON，可能含私人筆記，請妥善保存。','Shelf, reading/listening position and time, bookmarks and notes, rules and preferences.\nUnencrypted JSON may contain private notes. Store safely.') ,
         buttons:[{text:this.v3('取消','取消','Cancel'),color:$r('app.color.app_dialog_cancel')},{text:this.v3('选择保存位置','選擇儲存位置','Choose destination'),color:$r('app.color.app_dialog_positive')}]
@@ -321,7 +323,7 @@ export struct DataStorageContent {
       stage='preview'; const preview=await ReadingDataCompositeOperationsV3.preview(decoded.archive,selection,active,true);
       if(!active()){return;}
       this.operationStage='';
-      const answer=await this.getUIContext().getPromptAction().showDialog({
+      const answer=await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
         title:this.v3('确认合并阅读数据？','確認合併閱讀資料？','Confirm reading data merge?'),
         message:[compositeV3PreviewText(preview,this.uiLanguage,unresolvedAdded>0||unresolvedConflicts>0),progressSummary?this.duokanProgressText(progressSummary):''].filter((line:string):boolean=>!!line).join('\n')+
           (unresolvedConflicts>0?'\n'+this.v3('标注冲突，保留本机记录及原备份：','標註衝突，保留本機記錄及原備份：','Annotation conflicts: local records and source backup kept: ')+unresolvedConflicts:''),
@@ -340,7 +342,7 @@ export struct DataStorageContent {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        PageHeader({ title: '数据与存储', onBack: (): void => this.back() })
+        PageHeader({ title: appUiText('数据与存储', this.uiLanguage), onBack: (): void => this.back() })
         Scroll() {
           Column({ space: 12 }) {
             Column({ space: 8 }) {

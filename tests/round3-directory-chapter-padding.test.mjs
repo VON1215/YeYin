@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 const reader=readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8');
@@ -40,4 +40,17 @@ test('directory notes render the stored chapter ordinal before quote and body an
  const ctx={book:{chapters:[{}, {}, {}]}};
  assert.equal(label.call(ctx,{chapter:0}),'第1章');assert.equal(label.call(ctx,{chapter:2}),'第3章');
  assert.equal(label.call(ctx,{chapter:-1}),'章节未知');assert.equal(label.call(ctx,{chapter:3}),'章节未知');
+});
+
+test('bookmark and note delete buttons use neutral rounded action backgrounds only in the default app white theme',()=>{
+ const reader=readFileSync(new URL('../entry/src/main/ets/pages/Reader.ets',import.meta.url),'utf8');
+ for(const label of ['删除书签','删除笔记']){
+  const line=reader.split('\n').find(l=>l.includes("accessibilityText('"+label+"')")&&l.includes("name: 'trash-2'"));
+  assert.ok(line);
+  assert.match(line,/tone: this\.appUiThemeKey === APP_UI_THEME_KEY \? 'normal' : 'danger'/);
+  assert.match(line,/\.backgroundColor\(this\.appUiThemeKey === APP_UI_THEME_KEY \? this\.tv\(\)\.surface : Color\.Transparent\)/);
+  assert.match(line,/\.border\(\{ width: this\.appUiThemeKey === APP_UI_THEME_KEY \? 1 : 0, color: this\.tv\(\)\.border \}\)/);
+  assert.match(line,/\.width\(44\)\.height\(44\)/);
+  assert.match(line,/\.onClick\(\(\) => this\.deleteDirectoryEntry\(/);
+ }
 });

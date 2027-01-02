@@ -8,7 +8,7 @@ const method=source.slice(source.indexOf('  private async exportCompositeV3'),so
 function harness({confirm=1,choose=true,fail=false,leave=false}={}){
  const steps=[],archive={listening:{latest:{ms:1234}}},unresolved={records:[{}]};
  let page,playing=true;
- const ctx={AppServices:{whenReady:async()=>{}},compositeV3Scope:()=>'', $r:()=>'',picker:{DocumentSaveOptions:class{}},
+ const ctx={nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,AppServices:{whenReady:async()=>{}},compositeV3Scope:()=>'', $r:()=>'',picker:{DocumentSaveOptions:class{}},
  ReadingDataCompositeOperationsV3:{idle(){assert.fail('manual file export must not call cloud idle guard')},
  async snapshot(){assert.fail('manual export must not use ordinary idle snapshot')},
  async snapshotLocal(active){assert.ok(active());assert.ok(playing);steps.push('snapshot');if(fail)throw Error('fixture');

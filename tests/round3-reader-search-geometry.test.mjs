@@ -101,7 +101,7 @@ test('typing or reopening automatically searches; empty query clears previous ro
  r.changeSearchQuery('miss');assert.equal(rows.length,0);await fire();assert.equal(r.searchCount,0);assert.match(r.searchStatus,/没有找到/);
  r.changeSearchQuery('   ');assert.equal(r.searchStatusVisible(),false);assert.equal(pending.size,0);assert.equal(rows.length,0);assert.equal(r.searchSubmittedQuery,'');
  assert.equal(calls.filter(c=>c.stopEditing).length,1,'only explicit close dismisses editing');
- assert.match(source,/if \(this.searchStatusVisible\(\)\) \{[\s\S]{0,100}Text\(this.searchStatus\).id\('bookSearchStatus'\)/);
+ assert.match(source,/if \(this.searchStatusVisible\(\)\) \{[\s\S]{0,100}Text\(appUiText\(this.searchStatus, this.appUiLanguage\)\).id\('bookSearchStatus'\)/);
 });
 test('latest query wins even if worker ignores cancellation; failures show only for current query',async()=>{
  let late;const {r,calls,rows,fire}=liveSearchHarness(query=>query==='slow'?new Promise(resolve=>{late=resolve}):Promise.reject(Error('original fixture failure')));

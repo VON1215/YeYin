@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import {stripTypeScriptTypes} from 'node:module';
 import vm from 'node:vm';
 import {shelfFolderTargetFrame} from '../entry/src/main/ets/service/ShelfFolderMotion.ts';

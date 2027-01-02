@@ -1,3 +1,4 @@
+import { shelfImportResultText, shelfImportProgressText } from '../entry/src/main/ets/service/AppLanguage.ts';
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import {stripTypeScriptTypes} from 'node:module';
 import {REIMPORT_BATCH_SIZE,REIMPORT_PROOF_MS,ShelfImportControl,ShelfImportLookahead} from '../entry/src/main/ets/service/ShelfImport.ts';
 import * as groups from '../entry/src/main/ets/service/BookGroups.ts';
@@ -6,7 +7,7 @@ const src=readFileSync(new URL('../entry/src/main/ets/pages/Index.ets',import.me
 const method=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+a.length));
 function fixture({virtual=false,readFirst=false,failGroup=false}={}){
  let h,now=10000,hashes=0,attached=0,groupWrites=0,openCount=0;const committed=[],links=[],snapshots=[],events=[];
- const ctx={...groups,...formats,REIMPORT_BATCH_SIZE,REIMPORT_PROOF_MS,ShelfImportControl,ShelfImportLookahead,Date:{now:()=>now},setTimeout:f=>{f();return 1;},console:{info(){},warn(){}},
+ const ctx={shelfImportResultText,shelfImportProgressText,appUiText:v=>v,...groups,...formats,REIMPORT_BATCH_SIZE,REIMPORT_PROOF_MS,ShelfImportControl,ShelfImportLookahead,Date:{now:()=>now},setTimeout:f=>{f();return 1;},console:{info(){},warn(){}},
  Library:{fileName:x=>x,async prefetchBookIdentity(_u,_r,c){hashes++;return new Promise(resolve=>{c.bind(()=>{hashes--;resolve(undefined)});queueMicrotask(()=>{if(!c.canceled()){hashes--;c.unbind();resolve(undefined);}})})},
  async import(uri,_a,_r,c,_hint,onReady){c.check();events.push('write:'+uri);committed.push(uri);now+=100;onReady();return{id:uri,format:'txt',folderUri:''}},async root(){},async link(_r,id){links.push(id)},beginReaderOpen(){assert.equal(hashes,0);assert.equal(attached,committed.length);events.push('beginReader');return 1;},cancelReaderOpen(){}},
  ReadingDataOrganizationV2:{async saveGroups(){if(failGroup)throw Error('fixture transaction failure');groupWrites++;},async attachVisible(){attached=committed.length;events.push('attach:'+attached)}}};

@@ -48,11 +48,11 @@ export const READER_THEME_PALETTES: Record<string, ReaderThemePalette> = {
   lavender: { bg: '#e6e1ee', fg: '#373247', muted: '#847d96', line: '#cbc4d9', border: '#dbd5e6', accent: '#655b81' }
 };
 
-// Textures use a light paper-like base under a low-opacity repeating pattern.
+// Full-page art and repeatable paper textures share a light, matching base.
 // The base is also the surface color for sheets and the window background.
 export const READER_TEXTURE_PALETTES: Record<string, ReaderThemePalette> = {
-  'texture-linen': { bg: '#efe9da', fg: '#39362e', muted: '#8b8375', line: '#c8c0ad', border: '#d9d0bc', accent: '#6b604b' },
-  'texture-grain': { bg: '#e9e4d8', fg: '#35352d', muted: '#868174', line: '#c5beaf', border: '#d7d0c1', accent: '#666050' },
+  'texture-linen': { bg: '#f0f0ef', fg: '#262d32', muted: '#53636b', line: '#c7d1d5', border: '#d7dfe1', accent: '#416574' },
+  'texture-grain': { bg: '#e9eae8', fg: '#25332c', muted: '#53625b', line: '#c5cec8', border: '#d3d9d5', accent: '#426554' },
   'texture-fiber': { bg: '#f2eee5', fg: '#39382f', muted: '#8b8678', line: '#cbc4b6', border: '#ddd7ca', accent: '#6b6452' },
   'texture-wave': { bg: '#e4ebea', fg: '#2e3e42', muted: '#77888b', line: '#b7c8ca', border: '#cddadd', accent: '#497078' },
   'texture-plaid': { bg: '#e9e2d5', fg: '#3d372c', muted: '#8d836f', line: '#cbbfab', border: '#ddd2bf', accent: '#78684d' },
@@ -80,6 +80,10 @@ export function readerThemeIsCustom(theme: string): boolean {
 
 export function readerTextureKey(theme: string): string {
   return READER_TEXTURE_THEMES.indexOf(theme) >= 0 ? theme.substring('texture-'.length) : '';
+}
+
+export function readerTextureIsFullPage(theme: string): boolean {
+  return theme === 'texture-linen' || theme === 'texture-grain';
 }
 
 // A light/dark polarity change switches ink and paper atomically: interpolating

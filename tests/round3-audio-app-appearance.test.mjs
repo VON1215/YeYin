@@ -25,7 +25,7 @@ test('live appearance watcher only refreshes visible window chrome, preserves au
 });
 test('role card text follows app token and avatar backing adapts in dark; picker/header icons inherit app appearance',()=>{
  for(const page of [panel,legacy]){
-  assert.match(page,/Text\(role\.name\.substring\(0, 1\)\)[\s\S]*?\.fontColor\(this\.tv\(\)\.text\)[^}]*?\.backgroundColor\(role\.gender\.includes\([^\n]*this\.tv\(\)\.dark/);
+  assert.match(page,/Text\(\(role.name === '旁白' \? appUiText\('旁白', this.appUiLanguage\) : role.name\)\.substring\(0, 1\)\)[\s\S]*?\.fontColor\(this\.tv\(\)\.text\)[^}]*?\.backgroundColor\(role\.gender\.includes\([^\n]*this\.tv\(\)\.dark/);
   assert.match(page,/SpeechConsentCard\(\{ message: this\.consentMessage, themeKey: this\.themeKey/);
  }
  assert.match(consent,/appThemeFor\(this\.themeKey\)/);

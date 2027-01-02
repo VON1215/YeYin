@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { Book } from '../model/Books';
 import { fixedPageFormat, isComicFormat, fixedPagePositionValid, fixedPageProgress } from '../model/BookFormats';
 import { Library } from '../service/Library';
@@ -14,6 +15,7 @@ import { FIXED_VIEWPORT_SCALE, FIXED_VIEWPORT_MAX_WIDTH, FIXED_VIEWPORT_MAX_HEIG
 
 @Component
 export struct FixedReaderBody {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   route: AppRoutePort = new BoundAppRoute({
     active: (): boolean => false,
     push: async (_:AppRouteName,__:AppRouteParams):Promise<void>=>{throw new Error('Reader unavailable');},
@@ -325,7 +327,7 @@ export struct FixedReaderBody {
       this.resolveAdjacent(book.id,scope);return true;
     }catch(_){
       if(this.visible()&&this.book===old){
-        this.getUIContext().getPromptAction().showToast({message:'无法打开书籍，请重试'});
+        this.getUIContext().getPromptAction().showToast({message:appUiText('无法打开书籍，请重试', this.appUiLanguage)});
       }return false;
     }finally{
       this.advancePending=false;this.scheduleBarSample();
@@ -341,7 +343,7 @@ export struct FixedReaderBody {
   build(){
     Stack(){
       if(this.error){
-        Column({space:16}){Text(this.error).fontSize(16);Button('返回').onClick(()=>this.leave())}.padding(18)
+        Column({space:16}){Text(this.error).fontSize(16);Button(appUiText('返回', this.appUiLanguage)).onClick(()=>this.leave())}.padding(18)
       }else if(!this.ready){
         LoadingProgress().width(36).height(36)
       }else if(this.book.format==='pdf'){

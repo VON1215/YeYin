@@ -3,13 +3,13 @@ const read=p=>fs.readFileSync('entry/src/main/ets/'+p,'utf8');
 const manager=read('pages/VoiceManager.ets'),local=read('service/LocalVoices.ets');
 test('last menu row opens one multi-select sheet for installed models and voice imports',()=>{
  const menu=manager.slice(manager.indexOf('  @Builder menu()'),manager.indexOf('  @Builder trailing()'));
- assert.match(menu,/恢复已移除音色[\s\S]*?MenuItem\(\{ content: '删除音色文件' \}\)\.id\('voiceDeleteImported'\)\s*\.onClick\(\(\) => this\.requestRemovalPanel\(\)\)\s*\}\s*\}/);
+ assert.match(menu,/恢复已移除音色[\s\S]*?MenuItem\(\{ content: appUiText\('删除音色文件', this\.appUiLanguage\) \}\)\.id\('voiceDeleteImported'\)\s*\.onClick\(\(\) => this\.requestRemovalPanel\(\)\)\s*\}\s*\}/);
  assert.match(manager,/voiceCatalogDeadline\(LocalVoices\.models\(\), VOICE_CATALOG_EXTRAS_MS\)[\s\S]*?new VoiceRemovalEntry\('model'/);
  assert.match(manager,/LazyForEach\(this\.removalSource,[\s\S]*?this\.toggleRemovalEntry\(entry\.key\(\)\)/);
  assert.match(manager,/\.bindSheet\(\$\$this\.removalVisible, this\.removalPanel\(\)/);
  const panel=manager.slice(manager.indexOf('  @Builder removalPanel()'),manager.indexOf('  @Builder menu()'));
  assert.match(panel,/id\('voiceRemovalBack'\)[\s\S]*?id\('voiceRemovalMultiSelect'\)[\s\S]*?name: 'check'[\s\S]*?id\('voiceRemovalConfirm'\)[\s\S]*?LazyForEach\(this\.removalSource/);
- assert.match(panel,/Text\('删除导入项'\)/);
+ assert.match(panel,/Text\(appUiText\('删除导入项', this\.appUiLanguage\)\)/);
  assert.doesNotMatch(panel,/voiceRemovalSelectAll/);
  assert.match(panel,/name: 'list-checks'[\s\S]*?id\('voiceRemovalMultiSelect'\)/);
  assert.match(panel,/voiceRemovalUnknownSources/);
@@ -32,7 +32,7 @@ test('actual VoiceManager removal flow confirms exact model and never removes on
  const src=manager.slice(manager.indexOf('  private async requestLocalModelRemoval('),manager.indexOf('  private async remove(voice: Voice)'));
  const id='a'.repeat(32),other='b'.repeat(32),calls=[];let response=0;
  const models=[{id,name:'Synthetic',speakers:3},{id:other,name:'Other',speakers:2}];
- const V=vm.runInNewContext(stripTypeScriptTypes('class V{'+src+'};V'),{$r:x=>x,LocalVoices:{models:async()=>models,remove:async i=>calls.push(['remove',i])},Speech:{stop:async()=>calls.push('stop'),stopPreview:async()=>calls.push('preview'),refreshVoiceConfig:()=>calls.push('refresh')}});
+ const V=vm.runInNewContext(stripTypeScriptTypes('class V{'+src+'};V'),{appUiText:v=>v,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,$r:x=>x,LocalVoices:{models:async()=>models,remove:async i=>calls.push(['remove',i])},Speech:{stop:async()=>calls.push('stop'),stopPreview:async()=>calls.push('preview'),refreshVoiceConfig:()=>calls.push('refresh')}});
  const v=Object.assign(new V(),{removing:false,batchBusy:false,catalogPending:false,pageShown:true,localModelEntries:models.slice(),previewSeq:0,previewPlaying:true,previewId:'local:'+id+':0',getUIContext:()=>({getPromptAction:()=>({showDialog:async options=>{calls.push(['dialog',options.message]);return{index:response}}})}),load:async()=>calls.push('load'),refreshLocalModels:async()=>{},toast:()=>{}});
  await v.requestLocalModelRemoval(id);assert.equal(calls.length,1);assert.match(calls[0][1],/3 款音色/);assert.equal(v.removing,false);
  calls.length=0;response=1;await v.requestLocalModelRemoval(id);assert.deepEqual(calls.slice(1),['stop','preview',['remove',id],'refresh','load']);assert.equal(v.previewPlaying,false);
@@ -46,7 +46,7 @@ test('combined removal selects by kind, cancels cleanly, and retries only failed
  const calls=[];
  let response=0;
  let rejectPlugin=true;
- const Manager=vm.runInNewContext(code,{
+ const Manager=vm.runInNewContext(code,{appUiText:v=>v,nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,
   $r: value=>value,
   Speech: { stop: async()=>calls.push('stop'), stopPreview:async()=>calls.push('preview'), refreshVoiceConfig:()=>calls.push('refresh') },
   LocalVoices: { remove:async id=>calls.push(['model',id]) },

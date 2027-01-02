@@ -1,3 +1,4 @@
+import { appUiText } from '../service/AppUiText';
 import { AppRoutePort, AppRouteName, AppRouteParams, BoundAppRoute, unboundAppRoute } from '../navigation/AppRoutePort';
 import { SpeechConsentCard } from '../components/SpeechConsentCard';
 import { listeningActionError } from '../model/ListeningActionError';
@@ -19,6 +20,7 @@ import { APP_UI_THEME_KEY, AppThemeTokens, appThemeFor, ensureThemeContrast } fr
 // 已退役（N73 P1-1）：仅保留历史路由注册兼容，不再有任何生产入口；人物档案统一进入 Reader + 紧凑 ListeningPanel。
 @Component
 export struct ListeningBody {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   route: AppRoutePort = unboundAppRoute();
   @Prop @Watch('onHostVisibleChanged') hostVisible: boolean = true;
   @Prop params: AppRouteParams = {};
@@ -54,6 +56,8 @@ export struct ListeningBody {
   @State colorSheet: boolean = false;
   @StorageProp('appUiResolvedThemeKey') @Watch('sheetStyle') themeKey: string = APP_UI_THEME_KEY;
   private tv(): AppThemeTokens { return appThemeFor(this.themeKey); }
+  private sheetSurface(): string { const t = this.tv(); return t.dark ? t.bg : t.surface; }
+  private sheetCardSurface(): string { const t = this.tv(); return t.dark ? t.surface : t.surfaceAlt; }
   private mainScroller: Scroller = new Scroller();
   private voiceScroller: Scroller = new Scroller();
   private pageShown: boolean = false;
@@ -213,87 +217,87 @@ export struct ListeningBody {
     finally { this.previewConsentPending=false; }
   }
   @Builder previewButton(voiceId: string, speed: number, owner: string) {
-    Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ themeKey: this.themeKey, name: this.previewId === owner && this.previewPlaying ? 'pause' : 'play', iconSize: 16, tone: this.previewId === owner && this.previewPlaying ? 'accent' : 'normal' }) }.width(36).height(36) }.id('rolePreview_' + owner).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.previewId === owner && this.previewPlaying ? '停止试听 ' + owner : '试听 ' + owner + '，AI生成').onClick(() => { const voice = this.voices.find((item: Voice) => item.id === voiceId); if (voice) { this.previewVoice(voice, speed, owner); } })
+    Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ themeKey: this.themeKey, name: this.previewId === owner && this.previewPlaying ? 'pause' : 'play', iconSize: 16, tone: this.previewId === owner && this.previewPlaying ? 'accent' : 'normal' }) }.width(36).height(36) }.id('rolePreview_' + owner).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.previewId === owner && this.previewPlaying ? appUiText('停止试听 ', this.appUiLanguage) + owner : appUiText('试听 ', this.appUiLanguage) + owner + appUiText('，AI生成', this.appUiLanguage)).onClick(() => { const voice = this.voices.find((item: Voice) => item.id === voiceId); if (voice) { this.previewVoice(voice, speed, owner); } })
   }
   @Builder voicePicker() {
     Column({ space: 10 }) {
       if (this.consentMessage && this.consentFromSheet) {
         SpeechConsentCard({ message: this.consentMessage, themeKey: this.themeKey, onDecision: (allowed: boolean): void => this.finishRemoteSpeech(allowed) })
       } else {
-      Row({ space: 10 }) { Text('角色音色与语速').fontSize(20).fontWeight(FontWeight.Medium).layoutWeight(1)
-        if (this.previewPlaying) { Text('AI生成').id('legacyVoicePickerAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0) }
-        Button('保存').height(44).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.saveRole()); Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ themeKey: this.themeKey, name: 'x', iconSize: 18 }) }.width(36).height(36) }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).onClick(() => this.voiceSheet = false) }.width('100%')
+      Row({ space: 10 }) { Text(appUiText('角色音色与语速', this.appUiLanguage)).fontSize(20).fontWeight(FontWeight.Medium).layoutWeight(1)
+        if (this.previewPlaying) { Text(appUiText('AI生成', this.appUiLanguage)).id('legacyVoicePickerAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0) }
+        Button(appUiText('保存', this.appUiLanguage)).height(44).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.saveRole()); Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ themeKey: this.themeKey, name: 'x', iconSize: 18 }) }.width(36).height(36) }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).onClick(() => this.voiceSheet = false) }.width('100%')
       Row({ space: 12 }) {
-        TextInput({ text: this.roleName, placeholder: '角色名' }).layoutWeight(1).height(44).enabled(this.activeRole !== 0).onChange((value: string) => this.roleName = value)
-        Select([{ value: '未知' }, { value: '女' }, { value: '男' }]).height(44).value(this.roleGender || '未知').onSelect((_: number, value: string) => this.changeRoleGender(value))
+        TextInput({ text: this.roleName, placeholder: appUiText('角色名', this.appUiLanguage) }).layoutWeight(1).height(44).enabled(this.activeRole !== 0).onChange((value: string) => this.roleName = value)
+        Select([{ value: appUiText('未知', this.appUiLanguage) }, { value: appUiText('女', this.appUiLanguage) }, { value: appUiText('男', this.appUiLanguage) }]).height(44).value(appUiText(this.roleGender || '未知', this.appUiLanguage)).onSelect((index: number, _: string) => this.changeRoleGender(['未知', '女', '男'][index] || '未知'))
       }
-      Row() { Text('人物年龄').fontSize(14).layoutWeight(1); Select([{ value: '未知' }, { value: '儿童' }, { value: '少年' }, { value: '青年' }, { value: '中年' }, { value: '老年' }]).height(44).value(this.roleAge || '未知').onSelect((_: number, value: string) => this.roleAge = value) }.width('100%')
+      Row() { Text(appUiText('人物年龄', this.appUiLanguage)).fontSize(14).layoutWeight(1); Select([{ value: appUiText('未知', this.appUiLanguage) }, { value: appUiText('儿童', this.appUiLanguage) }, { value: appUiText('少年', this.appUiLanguage) }, { value: appUiText('青年', this.appUiLanguage) }, { value: appUiText('中年', this.appUiLanguage) }, { value: appUiText('老年', this.appUiLanguage) }]).height(44).value(appUiText(this.roleAge || '未知', this.appUiLanguage)).onSelect((index: number, _: string) => this.roleAge = ['未知', '儿童', '少年', '青年', '中年', '老年'][index] || '未知') }.width('100%')
       Row({ space: 14 }) {
-        Text('语速 ' + this.roleSpeed.toFixed(1) + '×').fontSize(15).width(85)
+        Text(appUiText('语速 ', this.appUiLanguage) + this.roleSpeed.toFixed(1) + '×').fontSize(15).width(85)
         Slider({ value: this.roleSpeed, min: 0.5, max: 2, step: 0.1 }).layoutWeight(1).height(44).selectedColor(this.tv().accent).onChange((value: number) => this.roleSpeed = Math.round(value * 10) / 10)
         this.previewButton(this.selectedVoice, this.roleSpeed, 'picker:selected')
       }.width('100%')
-      TextInput({ text: this.voiceQuery, placeholder: '搜索音色或来源' }).height(44).onChange((value: string) => this.voiceQuery = value)
+      TextInput({ text: this.voiceQuery, placeholder: appUiText('搜索音色或来源', this.appUiLanguage) }).height(44).backgroundColor(this.tv().field).fontColor(this.tv().text).placeholderColor(this.tv().muted).onChange((value: string) => this.voiceQuery = value)
       List({ scroller: this.voiceScroller }) {
         ForEach(this.voices.filter((voice: Voice) => voice.name.toLowerCase().includes(this.voiceQuery.toLowerCase())), (voice: Voice) => {
           ListItem() { Row({ space: 12 }) {
             Text(this.selectedVoice === voice.id ? '●' : '○').fontSize(20).fontColor(this.selectedVoice === voice.id ? this.tv().accent : this.tv().icon)
             Text(voice.name).fontSize(15).fontColor(this.tv().text).layoutWeight(1).maxLines(2).onClick(() => this.selectRoleVoice(voice))
             this.previewButton(voice.id, this.roleSpeed, 'picker:' + voice.id)
-          }.padding({ top: 6, bottom: 6 }).width('100%').backgroundColor(this.selectedVoice === voice.id ? this.tv().accentSoft : this.tv().surface).borderRadius(14) }.onClick(() => this.selectRoleVoice(voice))
+          }.padding({ top: 6, bottom: 6 }).width('100%').backgroundColor(this.selectedVoice === voice.id ? this.tv().accentSoft : this.sheetCardSurface()).borderRadius(14) }.onClick(() => this.selectRoleVoice(voice))
         }, (voice: Voice) => voice.id)
       }.layoutWeight(1).width('100%')
       }
-    }.padding(16).width('100%').height('100%').backgroundColor(this.tv().bg)
+    }.padding(16).width('100%').height('100%').backgroundColor(this.sheetSurface())
   }
 
   @Builder activeAudioTrailing() {
     if (this.previewPlaying && !this.voiceSheet) {
-      Text('AI生成').id('legacyListeningAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0)
+      Text(appUiText('AI生成', this.appUiLanguage)).id('legacyListeningAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0)
     }
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
     Column() {
-      PageHeader({ themeKey: this.themeKey, title: '本书人物', subtitle: this.book.title, trailing: (): void => { this.activeAudioTrailing(); }, onBack: (): void => { this.route.back(); } })
+      PageHeader({ themeKey: this.themeKey, title: appUiText('本书人物', this.appUiLanguage), subtitle: this.book.title, trailing: (): void => { this.activeAudioTrailing(); }, onBack: (): void => { this.route.back(); } })
       if (this.consentMessage && !this.consentFromSheet) {
         Column() { SpeechConsentCard({ message: this.consentMessage, themeKey: this.themeKey, onDecision: (allowed: boolean): void => this.finishRemoteSpeech(allowed) }) }.width('100%').layoutWeight(1)
       } else {
       Scroll(this.mainScroller) {
         Column({ space: 10 }) {
           Column({ space: LISTENING_HIGHLIGHT_CARD_ROW_GAP }) {
-            Text('朗读高亮').fontSize(14).fontColor(this.tv().text).width('100%')
+            Text(appUiText('朗读高亮', this.appUiLanguage)).fontSize(14).fontColor(this.tv().text).width('100%')
             Row() {
               ForEach(['#dce6c9', '#f4dfad', '#d5e6f3', '#efd6e0'], (color: string) => {
                 Stack() {
               Row().width(24).height(24).backgroundColor(color).borderRadius(12).border({ width: this.highlightColor === color ? 2 : 0, color: ensureThemeContrast(this.tv().primary, color, 3.1) })
-              }.width(44).height(44).accessibilityText('朗读高亮颜色 ' + color + (this.highlightColor === color ? '，已选中' : '')).onClick(() => { this.highlightColor = color; Library.setSetting('speechHighlight', color); })
+              }.width(44).height(44).accessibilityText(appUiText('朗读高亮颜色 ', this.appUiLanguage) + color + (this.highlightColor === color ? appUiText('，已选中', this.appUiLanguage) : '')).onClick(() => { this.highlightColor = color; Library.setSetting('speechHighlight', color); })
               })
               Stack() {
                 Row().width(26).height(26).borderRadius(13).clip(true).sweepGradient({ center: ['50%', '50%'], end: 360, colors: [['#ff6b6b', 0], ['#ffd96b', 0.17], ['#80c97c', 0.34], ['#6bc9d9', 0.5], ['#8c8ee8', 0.67], ['#d18acb', 0.84], ['#ff6b6b', 1]] })
                 Circle().width(12).height(12).fill(this.highlightColor).stroke('#ffffff').strokeWidth(2)
-              }.id('legacySpeechHighlightColor').width(44).height(44).accessibilityText('自定义朗读高亮颜色').onClick(() => this.colorSheet = true)
-                .bindSheet($$this.colorSheet, this.highlightPicker(), { height: 530, showClose: false, maskColor: Color.Transparent, mode: SheetMode.EMBEDDED, backgroundColor: this.tv().bg })
+              }.id('legacySpeechHighlightColor').width(44).height(44).accessibilityText(appUiText('自定义朗读高亮颜色', this.appUiLanguage)).onClick(() => this.colorSheet = true)
+                .bindSheet($$this.colorSheet, this.highlightPicker(), { height: 530, showClose: false, maskColor: Color.Transparent, mode: SheetMode.EMBEDDED, backgroundColor: this.sheetSurface() })
             }.width('100%').justifyContent(FlexAlign.SpaceBetween)
           }.id('legacySpeechHighlights').width('100%').padding({ left: 10, right: 10, top: LISTENING_HIGHLIGHT_CARD_VERTICAL_PADDING, bottom: LISTENING_HIGHLIGHT_CARD_VERTICAL_PADDING }).backgroundColor(this.tv().surface).borderRadius(14)
-          if (this.voiceCatalogPending) { Text('正在更新音色').fontSize(12).fontColor(this.tv().muted).width('100%') }
-          else if (this.voiceCatalogPartial) { Button('部分音色加载失败，重新加载').height(44).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.load()) }
+          if (this.voiceCatalogPending) { Text(appUiText('正在更新音色', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).width('100%') }
+          else if (this.voiceCatalogPartial) { Button(appUiText('部分音色加载失败，重新加载', this.appUiLanguage)).height(44).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.load()) }
           if (this.previewHint || this.status) { Text(this.previewHint || this.status).fontSize(13).fontColor(this.tv().muted).width('100%').lineHeight(22) }
-          Row() { Text('人物 · ' + this.cast.roles.length).fontSize(15).fontColor(this.tv().muted).layoutWeight(1); Button(this.analyzing ? '正在分析…' : '分析角色').height(44).fontSize(12).backgroundColor(this.tv().surface).fontColor(this.tv().text).enabled(!this.analyzing && !this.playing && !this.savingRole && !this.previewConsentPending).onClick(() => this.analyzeCurrentChapter()) }.width('100%')
+          Row() { Text(appUiText('人物 · ', this.appUiLanguage) + this.cast.roles.length).fontSize(15).fontColor(this.tv().muted).layoutWeight(1); Button(this.analyzing ? appUiText('正在分析…', this.appUiLanguage) : appUiText('分析角色', this.appUiLanguage)).height(44).fontSize(12).backgroundColor(this.tv().surface).fontColor(this.tv().text).enabled(!this.analyzing && !this.playing && !this.savingRole && !this.previewConsentPending).onClick(() => this.analyzeCurrentChapter()) }.width('100%')
           ForEach(this.cast.roles, (role: Role, index: number) => {
             Row({ space: 8 }) {
-              Text(role.name.substring(0, 1)).fontSize(16).fontColor(this.tv().text).textAlign(TextAlign.Center).width(32).height(32).backgroundColor(role.gender.includes('女') ? (this.tv().dark ? '#472c38' : '#f2e5e9') : (this.tv().dark ? '#303d2d' : '#e6edde')).borderRadius(16)
+              Text((role.name === '旁白' ? appUiText('旁白', this.appUiLanguage) : role.name).substring(0, 1)).fontSize(16).fontColor(this.tv().text).textAlign(TextAlign.Center).width(32).height(32).backgroundColor(role.gender.includes('女') ? (this.tv().dark ? '#472c38' : '#f2e5e9') : (this.tv().dark ? '#303d2d' : '#e6edde')).borderRadius(16)
               Column({ space: 4 }) {
-                Text(role.name).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
-                if (role.gender || role.age) { Text([role.gender, role.age].filter((v: string) => !!v && v !== '未知').join(' · ')).fontSize(12).fontColor(this.tv().text) }
+                Text(role.name === '旁白' ? appUiText('旁白', this.appUiLanguage) : role.name).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+                if (role.gender || role.age) { Text([role.gender, role.age].filter((v: string) => !!v && v !== '未知').map((v: string): string => appUiText(v, this.appUiLanguage)).join(' · ')).fontSize(12).fontColor(this.tv().text) }
                 Text(this.voiceName(role.voice)).fontSize(13).fontColor(this.tv().text).maxLines(2)
-                Text(role.speed.toFixed(1) + '× · 点击更换音色与语速').fontSize(11).fontColor(this.tv().text)
+                Text(role.speed.toFixed(1) + appUiText('× · 点击更换音色与语速', this.appUiLanguage)).fontSize(11).fontColor(this.tv().text)
               }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minHeight: 44 }).onClick(() => this.edit(index))
               this.previewButton(role.voice, role.speed, 'role:' + role.name)
             }.padding(10).width('100%').backgroundColor(this.tv().surface).borderRadius(14)
           }, (role: Role) => role.name + ':' + role.voice + ':' + role.speed)
-          Text('音色与语速仅用于本书。未分析章节用旁白，联网分析需授权。').id('legacyListeningExplanation').fontSize(12).fontColor(this.tv().muted).lineHeight(23).width('100%')
-          Button('管理音色与模型').height(44).backgroundColor(this.tv().surface).fontColor(this.tv().text).onClick(() => { this.route.push('Settings').catch((): void => {}); })
+          Text(appUiText('音色与语速仅用于本书。未分析章节用旁白，联网分析需授权。', this.appUiLanguage)).id('legacyListeningExplanation').fontSize(12).fontColor(this.tv().muted).lineHeight(23).width('100%')
+          Button(appUiText('管理音色与模型', this.appUiLanguage)).height(44).backgroundColor(this.tv().surface).fontColor(this.tv().text).onClick(() => { this.route.push('Settings').catch((): void => {}); })
         }.padding({ left: 16, right: 16, bottom: 16 }).width('100%')
       }.layoutWeight(1).width('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
       }
@@ -312,13 +316,14 @@ export struct ListeningBody {
       .ignoreLayoutSafeArea(!WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaType.SYSTEM] : [], !WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaEdge.BOTTOM] : [])
       .backgroundColor(this.tv().bg)
       .background(this.tv().bg, { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM] })
-      .bindSheet($$this.voiceSheet, this.voicePicker(), { height: '90%', showClose: false, maskColor: Color.Transparent, mode: SheetMode.EMBEDDED, backgroundColor: this.tv().bg })
+      .bindSheet($$this.voiceSheet, this.voicePicker(), { height: '90%', showClose: false, maskColor: Color.Transparent, mode: SheetMode.EMBEDDED, backgroundColor: this.sheetSurface() })
   }
 }
 
 @Entry
 @Component
 struct Listening {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State private pageVisible: boolean = false;
   @StorageProp('readingAppActive') private appActive: boolean = true;
   private route: AppRoutePort = new BoundAppRoute({

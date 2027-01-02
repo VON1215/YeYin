@@ -1,9 +1,12 @@
+import { RoleAlias } from './RoleIdentity';
+export { RoleAlias } from './RoleIdentity';
 export { Voice } from './Voice';
 export class Role {
   name: string = '';
   gender: string = '';
   age: string = '';
   traits?: string[];
+  manualIdentity?: boolean;
   voiceMatchReason?: string;
   voice: string = 'system:13';
   // auto: host-assigned narrator; manual: explicit user pick; legacy: preserve old saved data.
@@ -19,6 +22,7 @@ export class SpeechTurn {
 }
 export class Cast {
   roles: Role[] = [];
+  aliases?: RoleAlias[];
   enabled: boolean = true;
   title: string = '';
   updated: number = 0;

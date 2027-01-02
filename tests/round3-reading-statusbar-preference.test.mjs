@@ -57,7 +57,7 @@ test('book settings renders default-on switch matching the audio switch and wire
  assert.doesNotMatch(panel,/Checkbox\(\{ name: 'hideReadingStatusBar'/);
  const switchAt=panel.indexOf("id('hideReadingStatusBarCheckbox')"), switchRow=panel.slice(switchAt,panel.indexOf('.onChange',switchAt));
  assert.match(switchRow,/selectedColor\(this.tv\(\).accent\)/);
- assert.match(switchRow,/width\(40\)\.height\(24\)\.responseRegion\(\{ x: -4, y: -12, width: 48, height: 48 \}\)/);
+ assert.match(switchRow,/width\(34\)\.height\(20\)\.responseRegion\(\{ x: -7, y: -14, width: 48, height: 48 \}\)/);
  assert.match(switchRow,/accessibilityText\(this.t\(/);
  assert.match(switchRow,/enabled\(this.settingsUsable\(\) && !this.settingsSaving\(\)\)/);
  assert.match(panel,/id\('hideReadingStatusBarCheckbox'\)[\s\S]{0,500}width: 48, height: 48/);

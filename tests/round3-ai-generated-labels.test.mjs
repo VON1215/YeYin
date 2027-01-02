@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import { readUiContractSource as readFileSync } from './ui-contract-source.mjs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 const src=f=>readFileSync(new URL('../entry/src/main/ets/'+f,import.meta.url),'utf8');
@@ -8,7 +8,7 @@ test('Reader header and toolbar omit their audio designation while Player retain
  const reader=src('pages/Reader.ets'),player=src('pages/Player.ets'),header=src('components/PageHeader.ets');
  assert.doesNotMatch(reader,/readerAiAudioLabel|readerToolbarAiAudioLabel/);
  assert.match(reader,/readerHeaderFrame'\).height\(READER_HEADER_BASE_HEIGHT \+ this.headerMargin\)/);
- assert.match(player,/statusLabel: this.noBook \? '' : this.statusView\(\)/);
+ assert.match(player,/statusLabel: this.noBook \? '' : appUiText\(this.statusView\(\), this.appUiLanguage\)/);
  assert.doesNotMatch(player,/mediaLabel:/);
  assert.doesNotMatch(header,/playerAiAudioLabel|mediaLabel/);
  assert.match(header,/Text\(this.statusLabel\).id\('playerStatus'\)/);

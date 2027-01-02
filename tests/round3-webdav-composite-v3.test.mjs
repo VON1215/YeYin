@@ -18,7 +18,7 @@ const empty={format:'yueting-unresolved-annotation-sidecar',version:1,records:[]
 const v4=(portable=local,records=[])=>({format:'yueting-local-reading-data',version:4,portable,unresolved:{...empty,records}});
 function harness(sdk=23, initial={}){
  const pref=new Map(initial.pref||[]),asset=new Map(initial.asset||[]),events=[],responses=[],delays=[];let serial=initial.serial||0,blocked,saveFault,secretFault,weakWait;
- const ctx={...dav,...backup,...progress,READING_DATA_FILE_MAX_BYTES:32*1024*1024,WEBDAV_AUTO_PROGRESS_CONSENT_KEY:LEGACY,WEBDAV_AUTO_READING_DATA_CONSENT_KEY:FULL,WEBDAV_AUTO_COMPOSITE_V3_CONSENT_KEY:OLD3,WEBDAV_AUTO_COMPOSITE_V4_CONSENT_KEY:V3,cryptoFramework:{createMd(){const h=createHash('sha256');return{async update(b){h.update(b.data)},async digest(){return{data:h.digest()}}}}},
+ const ctx={nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,...dav,...backup,...progress,READING_DATA_FILE_MAX_BYTES:32*1024*1024,WEBDAV_AUTO_PROGRESS_CONSENT_KEY:LEGACY,WEBDAV_AUTO_READING_DATA_CONSENT_KEY:FULL,WEBDAV_AUTO_COMPOSITE_V3_CONSENT_KEY:OLD3,WEBDAV_AUTO_COMPOSITE_V4_CONSENT_KEY:V3,cryptoFramework:{createMd(){const h=createHash('sha256');return{async update(b){h.update(b.data)},async digest(){return{data:h.digest()}}}}},
  ProgressAutoProvider:{exclusive:async fn=>fn(),huaweiConfigured:async()=>!!pref.get(HUAWEI),webDavConfigured:async()=>!!pref.get(LEGACY)||!!pref.get(FULL)||!!pref.get(OLD3)||!!pref.get(V3)},
  deviceInfo:{sdkApiVersion:sdk},ArrayBuffer,Uint8Array,Date,
  util:{TextEncoder:class{encodeInto(v){return new TextEncoder().encode(v)}},TextDecoder:{create:(_,opts)=>({decodeToString:bytes=>new TextDecoder('utf-8',opts).decode(bytes)})},Base64Helper:class{encodeToStringSync(b){return Buffer.from(b).toString('base64')}},generateRandomUUID:()=> '00000000-0000-4000-8000-'+String(++serial).padStart(12,'0')},
@@ -267,7 +267,7 @@ function compositeUi(h,answers,localArchive=v4()){
  const source=readFileSync(new URL('../entry/src/main/ets/pages/WebDavSettings.ets',import.meta.url),'utf8');
  const begin=source.indexOf('  private compositeUploadFailure(');
  const end=source.indexOf('  private async downloadCompositeV3(',begin);
- const context={WebDavSync:h.S,webDavCompositeFailureKind:dav.webDavCompositeFailureKind,ReadingDataSyncOperationsV4:{snapshot:async()=>localArchive},ReadingDataCompositeOperationsV3:{idle:()=>true},compositeV3Scope:()=> 'synthetic scope',$r:r=>r};
+ const context={nativeDialogBackground:()=>undefined,nativeDialogBlur:()=>undefined,WebDavSync:h.S,webDavCompositeFailureKind:dav.webDavCompositeFailureKind,ReadingDataSyncOperationsV4:{snapshot:async()=>localArchive},ReadingDataCompositeOperationsV3:{idle:()=>true},compositeV3Scope:()=> 'synthetic scope',$r:r=>r};
  vm.runInNewContext(stripTypeScriptTypes('class Page{'+source.slice(begin,end)+'};globalThis.Page=Page;'),context);
  const dialogs=[],fixture=Object.assign(new context.Page(),{shown:true,generation:1,uiLanguage:'zh-Hans',status:'',busy:false,canSync:()=>true,
   begin(){this.busy=true;return ++this.generation},finish(){this.busy=false},v3:(cn)=>cn,fail(msg){this.status=msg;this.statusError=true},

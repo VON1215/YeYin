@@ -7,7 +7,6 @@ export interface AboutLicense {
 export const ABOUT_LICENSES: AboutLicense[] = [
   { id: 'quickjs', name: 'QuickJS HarmonyOS', license: 'MIT', path: 'third-party/quickjs-LICENSE.txt' },
   { id: 'lucide', name: 'Lucide Static 1.94.0', license: 'ISC', path: 'third-party/lucide-LICENSE.txt' },
-  { id: 'cccedict', name: 'CC-CEDICT', license: 'CC BY-SA 4.0', path: 'third-party/cc-cedict-ATTRIBUTION.txt' },
   { id: 'foliate-mobi', name: 'Foliate-js MOBI', license: 'MIT', path: 'third-party/foliate-js-LICENSE' },
   { id: 'opencc', name: 'OpenCC 1.4.2', license: 'Apache-2.0', path: 'third-party/opencc-LICENSE.txt' },
   { id: 'sherpa', name: 'sherpa-onnx 1.13.3', license: 'Apache-2.0', path: 'third-party/sherpa-onnx-LICENSE.txt' },

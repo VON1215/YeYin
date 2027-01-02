@@ -20,7 +20,7 @@ test('About centers actual app icon/name and reads installed version; one scroll
 });
 test('actual license texts bundled and identifiers whitelisted, no fake contact routes',()=>{
  const catalog=read('model/AboutCatalog.ts');
- for(const name of ['quickjs-LICENSE.txt','lucide-LICENSE.txt','opencc-LICENSE.txt','cc-cedict-ATTRIBUTION.txt','sherpa-onnx-LICENSE.txt','onnxruntime-1.16.3-LICENSE.txt','onnxruntime-1.16.3-ThirdPartyNotices.txt','IPA-1.0.txt','LXGW-Fonts-LICENSE.txt']) {
+ for(const name of ['quickjs-LICENSE.txt','lucide-LICENSE.txt','opencc-LICENSE.txt','sherpa-onnx-LICENSE.txt','onnxruntime-1.16.3-LICENSE.txt','onnxruntime-1.16.3-ThirdPartyNotices.txt','IPA-1.0.txt','LXGW-Fonts-LICENSE.txt']) {
   assert.ok(catalog.includes(name),name);
   assert.ok(fs.existsSync('entry/src/main/resources/rawfile/'+(name.includes('IPA-')||name.includes('LXGW-')?'font-licenses/':'third-party/')+name),name);
  }

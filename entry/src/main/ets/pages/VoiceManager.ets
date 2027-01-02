@@ -1,3 +1,6 @@
+import { appUiText } from '../service/AppUiText';
+import { detachedSwipeProgress, detachedSwipeScale, detachedSwipeShift, liquidBridgePath } from '../model/DetachedSwipeMotion';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { nativeVoiceIdentity, validateNativeVoiceCredential, NATIVE_AZURE_ADAPTER, NATIVE_JSON_WAV_ADAPTER, NATIVE_MULTIPART_PCM_ADAPTER, NATIVE_BAIDU_ADAPTER, NATIVE_BAIDU_SHORT_ADAPTER, requiresOfficialVoiceCredential, hasNativeVoiceMarker } from '../service/NativeVoiceConfig';
 import { SpeechConsentCard } from '../components/SpeechConsentCard';
@@ -55,6 +58,7 @@ class VoiceRemovalEntry {
 
 @Component
 export struct VoiceManagerContent {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop @Watch('activeChanged') active: boolean = false;
   backGate: ReplacementRulesBackGate = new ReplacementRulesBackGate();
   onExit: () => void = (): void => {};
@@ -111,7 +115,7 @@ export struct VoiceManagerContent {
   @State editSaving: boolean = false;
   @StorageProp('appUiResolvedThemeKey') @Watch('uiThemeChanged') themeKey: string = APP_UI_THEME_KEY;
   private source: VoiceListSource<Voice> = new VoiceListSource<Voice>();
-  private scroller: Scroller = new Scroller();
+  private scroller: ListScroller = new ListScroller();
   private edited: Voice = new Voice();
   private pageShown: boolean = false;
   private stopAutoDisabledWatch?:()=>void;
@@ -119,10 +123,14 @@ export struct VoiceManagerContent {
   @State sheetViewportWidth: number = 0;
   @State sheetKeyboardInset: number = 0;
   @State editorSheetMounted: boolean = false;
+  @State editorSheetClosing: boolean = false;
   @State removalSheetMounted: boolean = false;
+  @State removalSheetClosing: boolean = false;
   @State editorSheetType: SheetType | undefined = undefined;
   @State removalSheetType: SheetType | undefined = undefined;
   private sheetViewportToken: number = 0;
+  private editorSheetEpoch: number = 0;
+  private removalSheetEpoch: number = 0;
   private sheetViewportOff: (()=>void) | undefined = undefined;
   private previewSeq: number = 0;
   private previewConsentPending: boolean = false;
@@ -131,6 +139,8 @@ export struct VoiceManagerContent {
   private previewReturnVoiceId:string='';
   @State consentMessage: string = '';
   private consentResolve: ((allowed: boolean) => void) | undefined = undefined;
+  @State private voiceSwipeHeights: Map<string, number> = new Map<string, number>();
+  @State private voiceSwipeProgress: Map<string, number> = new Map<string, number>();
   private removing: boolean = false;
   private editOpening: boolean = false;
   private uiThemeChanged(): void { this.sheetStyle(this.editVisible); }
@@ -145,7 +155,7 @@ export struct VoiceManagerContent {
     if(this.previewConsentPending||this.previewPlaying){
       try{this.previewReturnOffset=this.scroller.currentOffset().yOffset;this.previewReturnVoiceId=this.previewPendingVoiceId||this.previewId;}catch(_){}
     }
-    this.pageShown = false;this.stopSheetViewport();this.editorSheetMounted=false;this.removalSheetMounted=false;this.editorSheetType=undefined;this.removalSheetType=undefined;this.stopAutoDisabledWatch?.();this.stopAutoDisabledWatch=undefined; this.clearRemovalOpenTimer(); this.removalVisible = false; this.removalLoadGeneration++; this.cancelVoiceCatalogLoad(); this.finishRemoteSpeech(false); this.previewConsentPending=false; this.previewPendingVoiceId='';this.previewSeq++; if (this.previewId || this.previewPlaying) { this.previewPlaying = false; this.previewId = ''; Speech.stopPreview().catch(() => {}); } }
+    this.pageShown = false;this.editorSheetEpoch++;this.removalSheetEpoch++;this.stopSheetViewport();this.editorSheetMounted=false;this.removalSheetMounted=false;this.editorSheetClosing=false;this.removalSheetClosing=false;this.editorSheetType=undefined;this.removalSheetType=undefined;this.stopAutoDisabledWatch?.();this.stopAutoDisabledWatch=undefined; this.clearRemovalOpenTimer(); this.removalVisible = false; this.removalLoadGeneration++; this.cancelVoiceCatalogLoad(); this.finishRemoteSpeech(false); this.previewConsentPending=false; this.previewPendingVoiceId='';this.previewSeq++; if (this.previewId || this.previewPlaying) { this.previewPlaying = false; this.previewId = ''; Speech.stopPreview().catch(() => {}); } }
   private consumeBack(): boolean { if (this.consentResolve) { this.finishRemoteSpeech(false); return true; } if (this.httpConsentBusy || this.removalBusy) { return true; } if (this.removalOpenTimer >= 0) { this.clearRemovalOpenTimer(); return true; } if (this.removalVisible) { this.removalVisible = false; return true; } if (this.editVisible) { if (!this.editSaving) { this.editVisible = false; } return true; } if (this.batch || this.sorting) { this.batch = false; this.sorting = false; this.selected = [];this.updateVoiceRows(); return true; } return false; }
   aboutToAppear(): void { this.updateNavigationInset(); this.backGate.handle = (): boolean => this.consumeBack(); this.activeChanged(); }
   aboutToDisappear(): void { if (this.pageShown) { this.hidePage(); } this.backGate.handle = (): boolean => false; }
@@ -160,10 +170,13 @@ export struct VoiceManagerContent {
   private refreshNavigationInset():void {
     WindowStyle.settled().then(()=>{if(this.pageShown){this.updateNavigationInset();}});
   }
+  private sheetPaintRequested(): boolean {
+    return (this.editVisible && !this.editorSheetClosing) || (this.removalVisible && !this.removalSheetClosing);
+  }
   private sheetBottomBandHeight():number {
     if(this.sheetKeyboardInset>0){return 0;}
-    const editor=this.editVisible||this.editorSheetMounted;
-    const removal=this.removalVisible||this.removalSheetMounted;
+    const editor=this.editVisible&&!this.editorSheetClosing;
+    const removal=this.removalVisible&&!this.removalSheetClosing;
     if(!editor&&!removal){return 0;}
     const type=editor?this.editorSheetType:this.removalSheetType;
     // Native default bottom sheet is used on narrow windows. Once the
@@ -191,23 +204,43 @@ export struct VoiceManagerContent {
     }).catch(()=>{});
   }
   private editorSheetAppearing():void {
-    this.editorSheetMounted=true;this.sheetStyle(true);
+    this.editorSheetEpoch++;this.editorSheetMounted=true;this.editorSheetClosing=false;this.sheetStyle(true);
+  }
+  private editorSheetClosingNow(): void {
+    // ArkUI disallows reactive state changes in onWillDisappear. Defer and
+    // invalidate the callback if this sheet reappears or finishes first.
+    const epoch=this.editorSheetEpoch;
+    setTimeout(():void=>{
+      if(!this.pageShown||this.editorSheetEpoch!==epoch||!this.editorSheetMounted){return;}
+      this.editorSheetClosing=true;this.sheetStyle(false);
+    },0);
   }
   private editorSheetDisappeared():void {
-    if(!this.editVisible){this.editorSheetMounted=false;this.editorSheetType=undefined;}
+    this.editorSheetEpoch++;
+    if(!this.editVisible){this.editorSheetMounted=false;this.editorSheetClosing=false;this.editorSheetType=undefined;}
     this.sheetStyle(false);
   }
   private removalSheetAppearing():void {
-    this.removalSheetMounted=true;this.sheetStyle(true);
+    this.removalSheetEpoch++;this.removalSheetMounted=true;this.removalSheetClosing=false;this.sheetStyle(true);
+  }
+  private removalSheetClosingNow(): void {
+    // ArkUI disallows reactive state changes in onWillDisappear. Defer and
+    // invalidate the callback if this sheet reappears or finishes first.
+    const epoch=this.removalSheetEpoch;
+    setTimeout(():void=>{
+      if(!this.pageShown||this.removalSheetEpoch!==epoch||!this.removalSheetMounted){return;}
+      this.removalSheetClosing=true;this.sheetStyle(false);
+    },0);
   }
   private removalSheetDisappeared():void {
-    if(!this.removalVisible){this.removalSheetMounted=false;this.removalSheetType=undefined;this.removalMultiSelect=false;this.removalSelected=[];}
+    this.removalSheetEpoch++;
+    if(!this.removalVisible){this.removalSheetMounted=false;this.removalSheetClosing=false;this.removalSheetType=undefined;this.removalMultiSelect=false;this.removalSelected=[];}
     this.sheetStyle(false);
   }
   private sheetStyle(open: boolean): void {
     if (!this.pageShown) { return; }
     const t: AppThemeTokens = this.tv();
-    WindowStyle.apply('#00000000', t.statusInk, '#00000000', t.statusInk, true, t.bg);
+    WindowStyle.apply('#00000000', t.statusInk, '#00000000', t.statusInk, true, t.bg, !open);
   }
   private cancelVoiceCatalogLoad(): void { this.voiceLoadGeneration++; this.loading = false; this.catalogPending = false; }
   private publishVoiceCatalog(voices: Voice[], partial: boolean = true): void {
@@ -328,7 +361,7 @@ export struct VoiceManagerContent {
     this.httpConsentBusy = true;
     try {
       const source = HttpVoiceConsent.source(voice);
-      if (!source) { this.toast('HTTP服务地址无效'); return; }
+      if (!source) { this.toast(appUiText('HTTP服务地址无效', this.appUiLanguage)); return; }
       // Snapshot exactly the currently imported, visible rows of this source.
       // Future imports/configuration edits are not covered by this decision.
       const rows = this.voices.filter((item: Voice): boolean => !item.hidden && isLegacyHttpVoice(item) && HttpVoiceConsent.source(item) === source)
@@ -336,7 +369,7 @@ export struct VoiceManagerContent {
       if (!rows.length || !rows.some((item: Voice): boolean => item.id === voice.id)) { return; }
       const revoke = await HttpVoiceConsent.status(voice);
       if (!active()) { return; }
-      if (revoke !== expectedRevoke) { this.toast('授权状态已变化，请重试'); await this.load(); return; }
+      if (revoke !== expectedRevoke) { this.toast(appUiText('授权状态已变化，请重试', this.appUiLanguage)); await this.load(); return; }
       if (revoke) {
         // Revocation is direct and source-scoped. The transport gate is authoritative.
         this.httpAuthorizedIds = this.httpAuthorizedIds.filter((id: string): boolean => !rows.some((item: Voice): boolean => item.id === id));
@@ -345,17 +378,17 @@ export struct VoiceManagerContent {
           this.previewSeq++; this.previewPlaying = false; this.previewId = '';
           await Speech.stopPreview();
         }
-        if (active()) { this.toast('已撤销此来源HTTP授权'); }
+        if (active()) { this.toast(appUiText('已撤销此来源HTTP授权', this.appUiLanguage)); }
       } else {
         const allowed = await this.confirmRemoteSpeech('HTTP未加密，朗读文字可能被查看或篡改。\n仅授权此服务：'+source+'\n本次包含 '+rows.length+' 款已导入音色；授权后可手动启用。');
         if (!allowed || !active()) { return; }
         await HttpVoiceConsent.authorize(rows); Speech.refreshVoiceConfig();
-        if (active()) { this.toast('已授权此来源，请启用所需音色'); }
+        if (active()) { this.toast(appUiText('已授权此来源，请启用所需音色', this.appUiLanguage)); }
       }
       if (active()) { await this.load(); }
     } catch (_) {
       Speech.refreshVoiceConfig();
-      if (active()) { this.toast('HTTP授权未完成，请重试'); await this.load(); }
+      if (active()) { this.toast(appUiText('HTTP授权未完成，请重试', this.appUiLanguage)); await this.load(); }
     } finally { this.httpConsentBusy = false; }
   }
   private async currentImportedPreviewVoice(voice:Voice):Promise<boolean>{
@@ -387,10 +420,10 @@ export struct VoiceManagerContent {
       // An unauthorized HTTP source is locally blocked, without needlessly
       // invoking system login. Recheck after the login await for revocation.
       const http = isLegacyHttpVoice(voice);
-      if (http && !await this.canUseHttpVoice(voice)) { if(active()){this.toast('请先授权此HTTP服务');} return; }
+      if (http && !await this.canUseHttpVoice(voice)) { if(active()){this.toast(appUiText('请先授权此HTTP服务', this.appUiLanguage));} return; }
       if (!active()) { return; }
       if (!await requestGenerationLogin(this.getUIContext(), active, (message: string): void => this.toast(message))) { return; }
-      if (http && !await this.canUseHttpVoice(voice)) { if(active()){this.toast('请先授权此HTTP服务');} return; }
+      if (http && !await this.canUseHttpVoice(voice)) { if(active()){this.toast(appUiText('请先授权此HTTP服务', this.appUiLanguage));} return; }
       if (!active()) { return; }
       if(voice.provider==='plugin'&&!await Speech.requestVoiceConsent(voice,async():Promise<boolean>=>false,active)){return;}
       if(!active())return;
@@ -467,13 +500,13 @@ export struct VoiceManagerContent {
     if(pending){
       const generation=this.voiceLoadGeneration;
       if(!isImportedVoice(voice)||isLegacyHttpVoice(voice)||!this.pageShown){return;}
-      try{if(!await this.currentImportedPreviewVoice(voice)){return;}}catch(_){if(this.pageShown){this.toast('音色尚未就绪，请重试');}return;}
+      try{if(!await this.currentImportedPreviewVoice(voice)){return;}}catch(_){if(this.pageShown){this.toast(appUiText('音色尚未就绪，请重试', this.appUiLanguage));}return;}
       if(!this.pageShown||generation!==this.voiceLoadGeneration){return;}
       this.cancelVoiceCatalogLoad();
     }
     if (value && isLegacyHttpVoice(voice)) {
       const generation = this.voiceLoadGeneration;
-      if (!await this.canUseHttpVoice(voice) || !this.pageShown || generation !== this.voiceLoadGeneration) { if(this.pageShown){this.toast('请先授权此HTTP服务');this.filter();} return; }
+      if (!await this.canUseHttpVoice(voice) || !this.pageShown || generation !== this.voiceLoadGeneration) { if(this.pageShown){this.toast(appUiText('请先授权此HTTP服务', this.appUiLanguage));this.filter();} return; }
     }
     const previousEnabled: boolean = voice.enabled; const previousFailure=voice.autoDisabled;
     const previousDisabled: string[] = this.disabledIds.slice();
@@ -492,20 +525,37 @@ export struct VoiceManagerContent {
     this.publishVoiceCatalog(this.voices,this.catalogPartial);
     if(pending&&this.pageShown){this.load();}
   }
+  private voiceSwipeHeight(id: string): number { return this.voiceSwipeHeights.get(id) ?? 48; }
+  private measureVoiceSwipeHeight(id: string, height: number): void {
+    if (!Number.isFinite(height) || height < 48 || Math.abs(this.voiceSwipeHeight(id) - height) < 0.5) { return; }
+    const measured = new Map<string, number>(this.voiceSwipeHeights);
+    measured.set(id, height); this.voiceSwipeHeights = measured;
+  }
+  private canSwipeRemove(): boolean {
+    return this.pageShown && !this.batch && !this.sorting && !this.catalogPending && !this.catalogPartial &&
+      !this.batchBusy && !this.orderBusy && !this.removing && !this.httpConsentBusy;
+  }
+  private async requestSwipeRemove(id: string): Promise<void> {
+    if (!this.canSwipeRemove()) { return; }
+    const current = this.voices.find((voice: Voice): boolean => voice.id === id && !voice.hidden);
+    if (!current) { return; }
+    try { this.scroller.closeAllSwipeActions(); } catch (_) {}
+    await this.remove(current);
+  }
   private async requestLocalModelRemoval(id: string): Promise<void> {
     if (this.removing || this.batchBusy || this.catalogPending || !this.pageShown) { return; }
     this.removing = true;
     try {
       const model = (await LocalVoices.models()).find((entry: LocalModel): boolean => entry.id === id);
-      if (!model || !this.pageShown) { if (this.pageShown) { this.toast('本地模型已移除'); } return; }
-      const result = await this.getUIContext().getPromptAction().showDialog({ title: '删除“' + model.name + '”？', message: '将删除应用内模型文件及 ' + model.speakers + ' 款音色，不会删除原始 ZIP。角色档案保留，当前朗读和试听将停止。', buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '删除模型', color: $r('app.color.app_dialog_danger') }] });
+      if (!model || !this.pageShown) { if (this.pageShown) { this.toast(appUiText('本地模型已移除', this.appUiLanguage)); } return; }
+      const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('删除“', this.appUiLanguage) + model.name + '”？', message: appUiText('将删除应用内模型文件及 ', this.appUiLanguage) + model.speakers + ' 款音色，不会删除原始 ZIP。角色档案保留，当前朗读和试听将停止。', buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('删除模型', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }] });
       if (result.index !== 1 || !this.pageShown) { return; }
       await Speech.stop('local-model-remove');
       this.previewSeq++; this.previewPlaying = false; this.previewId = '';
       await Speech.stopPreview();
       await LocalVoices.remove(id);
       Speech.refreshVoiceConfig();
-      if (this.pageShown) { await this.load(); this.toast('本地模型已删除'); }
+      if (this.pageShown) { await this.load(); this.toast(appUiText('本地模型已删除', this.appUiLanguage)); }
     } catch (e) {
       if (this.pageShown) { this.toast((e as Error).message || '删除本地模型失败，请重试'); }
     } finally { this.removing = false; }
@@ -515,7 +565,7 @@ export struct VoiceManagerContent {
     if (voice.provider === 'local') { await this.requestLocalModelRemoval(voice.model); return; }
     this.removing = true;
     try {
-      const result = await this.getUIContext().getPromptAction().showDialog({ title: '移除“' + voice.name + '”？', message: '从音色列表中移除。已保存的角色档案会保留，可从菜单恢复音色。', buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '移除', color: $r('app.color.app_dialog_danger') }] });
+      const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('移除“', this.appUiLanguage) + voice.name + '”？', message: appUiText('从音色列表中移除。已保存的角色档案会保留，可从菜单恢复音色。', this.appUiLanguage), buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('移除', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }] });
       if (result.index !== 1) { return; }
       const previousHidden: boolean = voice.hidden;
       voice.hidden = true;
@@ -530,7 +580,7 @@ export struct VoiceManagerContent {
         this.previewSeq++;
         this.previewId = ''; this.previewPlaying = false;
         try { await Speech.stopPreview(); }
-        catch (_) { this.toast('音色已移除，但试听未能停止'); }
+        catch (_) { this.toast(appUiText('音色已移除，但试听未能停止', this.appUiLanguage)); }
       }
       Speech.refreshVoiceConfig();
       await this.load();
@@ -543,10 +593,10 @@ export struct VoiceManagerContent {
     try {
       const installed = await voiceCatalogDeadline(LocalVoices.list(), VOICE_CATALOG_EXTRAS_MS).catch((): Voice[] => []);
       const restored = await VoiceLibrary.restore(installed.map((voice: Voice): string => voice.id));
-      if (!restored) { this.toast('没有可恢复的已移出音色'); return; }
+      if (!restored) { this.toast(appUiText('没有可恢复的已移出音色', this.appUiLanguage)); return; }
       Speech.refreshVoiceConfig();
       await this.load();
-      if (!this.loadError) { this.toast('已恢复音色'); }
+      if (!this.loadError) { this.toast(appUiText('已恢复音色', this.appUiLanguage)); }
     } catch (e) {
       await this.load();
       this.toast((e as Error).message || '恢复已移除音色失败，请重试');
@@ -642,10 +692,10 @@ export struct VoiceManagerContent {
     this.removing = true;
     let refresh = false;
     try {
-      const result = await this.getUIContext().getPromptAction().showDialog({
-        title: '删除所选的 ' + targets.length + ' 项？',
-        message: '将从页音删除所选导入项及其音色。原始文件和角色档案保留，当前朗读和试听将停止。',
-        buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '删除', color: $r('app.color.app_dialog_danger') }]
+      const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(),
+        title: appUiText('删除所选的 ', this.appUiLanguage) + targets.length + ' 项？',
+        message: appUiText('将从页音删除所选导入项及其音色。原始文件和角色档案保留，当前朗读和试听将停止。', this.appUiLanguage),
+        buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('删除', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }]
       });
       if (result.index !== 1 || !this.pageShown || !this.removalVisible) { return; }
       await Speech.stop('imported-voice-remove');
@@ -667,13 +717,13 @@ export struct VoiceManagerContent {
       const deleted = targets.length - failed.length;
       if (!failed.length) {
         this.removalVisible = false;
-        this.toast('已删除 ' + deleted + ' 项');
+        this.toast(appUiText('已删除 ', this.appUiLanguage) + deleted + ' 项');
       } else {
-        this.toast('已删除 ' + deleted + ' 项，' + failed.length + ' 项未能完成删除');
+        this.toast(appUiText('已删除 ', this.appUiLanguage) + deleted + ' 项，' + failed.length + ' 项未能完成删除');
         await this.loadRemovalEntries();
       }
     } catch (_) {
-      if (this.pageShown) { this.toast('未能删除，请重试'); }
+      if (this.pageShown) { this.toast(appUiText('未能删除，请重试', this.appUiLanguage)); }
     } finally {
       this.removalBusy = false;
       this.removing = false;
@@ -715,7 +765,7 @@ export struct VoiceManagerContent {
         this.editVisible = false;
         if (this.pageShown) {
           const updated = await VoiceLibrary.apply(this.voices);
-          if (this.pageShown) { this.publishVoiceCatalog(updated,this.catalogPartial); this.toast('语速已保存'); }
+          if (this.pageShown) { this.publishVoiceCatalog(updated,this.catalogPartial); this.toast(appUiText('语速已保存', this.appUiLanguage)); }
         }
         return;
       }
@@ -756,7 +806,7 @@ export struct VoiceManagerContent {
         } else {
           await this.load();
         }
-        this.toast('音色设置已保存');
+        this.toast(appUiText('音色设置已保存', this.appUiLanguage));
       }
     } catch (e) {
       const message = (e as Error).message || '保存失败，请重试';
@@ -779,7 +829,7 @@ export struct VoiceManagerContent {
         if (!this.pageShown) { return; }
         this.uniformSpeedDirty = false;
         this.publishVoiceCatalog(updated,this.catalogPartial);
-        this.toast('已统一语速');
+        this.toast(appUiText('已统一语速', this.appUiLanguage));
       }
     } catch (error) {
       if (this.pageShown) { this.toast((error as Error).message || '语速未保存，请重试'); }
@@ -806,7 +856,7 @@ export struct VoiceManagerContent {
     try {
       const ids: string[] = this.selected.slice();
       if (remove) {
-        const result = await this.getUIContext().getPromptAction().showDialog({ title: '移出所选音色？', message: '仅从音色列表移出，可从菜单恢复，不删除本地模型文件。', buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '移出', color: $r('app.color.app_dialog_danger') }] });
+        const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('移出所选音色？', this.appUiLanguage), message: appUiText('仅从音色列表移出，可从菜单恢复，不删除本地模型文件。', this.appUiLanguage), buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('移出', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }] });
         if (result.index !== 1) { return; }
       }
       if (remove && this.previewId && ids.includes(this.previewId)) {
@@ -832,26 +882,26 @@ export struct VoiceManagerContent {
       Row() {
         Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 20 }) }
           .id('voiceRemovalBack').width(44).height(44).padding(0).backgroundColor(Color.Transparent)
-          .enabled(!this.removalBusy).accessibilityText('返回音色管理').onClick(() => { this.removalVisible = false; })
-        Text('删除导入项').fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text)
+          .enabled(!this.removalBusy).accessibilityText(appUiText('返回音色管理', this.appUiLanguage)).onClick(() => { this.removalVisible = false; })
+        Text(appUiText('删除导入项', this.appUiLanguage)).fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.tv().text)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         Button({ type: ButtonType.Circle }) { AppIcon({ name: 'list-checks', iconSize: 20, tone: this.removalMultiSelect ? 'accent' : 'normal' }) }
           .id('voiceRemovalMultiSelect').width(44).height(44).padding(0).backgroundColor(Color.Transparent)
           .enabled(!this.removalBusy && !this.removalLoading && this.removalCount > 0)
-          .accessibilityText(this.removalMultiSelect ? '退出多选' : '多选').accessibilitySelected(this.removalMultiSelect)
+          .accessibilityText(this.removalMultiSelect ? appUiText('退出多选', this.appUiLanguage) : appUiText('多选', this.appUiLanguage)).accessibilitySelected(this.removalMultiSelect)
           .onClick(() => this.toggleRemovalMultiSelect())
         Button({ type: ButtonType.Circle }) { AppIcon({ name: 'check', iconSize: 22, tone: this.removalSelected.length > 0 ? 'danger' : 'muted' }) }
           .id('voiceRemovalConfirm').width(44).height(44).padding(0).backgroundColor(Color.Transparent)
           .enabled(this.removalMultiSelect && !this.removalBusy && !this.removalLoading && this.removalSelected.length > 0)
-          .accessibilityText(this.removalBusy ? '正在删除' : '删除所选 ' + this.removalSelected.length + ' 项')
+          .accessibilityText(this.removalBusy ? appUiText('正在删除', this.appUiLanguage) : appUiText('删除所选 ', this.appUiLanguage) + this.removalSelected.length + appUiText(' 项', this.appUiLanguage))
           .onClick(() => this.deleteRemovalEntries())
       }.width('100%').alignItems(VerticalAlign.Center)
       if (this.removalLoadFailed) {
-        Button('部分导入项读取失败，重试').fontSize(13).height(44).width('100%')
+        Button(appUiText('部分导入项读取失败，重试', this.appUiLanguage)).fontSize(13).height(44).width('100%')
           .enabled(!this.removalLoading && !this.removalBusy).onClick(() => this.loadRemovalEntries())
       }
       if (this.removalUnknownCount > 0 && !this.removalLoading) {
-        Text(this.removalUnknownCount + ' 款音色原文件名未知，请重新导入原 JSON 文件以恢复来源。').id('voiceRemovalUnknownSources')
+        Text(this.removalUnknownCount + appUiText(' 款音色原文件名未知，请重新导入原 JSON 文件以恢复来源。', this.appUiLanguage)).id('voiceRemovalUnknownSources')
           .fontSize(13).fontColor(this.tv().muted).width('100%')
       }
       if (this.removalLoading) {
@@ -859,7 +909,7 @@ export struct VoiceManagerContent {
           .justifyContent(FlexAlign.Center).layoutWeight(1).width('100%')
       } else if (this.removalCount === 0) {
         Column() {
-          if (!this.removalLoadFailed && this.removalUnknownCount === 0) { Text('没有已导入的音色配置、插件或模型').fontSize(14).fontColor(this.tv().muted) }
+          if (!this.removalLoadFailed && this.removalUnknownCount === 0) { Text(appUiText('没有已导入的音色配置、插件或模型', this.appUiLanguage)).fontSize(14).fontColor(this.tv().muted) }
         }.justifyContent(FlexAlign.Center).layoutWeight(1).width('100%')
       } else {
         List({ space: 6 }) {
@@ -887,18 +937,18 @@ export struct VoiceManagerContent {
   }
   @Builder menu() {
     Menu() {
-      MenuItem({ content: this.sorting ? '完成排序' : '调整音色顺序' }).onClick(() => { if (this.catalogPending || this.catalogPartial) { this.toast('音色列表未完整，请先重新加载'); return; } this.sorting = !this.sorting; this.batch = false; this.selected = [];this.updateVoiceRows(); })
-      MenuItem({ content: '添加在线音色' }).onClick(() => this.edit())
-      MenuItem({ content: '导入音色与插件' }).onClick(() => this.onOpenPlugins())
-      MenuItem({ content: '恢复已移除音色' }).onClick(() => { this.restoreRemoved(); })
-      MenuItem({ content: '删除音色文件' }).id('voiceDeleteImported')
+      MenuItem({ content: this.sorting ? appUiText('完成排序', this.appUiLanguage) : appUiText('调整音色顺序', this.appUiLanguage) }).onClick(() => { if (this.catalogPending || this.catalogPartial) { this.toast(appUiText('音色列表未完整，请先重新加载', this.appUiLanguage)); return; } this.sorting = !this.sorting; this.batch = false; this.selected = [];this.updateVoiceRows(); })
+      MenuItem({ content: appUiText('添加在线音色', this.appUiLanguage) }).onClick(() => this.edit())
+      MenuItem({ content: appUiText('导入音色与插件', this.appUiLanguage) }).onClick(() => this.onOpenPlugins())
+      MenuItem({ content: appUiText('恢复已移除音色', this.appUiLanguage) }).onClick(() => { this.restoreRemoved(); })
+      MenuItem({ content: appUiText('删除音色文件', this.appUiLanguage) }).id('voiceDeleteImported')
         .onClick(() => this.requestRemovalPanel())
     }
   }
   @Builder trailing() {
     Row({ space: 4 }) {
-    Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: this.batch || this.sorting ? 'check' : 'list-checks', iconSize: 19, tone: this.batch || this.sorting ? 'accent' : 'normal' }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceBatchActions').enabled(!this.catalogPending).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.batch ? '完成多选' : (this.sorting ? '完成排序' : '多选音色')).onClick(() => { if (this.sorting) { this.sorting = false;this.updateVoiceRows(); return; } this.batch = !this.batch; this.selected = []; })
-      Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'ellipsis', iconSize: 22 }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceManagerMenu').width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('更多操作').bindMenu(this.menu, { onDisappear: (): void => this.openRemovalAfterMenu() })
+    Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: this.batch || this.sorting ? 'check' : 'list-checks', iconSize: 19, tone: this.batch || this.sorting ? 'accent' : 'normal' }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceBatchActions').enabled(!this.catalogPending).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.batch ? appUiText('完成多选', this.appUiLanguage) : (this.sorting ? appUiText('完成排序', this.appUiLanguage) : appUiText('多选音色', this.appUiLanguage))).onClick(() => { if (this.sorting) { this.sorting = false;this.updateVoiceRows(); return; } this.batch = !this.batch; this.selected = []; })
+      Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'ellipsis', iconSize: 22 }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceManagerMenu').width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(appUiText('更多操作', this.appUiLanguage)).bindMenu(this.menu, { onDisappear: (): void => this.openRemovalAfterMenu() })
     }
   }
   private voiceEditorBodyMaxHeight(): number {
@@ -913,63 +963,125 @@ export struct VoiceManagerContent {
       Row({ space: 8 }) {
         Button({ type: ButtonType.Circle }) { AppIcon({ name: 'chevron-left', iconSize: 20 }) }
           .id('voiceEditBack').width(44).height(44).padding(0).backgroundColor(Color.Transparent)
-          .enabled(!this.editSaving).accessibilityText('返回音色管理').onClick(() => this.consumeBack())
-        Text(this.editId ? '音色设置' : '添加在线音色').fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.tv().text).layoutWeight(1)
-        if (this.previewPlaying) { Text('AI生成').id('voiceEditorAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0) }
-        Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'check', iconSize: 22, tone: 'accent' }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceEditSave').width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(!this.editSaving).accessibilityText(this.editSaving ? '正在保存音色设置' : '保存音色设置').onClick(() => this.save())
+          .enabled(!this.editSaving).accessibilityText(appUiText('返回音色管理', this.appUiLanguage)).onClick(() => this.consumeBack())
+        Text(this.editId ? appUiText('音色设置', this.appUiLanguage) : appUiText('添加在线音色', this.appUiLanguage)).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.tv().text).layoutWeight(1)
+        if (this.previewPlaying) { Text(appUiText('AI生成', this.appUiLanguage)).id('voiceEditorAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).flexShrink(0) }
+        Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'check', iconSize: 22, tone: 'accent' }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceEditSave').width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(!this.editSaving).accessibilityText(this.editSaving ? appUiText('正在保存音色设置', this.appUiLanguage) : appUiText('保存音色设置', this.appUiLanguage)).onClick(() => this.save())
       }.width('100%').alignItems(VerticalAlign.Center)
       Scroll() {
         Column({ space: 12 }) {
-          TextInput({ text: this.editName, placeholder: '音色名称' }).id('voiceEditName').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editName = v)
-          Row() { Text('音色性别').fontSize(15).fontColor(this.tv().text).layoutWeight(1); Select([{ value: '未知' }, { value: '男' }, { value: '女' }]).height(44).constraintSize({ minWidth: 44 }).value(this.editGender).fontColor(this.tv().text).backgroundColor(this.tv().field).onSelect((_: number, value: string) => this.editGender = value) }.width('100%')
-          Text('适用听感年龄').fontSize(14).fontColor(this.tv().muted).width('100%')
+          TextInput({ text: this.editName, placeholder: appUiText('音色名称', this.appUiLanguage) }).id('voiceEditName').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editName = v)
+          Row() { Text(appUiText('音色性别', this.appUiLanguage)).fontSize(15).fontColor(this.tv().text).layoutWeight(1); Select([{ value: appUiText('未知', this.appUiLanguage) }, { value: appUiText('男', this.appUiLanguage) }, { value: appUiText('女', this.appUiLanguage) }]).height(44).constraintSize({ minWidth: 44 }).value(appUiText(this.editGender, this.appUiLanguage)).fontColor(this.tv().text).backgroundColor(this.tv().field).onSelect((index: number, _: string) => this.editGender = ['未知', '男', '女'][index] || '未知') }.width('100%')
+          Text(appUiText('适用听感年龄', this.appUiLanguage)).fontSize(14).fontColor(this.tv().muted).width('100%')
           Flex({ wrap: FlexWrap.Wrap }) {
             ForEach(['儿童', '少年', '青年', '中年', '老年'], (age: string) => {
               Row() {
-                Text(age).fontSize(14).fontColor(this.editAges.includes(age) ? this.tv().accent : this.tv().text).fontWeight(this.editAges.includes(age) ? FontWeight.Medium : FontWeight.Normal)
-}.id('voiceEditAge_' + age).height(36).constraintSize({ minWidth: 44 }).padding({ left: 12, right: 12 }).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center).backgroundColor(this.editAges.includes(age) ? this.tv().accentSoft : Color.Transparent).border({ width: 1, color: this.editAges.includes(age) ? this.tv().accent : this.tv().border }).borderRadius(18).stateStyles({ normal: { .backgroundColor(this.editAges.includes(age) ? this.tv().accentSoft : Color.Transparent) }, pressed: { .backgroundColor('#19000000') } }).margin({ right: 8, bottom: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).accessibilityText('适用听感年龄 ' + age + (this.editAges.includes(age) ? '，已选择' : '，未选择')).onClick(() => this.editAges = this.editAges.includes(age) ? this.editAges.filter((v: string) => v !== age) : this.editAges.concat(age))
+                Text(appUiText(age, this.appUiLanguage)).fontSize(14).fontColor(this.editAges.includes(age) ? this.tv().accent : this.tv().text).fontWeight(this.editAges.includes(age) ? FontWeight.Medium : FontWeight.Normal)
+}.id('voiceEditAge_' + age).height(36).constraintSize({ minWidth: 44 }).padding({ left: 12, right: 12 }).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center).backgroundColor(this.editAges.includes(age) ? this.tv().accentSoft : Color.Transparent).border({ width: 1, color: this.editAges.includes(age) ? this.tv().accent : this.tv().border }).borderRadius(18).stateStyles({ normal: { .backgroundColor(this.editAges.includes(age) ? this.tv().accentSoft : Color.Transparent) }, pressed: { .backgroundColor('#19000000') } }).margin({ right: 8, bottom: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).accessibilityText(appUiText('适用听感年龄 ', this.appUiLanguage) + appUiText(age, this.appUiLanguage) + (this.editAges.includes(age) ? appUiText('，已选择', this.appUiLanguage) : appUiText('，未选择', this.appUiLanguage))).onClick(() => this.editAges = this.editAges.includes(age) ? this.editAges.filter((v: string) => v !== age) : this.editAges.concat(age))
             })
           }.width('100%')
-          TextArea({ text: this.editDescription, placeholder: '例如：清亮、沉稳、温柔叙事，用于角色匹配' }).id('voiceEditDescription').height(84).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).maxLength(300).backgroundColor(this.tv().field).onChange((v: string) => this.editDescription = v)
-          Row({ space: 12 }) { Text('默认语速').fontSize(14).fontColor(this.tv().text); Slider({ value: this.editSpeed, min: 0.5, max: 2, step: 0.1 }).layoutWeight(1).height(44).selectedColor(this.tv().accent).onChange((v: number) => this.editSpeed = Math.round(v * 10) / 10); Text(this.editSpeed.toFixed(1) + '×').fontSize(15).fontColor(this.tv().text).width(42) }.width('100%')
+          TextArea({ text: this.editDescription, placeholder: appUiText('例如：清亮、沉稳、温柔叙事，用于角色匹配', this.appUiLanguage) }).id('voiceEditDescription').height(84).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).maxLength(300).backgroundColor(this.tv().field).onChange((v: string) => this.editDescription = v)
+          Row({ space: 12 }) { Text(appUiText('默认语速', this.appUiLanguage)).fontSize(14).fontColor(this.tv().text); Slider({ value: this.editSpeed, min: 0.5, max: 2, step: 0.1 }).layoutWeight(1).height(44).selectedColor(this.tv().accent).onChange((v: number) => this.editSpeed = Math.round(v * 10) / 10); Text(this.editSpeed.toFixed(1) + '×').fontSize(15).fontColor(this.tv().text).width(42) }.width('100%')
           if (this.custom) {
-            Text(this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?'Azure Speech · 自有资源，可能计费':(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'百度短文本 · 本人临时 Access Token，可能计费':this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?'百度语音 · 自有资源，可能计费':(this.edited.nativeAdapter===NATIVE_JSON_WAV_ADAPTER?'JSON 音频接口 · 核实服务额度':(this.edited.nativeAdapter===NATIVE_MULTIPART_PCM_ADAPTER?'JSON 分段 PCM · 核实服务额度':'OpenAI 兼容 TTS')))).fontSize(14).fontColor(this.tv().muted).width('100%')
-            TextInput({ text: this.editEndpoint, placeholder: '接口基础地址 https://…/v1' }).id('voiceEditEndpoint').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editEndpoint = v)
-            TextInput({ text: this.editModel, placeholder: '模型名称' }).id('voiceEditModel').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editModel = v)
+            Text(this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?appUiText('Azure Speech · 自有资源，可能计费', this.appUiLanguage):(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?appUiText('百度短文本 · 本人临时 Access Token，可能计费', this.appUiLanguage):this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?appUiText('百度语音 · 自有资源，可能计费', this.appUiLanguage):(this.edited.nativeAdapter===NATIVE_JSON_WAV_ADAPTER?appUiText('JSON 音频接口 · 核实服务额度', this.appUiLanguage):(this.edited.nativeAdapter===NATIVE_MULTIPART_PCM_ADAPTER?appUiText('JSON 分段 PCM · 核实服务额度', this.appUiLanguage):appUiText('OpenAI 兼容 TTS', this.appUiLanguage))))).fontSize(14).fontColor(this.tv().muted).width('100%')
+            TextInput({ text: this.editEndpoint, placeholder: appUiText('接口基础地址 https://…/v1', this.appUiLanguage) }).id('voiceEditEndpoint').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editEndpoint = v)
+            TextInput({ text: this.editModel, placeholder: appUiText('模型名称', this.appUiLanguage) }).id('voiceEditModel').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editModel = v)
             TextInput({ text: this.editVoiceId, placeholder: 'voice ID' }).id('voiceEditId').enabled(this.edited.nativeAdapter===undefined).height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).onChange((v: string) => this.editVoiceId = v)
-            TextInput({ text: this.editKey, placeholder: this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?'Azure Resource Key':(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?'百度临时 Access Token':this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?'百度 API Key':'API Key') }).id('voiceEditKey').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).type(InputType.Password).onChange((v: string) => { this.editKeyChanged = true; this.editKey = v; })
+            TextInput({ text: this.editKey, placeholder: this.edited.nativeAdapter===NATIVE_AZURE_ADAPTER?'Azure Resource Key':(this.edited.nativeAdapter===NATIVE_BAIDU_SHORT_ADAPTER?appUiText('百度临时 Access Token', this.appUiLanguage):this.edited.nativeAdapter===NATIVE_BAIDU_ADAPTER?appUiText('百度 API Key', this.appUiLanguage):'API Key') }).id('voiceEditKey').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).type(InputType.Password).onChange((v: string) => { this.editKeyChanged = true; this.editKey = v; })
           }
         }.width('100%')
       }.width('100%').constraintSize({ maxHeight: this.voiceEditorBodyMaxHeight() }).align(Alignment.TopStart).scrollBar(BarState.Auto)
       if (this.editError) {
         Scroll() {
-          Text(this.editError).id('voiceEditError').width('100%').fontSize(13).fontColor(this.tv().dangerText).lineHeight(18).padding({ left: 12, right: 12, top: 9, bottom: 9 }).backgroundColor(this.tv().dangerSoft).borderRadius(12).accessibilityText('保存失败：' + this.editError)
+          Text(this.editError).id('voiceEditError').width('100%').fontSize(13).fontColor(this.tv().dangerText).lineHeight(18).padding({ left: 12, right: 12, top: 9, bottom: 9 }).backgroundColor(this.tv().dangerSoft).borderRadius(12).accessibilityText(appUiText('保存失败：', this.appUiLanguage) + this.editError)
         }.width('100%').constraintSize({ maxHeight: 84 }).align(Alignment.TopStart).scrollBar(BarState.Auto)
       }
     }.padding(16).width('100%').backgroundColor(this.tv().surface)
   }
 
+  @Builder voiceCard(voice: Voice) {
+    Row() {
+      if (this.sorting) {
+        Column({ space: 2 }) {
+          Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'arrow-up', iconSize: 16 }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceMoveUp_' + voice.id).width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(this.canMove(voice, -1)).focusable(true).accessibilityText(appUiText('上移 ', this.appUiLanguage) + voice.name).onClick(() => this.moveVoiceBy(voice, -1))
+          Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'arrow-down', iconSize: 16 }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceMoveDown_' + voice.id).width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(this.canMove(voice, 1)).focusable(true).accessibilityText(appUiText('下移 ', this.appUiLanguage) + voice.name).onClick(() => this.moveVoiceBy(voice, 1))
+        }
+      } else if (this.batch) {
+        Row() {
+          Checkbox({ name: voice.id }).accessibilityText(appUiText('选择 ', this.appUiLanguage) + voice.name).width(24).height(24).responseRegion({ x: -10, y: -10, width: 44, height: 44 }).select(this.selected.includes(voice.id)).enabled(!this.batchBusy).selectedColor(this.tv().accent).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+        }.width(44).height(44).justifyContent(FlexAlign.Center)
+      } else {
+        Row() { AppIcon({ name: 'menu', iconSize: 16 }) }.id('voiceReorder_' + voice.id).width(44).height(44).justifyContent(FlexAlign.Center).accessibilityLevel('no')
+      }
+      Column({ space: 1 }) {
+        Text(this.cardVoice(voice).name).id('voiceName_' + voice.id).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.disabledIds.includes(voice.id) ? this.tv().muted : this.tv().text).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).lineHeight(20).width('100%').onClick(isLegacyHttpVoice(voice) && !this.batch && !this.sorting && !this.httpConsentBusy ? () => this.edit(this.cardVoice(voice)) : undefined)
+        Text(voiceSubtitle(this.cardVoice(voice), (source: string): string => appUiText(source, this.appUiLanguage))).id('voiceSubtitle_' + voice.id).fontSize(12).fontColor(this.tv().muted).lineHeight(17).width('100%').onClick(isLegacyHttpVoice(voice) && !this.batch && !this.sorting && !this.httpConsentBusy ? () => this.edit(this.cardVoice(voice)) : undefined)
+        if (isLegacyHttpVoice(voice)) {
+          Text(!this.httpSupported() ? appUiText('当前系统不支持HTTP兼容', this.appUiLanguage) : (this.httpAllowed(voice) ? appUiText('HTTP已授权 · 撤销此来源', this.appUiLanguage) : appUiText('HTTP未授权 · 授权此来源', this.appUiLanguage)))
+            .id('voiceHttpConsent_' + voice.id).fontSize(12).lineHeight(17).constraintSize({ minHeight: 40 }).fontColor(this.httpAllowed(voice) ? this.tv().muted : this.tv().dangerText).width('100%')
+            .enabled(!this.catalogPending && !this.catalogPartial && !this.httpConsentBusy && this.httpSupported() && !this.batch && !this.sorting)
+            .onClick(!this.batch && !this.sorting ? () => this.manageHttpConsent(voice) : undefined)
+        }
+      }.layoutWeight(1).constraintSize({ minHeight: 44 }).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Start).padding({ left: 2, right: 4 }).onClick(!isLegacyHttpVoice(voice) && !this.batch && !this.sorting ? () => this.edit(voice) : undefined)
+      if (!this.batch && !this.sorting) {
+        Row({ space: 0 }) {
+          Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: 'voice-edit', iconSize: 16 }) }.width(44).height(44) }.id('voiceSettings_' + voice.id).enabled(!this.catalogPending).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(appUiText('音色设置', this.appUiLanguage)).onClick(() => this.edit(this.cardVoice(voice)))
+          Row() { Toggle({ type: ToggleType.Switch, isOn: this.cardVoice(voice).enabled && this.httpAllowed(voice) && this.azureToggleAllowed(voice) }).id('voiceEnabled_' + voice.id).enabled((!this.catalogPending || (isImportedVoice(voice) && !isLegacyHttpVoice(voice))) && !this.httpConsentBusy && this.httpAllowed(voice) && this.azureToggleAllowed(voice)).accessibilityText(appUiText('启用 ', this.appUiLanguage) + voice.name).selectedColor(this.tv().accent).margin(0).width(32).height(20).responseRegion({ x: -6, y: -12, width: 44, height: 44 }).onClick(() => { const current=this.cardVoice(voice);this.setEnabled(current,!current.enabled); }) }.width(44).height(44).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+          Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: this.previewId === voice.id && this.previewPlaying ? 'pause' : 'play', iconSize: 16, tone: this.previewId === voice.id && this.previewPlaying ? 'accent' : 'normal' }) }.width(44).height(44) }.id('voicePreview_' + voice.id).enabled(!this.httpConsentBusy && this.httpAllowed(voice)).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(appUiText('试听 ', this.appUiLanguage) + voice.name + appUiText('，AI生成', this.appUiLanguage)).onClick(() => { this.preview(this.cardVoice(voice)).catch((e: Error) => { this.previewPlaying = false; this.toast(listeningActionError(e,'preview')); }); })
+        }.id('voiceActions_' + voice.id).alignItems(VerticalAlign.Center)
+      }
+    }.padding({ left: 4, right: 4, top: 2, bottom: 2 }).width('100%').alignItems(VerticalAlign.Center).backgroundColor(this.tv().surface).borderRadius(VOICE_CARD_RADIUS)
+      .accessibilityGroup(this.batch && !this.sorting)
+      .accessibilitySelected(this.batch && this.selected.includes(voice.id))
+      .focusable(this.batch && !this.sorting && !this.batchBusy)
+      .onClick(this.batch && !this.sorting ? () => this.toggleBatchVoice(voice.id) : undefined)
+      .onAreaChange((_old: Area, area: Area) => this.measureVoiceSwipeHeight(voice.id, Number(area.height)))
+  }
+  private trackVoiceSwipe(id: string, offset: number): void {
+    if (this.themeKey !== APP_UI_THEME_KEY || !id) { return; }
+    const value = detachedSwipeProgress(offset);
+    if ((this.voiceSwipeProgress.get(id) || 0) === value) { return; }
+    const next = new Map<string, number>(this.voiceSwipeProgress);
+    if (value > 0) { next.set(id, value); } else { next.delete(id); }
+    this.voiceSwipeProgress = next;
+  }
+  private voiceSwipeActionProgress(id: string): number {
+    return this.themeKey === APP_UI_THEME_KEY ? (this.voiceSwipeProgress.get(id) || 0) : 1;
+  }
+  @Builder voiceDeleteAction(voice: Voice) {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.themeKey === APP_UI_THEME_KEY && liquidBridgePath(this.voiceSwipeActionProgress(voice.id), this.voiceSwipeHeight(voice.id), VOICE_CARD_RADIUS, this.getUIContext().vp2px(1))) {
+        Path({ width: 72, height: this.voiceSwipeHeight(voice.id) }).commands(liquidBridgePath(this.voiceSwipeActionProgress(voice.id), this.voiceSwipeHeight(voice.id), VOICE_CARD_RADIUS, this.getUIContext().vp2px(1)))
+          .fill(this.tv().surface).strokeWidth(0).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+      }
+      Button({ type: ButtonType.Circle }) { if (this.themeKey === APP_UI_THEME_KEY) { SymbolGlyph($r('sys.symbol.trash_fill')).fontSize(20).fontColor([this.tv().icon]) } else { AppIcon({ name: 'trash-2', iconSize: 20, themeKey: this.themeKey }) } }.id('voiceRemove_' + voice.id).width(44).height(44)
+        .padding(0).backgroundColor(this.tv().dark ? this.tv().surfaceAlt : this.tv().surface).borderRadius(22)
+        .enabled(this.canSwipeRemove()).scale({ x: detachedSwipeScale(this.voiceSwipeActionProgress(voice.id)), y: detachedSwipeScale(this.voiceSwipeActionProgress(voice.id)) }).translate({ x: detachedSwipeShift(this.voiceSwipeActionProgress(voice.id)) })
+        .accessibilityText(appUiText('删除音色 ', this.appUiLanguage) + voice.name)
+        .onClick(() => this.requestSwipeRemove(voice.id))
+    }.width(this.themeKey === APP_UI_THEME_KEY ? 72 : 64).height(this.voiceSwipeHeight(voice.id)).clip(true)
+  }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
     Column() {
-      PageHeader({ title: '音色管理', trailing: (): void => { if (!this.consentMessage) { this.trailing(); } }, onBack: (): void => this.requestBack() })
+      PageHeader({ title: appUiText('音色管理', this.appUiLanguage), trailing: (): void => { if (!this.consentMessage) { this.trailing(); } }, onBack: (): void => this.requestBack() })
       if (this.consentMessage) {
         Column() { SpeechConsentCard({ message: this.consentMessage, themeKey: this.themeKey,onDecision: (allowed: boolean): void => this.finishRemoteSpeech(allowed) }) }.width('100%').layoutWeight(1)
       } else {
       Row() {
         Column({ space: VOICE_CARD_GAP }) {
-          TextInput({ text: this.search, placeholder: '搜索音色名称、声线或来源' }).id('voiceSearch').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).borderRadius(12).onChange((v: string) => { this.search = v; this.filter(); })
-          Row() { Text('来源').fontSize(13).fontColor(this.tv().muted); Select(this.groups.map((g: string): SelectOption => ({ value: g }))).height(44).constraintSize({ minWidth: 44 }).value(this.group).font({ size: 14 }).fontColor(this.tv().text).backgroundColor(this.tv().field).onSelect((_: number, g: string) => { this.group = g; this.filter(); }); Blank()
-            if (this.previewPlaying && !this.editVisible) { Text('AI生成').id('voiceManagerAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).margin({ right: 6 }).flexShrink(0) }
-            Text((this.voices.length - this.disabledIds.length) + ' 已启用').fontSize(12).fontColor(this.tv().muted) }.width('100%')
+          TextInput({ text: this.search, placeholder: appUiText('搜索音色名称、声线或来源', this.appUiLanguage) }).id('voiceSearch').height(44).fontColor(this.tv().text).placeholderColor(this.tv().muted).caretColor(this.tv().accent).backgroundColor(this.tv().field).borderRadius(12).onChange((v: string) => { this.search = v; this.filter(); })
+          Row() { Text(appUiText('来源', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted); Select(this.groups.map((g: string): SelectOption => ({ value: appUiText(g, this.appUiLanguage) }))).height(44).constraintSize({ minWidth: 44 }).value(appUiText(this.group, this.appUiLanguage)).font({ size: 14 }).fontColor(this.tv().text).backgroundColor(this.tv().field).onSelect((index: number, _: string) => { this.group = this.groups[index] || '全部'; this.filter(); }); Blank()
+            if (this.previewPlaying && !this.editVisible) { Text(appUiText('AI生成', this.appUiLanguage)).id('voiceManagerAiAudioLabel').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tv().text).margin({ right: 6 }).flexShrink(0) }
+            Text((this.voices.length - this.disabledIds.length) + appUiText(' 已启用', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted) }.width('100%')
           if (!this.batch && !this.sorting) {
             Row({ space: 6 }) {
-              Text('统一语速').fontSize(13).fontColor(this.tv().text).flexShrink(0)
+              Text(appUiText('统一语速', this.appUiLanguage)).fontSize(13).fontColor(this.tv().text).flexShrink(0)
               Slider({ value: this.uniformSpeed, min: 0.5, max: 2, step: 0.1 }).id('voiceUniformSpeed').layoutWeight(1).height(44)
                 .selectedColor(this.tv().accent).enabled(!this.batchBusy && !this.catalogPending && !this.catalogPartial && this.voices.length > 0)
                 .onChange((value: number) => { this.uniformSpeedDirty = true; this.uniformSpeed = Math.round(value * 10) / 10; })
               Text(this.uniformSpeed.toFixed(1) + '×').fontSize(13).fontColor(this.tv().text).flexShrink(0)
-              Button('应用').id('voiceUniformSpeedApply').height(40).fontSize(13).padding({ left: 10, right: 10 })
+              Button(appUiText('应用', this.appUiLanguage)).id('voiceUniformSpeedApply').height(40).fontSize(13).padding({ left: 10, right: 10 })
                 .backgroundColor(this.tv().field).fontColor(this.tv().text)
                 .enabled(!this.loading && !this.batchBusy && !this.orderBusy && !this.catalogPending && !this.catalogPartial && this.voices.length > 0)
                 .onClick(() => this.applyUniformSpeed())
@@ -982,98 +1094,69 @@ export struct VoiceManagerContent {
         Row({ space: 10 }) {
           Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'list-checks', iconSize: 20, tone: this.allVisibleVoicesSelected() ? 'accent' : 'normal' }) }.width(44).height(36).justifyContent(FlexAlign.Center) }
             .id('voiceSelectAll').width(44).height(36).constraintSize({ minWidth: 44 }).padding(0).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).backgroundColor(this.allVisibleVoicesSelected() ? this.tv().accentSoft : Color.Transparent)
-            .accessibilityText(this.allVisibleVoicesSelected() ? '取消全选' : '全选').accessibilitySelected(this.allVisibleVoicesSelected())
+            .accessibilityText(this.allVisibleVoicesSelected() ? appUiText('取消全选', this.appUiLanguage) : appUiText('全选', this.appUiLanguage)).accessibilitySelected(this.allVisibleVoicesSelected())
             .enabled(!this.batchBusy && this.filtered().length > 0).onClick(() => this.toggleAllVisibleVoices())
-          Text(this.selected.length + ' 项').fontSize(12).fontColor(this.tv().muted).layoutWeight(1)
-          Button('启用').id('voiceBatchEnable').height(36).constraintSize({ minWidth: 44 }).fontSize(12).padding({ left: 8, right: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(this.selected.length > 0 && !this.batchBusy).onClick(() => this.bulk(true))
-          Button('关闭').id('voiceBatchDisable').height(36).constraintSize({ minWidth: 44 }).fontSize(12).padding({ left: 8, right: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(this.selected.length > 0 && !this.batchBusy).onClick(() => this.bulk(false))
-          Button('移除').id('voiceBatchRemove').height(36).constraintSize({ minWidth: 44 }).fontSize(12).padding({ left: 8, right: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).backgroundColor(Color.Transparent).fontColor(this.tv().dangerText).enabled(this.selected.length > 0 && !this.batchBusy).onClick(() => this.bulk(false, true))
+          Text(this.selected.length + appUiText(' 项', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).layoutWeight(1)
+          Button(appUiText('启用', this.appUiLanguage)).id('voiceBatchEnable').height(36).constraintSize({ minWidth: 44 }).fontSize(12).padding({ left: 8, right: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(this.selected.length > 0 && !this.batchBusy).onClick(() => this.bulk(true))
+          Button(appUiText('关闭', this.appUiLanguage)).id('voiceBatchDisable').height(36).constraintSize({ minWidth: 44 }).fontSize(12).padding({ left: 8, right: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).backgroundColor(Color.Transparent).fontColor(this.tv().text).enabled(this.selected.length > 0 && !this.batchBusy).onClick(() => this.bulk(false))
+          Button(appUiText('移除', this.appUiLanguage)).id('voiceBatchRemove').height(36).constraintSize({ minWidth: 44 }).fontSize(12).padding({ left: 8, right: 8 }).responseRegion({ x: 0, y: -4, width: '100%', height: 44 }).backgroundColor(Color.Transparent).fontColor(this.tv().dangerText).enabled(this.selected.length > 0 && !this.batchBusy).onClick(() => this.bulk(false, true))
         }.padding({ left: VOICE_PAGE_GUTTER, right: VOICE_PAGE_GUTTER, bottom: 12 }).width('100%')
       }
       if (voiceSortHint(this.loading, this.batch, this.sorting, this.filtered().length)) {
         Text(voiceSortHint(this.loading, this.batch, this.sorting, this.filtered().length)).fontSize(12).fontColor(this.tv().muted).padding({ left: VOICE_PAGE_GUTTER, right: VOICE_PAGE_GUTTER, bottom: 10 }).width('100%')
       }
       if (this.catalogPending && this.voices.length > 0) {
-        Text('本地音色已加载，正在更新其他音色').fontSize(12).fontColor(this.tv().muted).padding({ left: VOICE_PAGE_GUTTER, right: VOICE_PAGE_GUTTER, bottom: 8 }).width('100%')
+        Text(appUiText('本地音色已加载，正在更新其他音色', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted).padding({ left: VOICE_PAGE_GUTTER, right: VOICE_PAGE_GUTTER, bottom: 8 }).width('100%')
       } else if (this.catalogPartial) {
         Row({ space: 8 }) {
-          Text('部分音色加载失败，已保留可用音色').layoutWeight(1).fontSize(12).fontColor(this.tv().muted)
-          Button('重新加载').id('voicePartialRetry').height(44).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.load())
+          Text(appUiText('部分音色加载失败，已保留可用音色', this.appUiLanguage)).layoutWeight(1).fontSize(12).fontColor(this.tv().muted)
+          Button(appUiText('重新加载', this.appUiLanguage)).id('voicePartialRetry').height(44).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.load())
         }.width('100%').padding({ left: VOICE_PAGE_GUTTER, right: VOICE_PAGE_GUTTER })
       }
       if (this.loadError) {
         Column({ space: 12 }) {
-          Text('音色加载失败').id('voiceLoadErrorTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+          Text(appUiText('音色加载失败', this.appUiLanguage)).id('voiceLoadErrorTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
           Text(this.loadError).id('voiceLoadError').width('100%').fontSize(13).fontColor(this.tv().dangerText).lineHeight(20).textAlign(TextAlign.Center)
-          Button('重新加载').id('voiceRetry').height(44).constraintSize({ minWidth: 44 }).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).borderRadius(22).padding({ left: 20, right: 20 }).onClick(() => { this.load(); })
+          Button(appUiText('重新加载', this.appUiLanguage)).id('voiceRetry').height(44).constraintSize({ minWidth: 44 }).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).borderRadius(22).padding({ left: 20, right: 20 }).onClick(() => { this.load(); })
         }.width('100%').layoutWeight(1).padding({ left: 32, right: 32, bottom: 40 }).justifyContent(FlexAlign.Center)
       } else if (this.loading || (this.catalogPending && this.voices.length === 0)) {
         Column({ space: 12 }) {
           LoadingProgress().width(30)
-          Text('正在加载音色…').id('voiceLoading').fontSize(13).fontColor(this.tv().muted)
+          Text(appUiText('正在加载音色…', this.appUiLanguage)).id('voiceLoading').fontSize(13).fontColor(this.tv().muted)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else if (this.voices.length === 0) {
         Column({ space: 12 }) {
-          Text('还没有可用音色').id('voiceEmptyTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
-          Text('添加在线音色，或从右上角菜单恢复已移除音色。').fontSize(13).fontColor(this.tv().muted).lineHeight(20).textAlign(TextAlign.Center)
-          Button('添加在线音色').id('voiceEmptyAdd').height(44).constraintSize({ minWidth: 44 }).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).borderRadius(22).padding({ left: 20, right: 20 }).onClick(() => this.edit())
+          Text(appUiText('还没有可用音色', this.appUiLanguage)).id('voiceEmptyTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+          Text(appUiText('添加在线音色，或从右上角菜单恢复已移除音色。', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted).lineHeight(20).textAlign(TextAlign.Center)
+          Button(appUiText('添加在线音色', this.appUiLanguage)).id('voiceEmptyAdd').height(44).constraintSize({ minWidth: 44 }).fontSize(14).fontColor(this.tv().onPrimary).backgroundColor(this.tv().primary).borderRadius(22).padding({ left: 20, right: 20 }).onClick(() => this.edit())
         }.width('100%').layoutWeight(1).padding({ left: 32, right: 32, bottom: 40 }).justifyContent(FlexAlign.Center)
       } else if (this.filtered().length === 0) {
         Column({ space: 12 }) {
-          Text('没有找到匹配的音色').id('voiceNoResultsTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
-          Text('换个关键词，或清空搜索与来源筛选。').fontSize(13).fontColor(this.tv().muted).lineHeight(20).textAlign(TextAlign.Center)
-          Button('清空搜索与筛选').id('voiceEmptyClearSearch').height(44).constraintSize({ minWidth: 44 }).fontSize(14).fontColor(this.tv().text).backgroundColor(Color.Transparent).borderRadius(22).padding({ left: 20, right: 20 }).onClick(() => { this.search = ''; this.group = '全部'; this.filter(); })
+          Text(appUiText('没有找到匹配的音色', this.appUiLanguage)).id('voiceNoResultsTitle').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text)
+          Text(appUiText('换个关键词，或清空搜索与来源筛选。', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted).lineHeight(20).textAlign(TextAlign.Center)
+          Button(appUiText('清空搜索与筛选', this.appUiLanguage)).id('voiceEmptyClearSearch').height(44).constraintSize({ minWidth: 44 }).fontSize(14).fontColor(this.tv().text).backgroundColor(Color.Transparent).borderRadius(22).padding({ left: 20, right: 20 }).onClick(() => { this.search = ''; this.group = '全部'; this.filter(); })
         }.width('100%').layoutWeight(1).padding({ left: 32, right: 32, bottom: 40 }).justifyContent(FlexAlign.Center)
       } else {
         List({ scroller: this.scroller, space: VOICE_CARD_GAP }) {
           LazyForEach(this.source, (voice: Voice) => {
-            ListItem() {
-              Row() {
-                if (this.sorting) {
-                  Column({ space: 2 }) {
-                    Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'arrow-up', iconSize: 16 }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceMoveUp_' + voice.id).width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(this.canMove(voice, -1)).focusable(true).accessibilityText('上移 ' + voice.name).onClick(() => this.moveVoiceBy(voice, -1))
-                    Button({ type: ButtonType.Circle }) { Row() { AppIcon({ name: 'arrow-down', iconSize: 16 }) }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent) }.id('voiceMoveDown_' + voice.id).width(44).height(44).padding(0).backgroundColor(Color.Transparent).enabled(this.canMove(voice, 1)).focusable(true).accessibilityText('下移 ' + voice.name).onClick(() => this.moveVoiceBy(voice, 1))
-                  }
-                } else if (this.batch) {
-                  Row() {
-                    Checkbox({ name: voice.id }).accessibilityText('选择 ' + voice.name).width(24).height(24).responseRegion({ x: -10, y: -10, width: 44, height: 44 }).select(this.selected.includes(voice.id)).enabled(!this.batchBusy).selectedColor(this.tv().accent).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-                  }.width(44).height(44).justifyContent(FlexAlign.Center)
-                } else {
-                  Row() { AppIcon({ name: 'menu', iconSize: 16 }) }.id('voiceReorder_' + voice.id).width(44).height(44).justifyContent(FlexAlign.Center).accessibilityLevel('no')
-                }
-                Column({ space: 1 }) {
-                  Text(this.cardVoice(voice).name).id('voiceName_' + voice.id).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.disabledIds.includes(voice.id) ? this.tv().muted : this.tv().text).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).lineHeight(20).width('100%').onClick(isLegacyHttpVoice(voice) && !this.batch && !this.sorting && !this.httpConsentBusy ? () => this.edit(this.cardVoice(voice)) : undefined)
-                  Text(voiceSubtitle(this.cardVoice(voice))).id('voiceSubtitle_' + voice.id).fontSize(12).fontColor(this.tv().muted).lineHeight(17).width('100%').onClick(isLegacyHttpVoice(voice) && !this.batch && !this.sorting && !this.httpConsentBusy ? () => this.edit(this.cardVoice(voice)) : undefined)
-                  if (isLegacyHttpVoice(voice)) {
-                    Text(!this.httpSupported() ? '当前系统不支持HTTP兼容' : (this.httpAllowed(voice) ? 'HTTP已授权 · 撤销此来源' : 'HTTP未授权 · 授权此来源'))
-                      .id('voiceHttpConsent_' + voice.id).fontSize(12).lineHeight(17).constraintSize({ minHeight: 40 }).fontColor(this.httpAllowed(voice) ? this.tv().muted : this.tv().dangerText).width('100%')
-                      .enabled(!this.catalogPending && !this.catalogPartial && !this.httpConsentBusy && this.httpSupported() && !this.batch && !this.sorting)
-                      .onClick(!this.batch && !this.sorting ? () => this.manageHttpConsent(voice) : undefined)
-                  }
-                }.layoutWeight(1).constraintSize({ minHeight: 44 }).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Start).padding({ left: 2, right: 4 }).onClick(!isLegacyHttpVoice(voice) && !this.batch && !this.sorting ? () => this.edit(voice) : undefined)
-                if (!this.batch && !this.sorting) {
-                  Row({ space: 0 }) {
-                    Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: 'voice-edit', iconSize: 16 }) }.width(44).height(44) }.id('voiceSettings_' + voice.id).enabled(!this.catalogPending).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('音色设置').onClick(() => this.edit(this.cardVoice(voice)))
-                    Row() { Toggle({ type: ToggleType.Switch, isOn: this.cardVoice(voice).enabled && this.httpAllowed(voice) && this.azureToggleAllowed(voice) }).id('voiceEnabled_' + voice.id).enabled((!this.catalogPending || (isImportedVoice(voice) && !isLegacyHttpVoice(voice))) && !this.httpConsentBusy && this.httpAllowed(voice) && this.azureToggleAllowed(voice)).accessibilityText('启用 ' + voice.name).selectedColor(this.tv().accent).margin(0).width(32).height(20).responseRegion({ x: -6, y: -12, width: 44, height: 44 }).onClick(() => { const current=this.cardVoice(voice);this.setEnabled(current,!current.enabled); }) }.width(44).height(44).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-                    Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: this.previewId === voice.id && this.previewPlaying ? 'pause' : 'play', iconSize: 16, tone: this.previewId === voice.id && this.previewPlaying ? 'accent' : 'normal' }) }.width(44).height(44) }.id('voicePreview_' + voice.id).enabled(!this.httpConsentBusy && this.httpAllowed(voice)).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('试听 ' + voice.name + '，AI生成').onClick(() => { this.preview(this.cardVoice(voice)).catch((e: Error) => { this.previewPlaying = false; this.toast(listeningActionError(e,'preview')); }); })
-                    Button({ type: ButtonType.Circle }) { Stack() { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger' }) }.width(44).height(44) }.id('voiceRemove_' + voice.id).enabled(!this.catalogPending).width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('删除音色').onClick(() => this.remove(this.cardVoice(voice)))
-                  }.id('voiceActions_' + voice.id).alignItems(VerticalAlign.Center)
-                }
-              }.padding({ left: 4, right: 4, top: 2, bottom: 2 }).width('100%').alignItems(VerticalAlign.Center).backgroundColor(this.tv().surface).borderRadius(VOICE_CARD_RADIUS)
-                .accessibilityGroup(this.batch && !this.sorting)
-                .accessibilitySelected(this.batch && this.selected.includes(voice.id))
-                .focusable(this.batch && !this.sorting && !this.batchBusy)
-                .onClick(this.batch && !this.sorting ? () => this.toggleBatchVoice(voice.id) : undefined)
-            }.id('voiceRow_' + voice.id)
+            // Keep the native action installed in normal mode even during a partial load.
+            // The action itself rechecks the live catalog/busy guards before deleting.
+            if (!this.batch && !this.sorting) {
+              ListItem() { this.voiceCard(voice) }.id('voiceRow_' + voice.id)
+                .swipeAction({ end: () => { this.voiceDeleteAction(voice); }, edgeEffect: SwipeEdgeEffect.Spring, onOffsetChange: (offset: number) => this.trackVoiceSwipe(voice.id, offset) })
+            } else {
+              ListItem() { this.voiceCard(voice) }.id('voiceRow_' + voice.id)
+            }
           }, (voice: Voice) => this.source.renderKey(voice.id)).onMove(this.batch || this.sorting || this.catalogPending || this.catalogPartial ? undefined : (from: number, to: number): void => { this.dropVoice(from, to); })
         }.id('voiceCardsList').layoutWeight(1).width('100%').padding({ left: VOICE_PAGE_GUTTER, right: VOICE_PAGE_GUTTER })
           .contentEndOffset(24 + this.bottomInset()).cachedCount(3).maintainVisibleContentPosition(true).scrollBar(BarState.Off)
       }
       }
-}.width('100%').height('100%').padding({ top: (WindowStyle.fullWindowLayout() ? this.getUIContext().px2vp(WindowStyle.cachedStatusTopInset()) : 0), bottom: this.consentMessage ? this.bottomInset() : 0 }).backgroundColor(this.tv().bg)
-      if (this.editVisible || this.removalVisible) {
+}.id('voiceManagerViewport').width('100%').height(this.navigationInset >= 0 ? LayoutPolicy.matchParent : '100%').padding({ top: (WindowStyle.fullWindowLayout() ? this.getUIContext().px2vp(WindowStyle.cachedStatusTopInset()) : 0), bottom: this.consentMessage ? this.bottomInset() : 0 }).backgroundColor(this.tv().bg)
+      .ignoreLayoutSafeArea(this.navigationInset >= 0 ? [LayoutSafeAreaType.SYSTEM] : [], this.navigationInset >= 0 ? [LayoutSafeAreaEdge.BOTTOM] : [])
+      if (this.sheetPaintRequested()) {
         Row().id('voiceManagerScrim').width('100%').height('100%')
-          .background(this.tv().scrim, { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.TOP] })
+          .background(this.tv().scrim, { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM] })
           .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .transition(settingsBackdropTransition())
       }
@@ -1086,18 +1169,19 @@ export struct VoiceManagerContent {
           .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
       }
       Row().id('voiceRemovalSheetHost').width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.removalVisible, this.removalPanel(), { height: '70%', showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.removalBusy) { action.dismiss(); } }, onTypeDidChange: (type: SheetType): void => { if(this.pageShown&&(this.removalVisible||this.removalSheetMounted)){this.removalSheetType=type;} }, onWillAppear: (): void => this.removalSheetAppearing(), onDisappear: (): void => this.removalSheetDisappeared() })
+        .bindSheet($$this.removalVisible, this.removalPanel(), { height: '70%', showClose: false, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.removalBusy) { this.removalVisible = false; action.dismiss(); } }, onTypeDidChange: (type: SheetType): void => { if(this.pageShown&&(this.removalVisible||this.removalSheetMounted)){this.removalSheetType=type;} }, onWillAppear: (): void => this.removalSheetAppearing(), onWillDisappear: (): void => this.removalSheetClosingNow(), onDisappear: (): void => this.removalSheetDisappeared() })
     }.width('100%').height(WindowStyle.fullWindowLayout() ? '100%' : (this.navigationInset >= 0 ? LayoutPolicy.matchParent : '100%'))
       .ignoreLayoutSafeArea(!WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaType.SYSTEM] : [], !WindowStyle.fullWindowLayout() && this.navigationInset >= 0 ? [LayoutSafeAreaEdge.BOTTOM] : [])
       .backgroundColor(this.tv().bg)
       .background(this.tv().bg, { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM] })
-      .bindSheet($$this.editVisible, this.editor(), { height: SheetSize.FIT_CONTENT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.editSaving) { action.dismiss(); } }, onTypeDidChange: (type: SheetType): void => { if(this.pageShown&&(this.editVisible||this.editorSheetMounted)){this.editorSheetType=type;} }, onWillAppear: (): void => this.editorSheetAppearing(), onDisappear: (): void => this.editorSheetDisappeared() })
+      .bindSheet($$this.editVisible, this.editor(), { height: SheetSize.FIT_CONTENT, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE, maskColor: Color.Transparent, backgroundColor: this.tv().surface, mode: SheetMode.EMBEDDED, onWillDismiss: (action: DismissSheetAction): void => { if (!this.editSaving) { this.editVisible = false; action.dismiss(); } }, onTypeDidChange: (type: SheetType): void => { if(this.pageShown&&(this.editVisible||this.editorSheetMounted)){this.editorSheetType=type;} }, onWillAppear: (): void => this.editorSheetAppearing(), onWillDisappear: (): void => this.editorSheetClosingNow(), onDisappear: (): void => this.editorSheetDisappeared() })
   }
 }
 
 @Entry
 @Component
 struct VoiceManager {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State visible: boolean = false;
   private gate: ReplacementRulesBackGate = new ReplacementRulesBackGate();
   onPageShow(): void { this.visible = true; }

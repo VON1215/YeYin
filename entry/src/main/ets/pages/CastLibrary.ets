@@ -1,3 +1,5 @@
+import { appUiText } from '../service/AppUiText';
+import { nativeDialogBackground, nativeDialogBlur } from '../service/NativeDialogAppearance';
 import { Cast } from '../model/Listening';
 import { ReplacementRulesBackGate } from './ReplacementRules';
 import { Library } from '../service/Library';
@@ -10,6 +12,7 @@ import { APP_UI_THEME_KEY, AppThemeTokens, appThemeFor } from '../model/AppTheme
 class CastBook { id: string = ''; cast: Cast = new Cast(); }
 @Component
 export struct CastLibraryContent {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @Prop @Watch('activeChanged') active: boolean = false;
   backGate: ReplacementRulesBackGate = new ReplacementRulesBackGate();
   onExit: () => void = (): void => {};
@@ -69,10 +72,10 @@ export struct CastLibraryContent {
       try {
         await this.onOpenReader();
       } catch (_) {
-        this.getUIContext().getPromptAction().showToast({ message: '打开阅读页失败，请重试' });
+        this.getUIContext().getPromptAction().showToast({ message: appUiText('打开阅读页失败，请重试', this.appUiLanguage) });
       }
     } catch (_) {
-      this.getUIContext().getPromptAction().showToast({ message: '请先重新连接这本书的原文件' });
+      this.getUIContext().getPromptAction().showToast({ message: appUiText('请先重新连接这本书的原文件', this.appUiLanguage) });
     } finally {
       this.opening = false;
     }
@@ -81,19 +84,19 @@ export struct CastLibraryContent {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        PageHeader({ title: '多角色朗读', subtitle: '人物档案与声音方案', onBack: (): void => { if (!this.consumeBack()) { this.onExit(); } } })
+        PageHeader({ title: appUiText('多角色朗读', this.appUiLanguage), subtitle: appUiText('人物档案与声音方案', this.appUiLanguage), onBack: (): void => { if (!this.consumeBack()) { this.onExit(); } } })
         Column({ space: 8 }) {
           Column({ space: 8 }) {
-            Row({ space: 8 }) { AppIcon({ name: 'sparkles', iconSize: 16 }); Text('分析模型 · ' + this.model).fontSize(14).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1); AppIcon({ name: 'chevron-right', iconSize: 16 }) }.id('castModelRow').width('100%').constraintSize({ minHeight: 44 }).alignItems(VerticalAlign.Center).onClick(() => this.openAnalysis())
-            if (this.modelError) { Row({ space: 8 }) { Text(this.modelError).id('castModelError').fontSize(12).fontColor(this.tv().dangerText).lineHeight(20).layoutWeight(1); Button('重试').id('castModelRetry').height(44).constraintSize({ minWidth: 44 }).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.load()) }.width('100%').alignItems(VerticalAlign.Center) }
+            Row({ space: 8 }) { AppIcon({ name: 'sparkles', iconSize: 16 }); Text(appUiText('分析模型 · ', this.appUiLanguage) + this.model).fontSize(14).fontColor(this.tv().muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1); AppIcon({ name: 'chevron-right', iconSize: 16 }) }.id('castModelRow').width('100%').constraintSize({ minHeight: 44 }).alignItems(VerticalAlign.Center).onClick(() => this.openAnalysis())
+            if (this.modelError) { Row({ space: 8 }) { Text(this.modelError).id('castModelError').fontSize(12).fontColor(this.tv().dangerText).lineHeight(20).layoutWeight(1); Button(appUiText('重试', this.appUiLanguage)).id('castModelRetry').height(44).constraintSize({ minWidth: 44 }).fontSize(13).backgroundColor(Color.Transparent).fontColor(this.tv().text).onClick(() => this.load()) }.width('100%').alignItems(VerticalAlign.Center) }
           }.id('castSettingsCard').padding(12).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
-          if (!this.loading && !this.loadError) { Row() { Text('已识别书籍').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text); Blank(); Text(this.books.length + ' 本').fontSize(12).fontColor(this.tv().muted) }.width('100%').padding({ left: 2, right: 2, top: 2 }) }
+          if (!this.loading && !this.loadError) { Row() { Text(appUiText('已识别书籍', this.appUiLanguage)).fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.tv().text); Blank(); Text(this.books.length + appUiText(' 本', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted) }.width('100%').padding({ left: 2, right: 2, top: 2 }) }
           if (this.loading) {
-            Column({ space: 10 }) { LoadingProgress().width(28).height(28).color(this.tv().accent); Text('正在加载人物档案').fontSize(13).fontColor(this.tv().muted) }.id('castLoading').width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+            Column({ space: 10 }) { LoadingProgress().width(28).height(28).color(this.tv().accent); Text(appUiText('正在加载人物档案', this.appUiLanguage)).fontSize(13).fontColor(this.tv().muted) }.id('castLoading').width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
           } else if (this.loadError) {
             Column({ space: 12 }) {
               Text(this.loadError).id('castLoadError').fontSize(14).fontColor(this.tv().dangerText).textAlign(TextAlign.Center).lineHeight(22)
-              Button('重试').id('castRetry').height(44).constraintSize({ minWidth: 44 }).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.load())
+              Button(appUiText('重试', this.appUiLanguage)).id('castRetry').height(44).constraintSize({ minWidth: 44 }).fontSize(14).backgroundColor(this.tv().primary).fontColor(this.tv().onPrimary).onClick(() => this.load())
             }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
           } else {
             List({ space: 8 }) {
@@ -101,20 +104,20 @@ export struct CastLibraryContent {
               ListItem() { Row({ space: 8 }) {
                 Row({ space: 10 }) {
                   Row() { AppIcon({ name: 'book-open', iconSize: 19 }) }.width(34).height(38).justifyContent(FlexAlign.Center).backgroundColor(Color.Transparent)
-                  Column({ space: 4 }) { Text(item.cast.title || '本地书籍').fontSize(16).fontColor(this.tv().text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }); Text(item.cast.roles.length + ' 位角色').fontSize(12).fontColor(this.tv().muted) }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                  Column({ space: 4 }) { Text(item.cast.title || appUiText('本地书籍', this.appUiLanguage)).fontSize(16).fontColor(this.tv().text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }); Text(item.cast.roles.length + appUiText(' 位角色', this.appUiLanguage)).fontSize(12).fontColor(this.tv().muted) }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 }.layoutWeight(1).constraintSize({ minHeight: 48 }).alignItems(VerticalAlign.Center).onClick(() => this.open(item))
-                Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: 'danger' }) }.id('castDelete_' + item.id).width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('清除本书人物档案').onClick(async () => {
+                Button({ type: ButtonType.Circle }) { AppIcon({ name: 'trash-2', iconSize: 16, tone: this.tv().dark ? 'danger' : 'normal' }) }.id('castDelete_' + item.id).width(44).height(44).backgroundColor(this.tv().dark ? Color.Transparent : this.tv().surface).border({ width: this.tv().dark ? 0 : 0.5, color: this.tv().border }).accessibilityText(appUiText('清除本书人物档案', this.appUiLanguage)).onClick(async () => {
                   if (this.clearing) { return; }
                   this.clearing = true;
                   try {
-                    const result = await this.getUIContext().getPromptAction().showDialog({ title: '清除本书人物档案？', message: '会清除角色音色分配及已分析章节，阅读进度和笔记保留。', buttons: [{ text: '取消', color: $r('app.color.app_dialog_cancel') }, { text: '清除', color: $r('app.color.app_dialog_danger') }] });
+                    const result = await this.getUIContext().getPromptAction().showDialog({ backgroundColor: nativeDialogBackground(), backgroundBlurStyle: nativeDialogBlur(), title: appUiText('清除本书人物档案？', this.appUiLanguage), message: appUiText('会清除角色音色分配及已分析章节，阅读进度和笔记保留。', this.appUiLanguage), buttons: [{ text: appUiText('取消', this.appUiLanguage), color: $r('app.color.app_dialog_cancel') }, { text: appUiText('清除', this.appUiLanguage), color: $r('app.color.app_dialog_danger') }] });
                     if (result.index === 1) { await Speech.clearCast(item.id); await this.load(); }
-                  } catch (_) { this.getUIContext().getPromptAction().showToast({ message: '清除失败，请重试' }); }
+                  } catch (_) { this.getUIContext().getPromptAction().showToast({ message: appUiText('清除失败，请重试', this.appUiLanguage) }); }
                   finally { this.clearing = false; }
                 })
               }.padding({ left: 10, right: 6, top: 6, bottom: 6 }).width('100%').backgroundColor(this.tv().surface).borderRadius(14) }
             }, (item: CastBook) => item.id)
-            if (!this.books.length) { ListItem() { Column({ space: 12 }) { Text('在阅读页点击“听书”，分析本章后\n这里会保存这本书的人物档案。').fontSize(14).fontColor(this.tv().muted).lineHeight(24).textAlign(TextAlign.Center); Button('配置分析模型').id('castEmptyAction').height(44).constraintSize({ minWidth: 44 }).fontSize(14).backgroundColor(this.tv().surface).fontColor(this.tv().text).onClick(() => this.openAnalysis()) }.padding({ top: 24, bottom: 24 }).width('100%').alignItems(HorizontalAlign.Center) } }
+            if (!this.books.length) { ListItem() { Column({ space: 12 }) { Text(appUiText('在阅读页点击“听书”，分析本章后\n这里会保存这本书的人物档案。', this.appUiLanguage)).fontSize(14).fontColor(this.tv().muted).lineHeight(24).textAlign(TextAlign.Center); Button(appUiText('配置分析模型', this.appUiLanguage)).id('castEmptyAction').height(44).constraintSize({ minWidth: 44 }).fontSize(14).backgroundColor(this.tv().surface).fontColor(this.tv().text).onClick(() => this.openAnalysis()) }.padding({ top: 24, bottom: 24 }).width('100%').alignItems(HorizontalAlign.Center) } }
             }.id('castBooksList').layoutWeight(1).width('100%').padding({ left: 6, right: 6 }).scrollBar(BarState.Off)
           }
         }.width('100%').layoutWeight(1).padding({ left: 20, right: 20, bottom: 24 })
@@ -128,6 +131,7 @@ export struct CastLibraryContent {
 @Entry
 @Component
 struct CastLibrary {
+  @StorageProp('appUiLanguage') appUiLanguage: string = '';
   @State visible: boolean = false;
   private gate: ReplacementRulesBackGate = new ReplacementRulesBackGate();
   onPageShow(): void { this.visible = true; }

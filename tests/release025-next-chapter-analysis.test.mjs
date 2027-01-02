@@ -46,12 +46,12 @@ test('single-voice path does not initiate speculative AI analysis',async()=>{
  const h=harness({disabled:true}),p=h.run();await tick();assert.equal(h.jobs.some(j=>j.lookahead),false);h.first.resolve();await p;assert.equal(h.jobs.filter(j=>j.ch===1).length,1);
 });
 test('speculative automatic analysis commit does not invalidate audible voice plan',async()=>{
- const a=source.indexOf('  static async saveCast('),b=source.indexOf('  static async clearCast(',a);
+ const a=source.indexOf('  private static async castEdit<'),b=source.indexOf('  // Both preference writes are local.',a);
  let refreshes=0;const values=new Map();const ctx={Library:{async setSetting(k,v){values.set(k,v)},async setting(k,f){return values.get(k)??f}}};
  vm.createContext(ctx);vm.runInContext(stripTypeScriptTypes('class Speech{'+source.slice(a,b)+'};globalThis.Speech=Speech;'),ctx);
- Object.assign(ctx.Speech,{activeBookId:'book',refreshVoiceConfig(){refreshes++}});
+ Object.assign(ctx.Speech,{activeBookId:'book',castEditTail:Promise.resolve(),refreshVoiceConfig(){refreshes++}});
  await ctx.Speech.saveCast('book',{roles:[{name:'new'}]},false);assert.equal(refreshes,0);assert.ok(values.has('cast:book'));
  await ctx.Speech.saveCast('book',{roles:[{name:'manual'}]});assert.equal(refreshes,1);
- assert.match(source,/await Speech\.saveCast\(book\.id, cast, !lookahead\)/);
+ assert.match(source,/await Speech\.writeCast\(book\.id, cast, false, true, removalVersion\)/);
  assert.match(source,/if\(!lookahead&&book\.id===Speech\.activeBookId\)\{Speech\.refreshVoiceConfig\(book\.id\);\}/);
 });
