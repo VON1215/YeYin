@@ -3,7 +3,6 @@ import { ReplacementRulesBackGate } from './ReplacementRules';
 import { SettingsIslandDestination } from '../components/SettingsIslandDestination';
 import { SettingsIslandParams, settingsIslandParams, knownSettingsIslandRoute } from '../model/SettingsIslandRoute';
 import { common } from '@kit.AbilityKit';
-import { pasteboard } from '@kit.BasicServicesKit';
 import { picker, fileIo as fs } from '@kit.CoreFileKit';
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
@@ -167,8 +166,6 @@ export struct SettingsContent {
   private controller: webview.WebviewController | undefined = undefined;
   private pluginActionActive: boolean = false;
   private disposed: boolean = false;
-  private communityLinkOpening: boolean = false;
-  private communityLinkGeneration: number = 0;
   private scroller: Scroller = new Scroller();
   aboutToAppear(): void {
     this.updateNavigationInset();
@@ -198,7 +195,6 @@ export struct SettingsContent {
     else if (this.pageActive) { this.hideSettingsPage(); }
   }
   private hideSettingsPage(): void {
-    this.communityLinkGeneration++;
     // Native horizontal OUT can still render this page after onPageHide.
     // Keep its authenticated avatar; EntryAbility background/logout owns release.
     this.pageActive = false; this.settingsReadStarted = false;
@@ -639,23 +635,6 @@ export struct SettingsContent {
     }
   }
   private toast(text: string): void { this.getUIContext().getPromptAction().showToast({ message: text }); }
-  private async openCommunityQq(): Promise<void> {
-    if (this.disposed || !this.pageActive || !this.accountAppActive || this.section !== '' || this.communityLinkOpening) { return; }
-    this.communityLinkOpening = true; const generation=this.communityLinkGeneration;
-    try {
-      const answer=await this.getUIContext().getPromptAction().showDialog({
-        title:this.t('确认跳转'), message:this.t('即将打开 QQ 交流群，是否继续？'),
-        buttons:[{text:this.t('取消'),color:$r('app.color.app_dialog_cancel')},{text:this.t('确认'),color:$r('app.color.app_dialog_positive')}]
-      });
-      if(answer.index!==1||this.disposed||!this.pageActive||!this.accountAppActive||this.section!==''||generation!==this.communityLinkGeneration){return;}
-      await (this.getUIContext().getHostContext() as common.UIAbilityContext).openLink('https://qun.qq.com/universal-share/share?ac=1&authKey=sKbl8h36AwVd41iHFxFJVrKJKFmV7KbvTzK1WGMpsJXzTXyNXLclJVXnEA2QkUpb&busi_data=eyJncm91cENvZGUiOiIxMDcyNjI3NzEwIiwidG9rZW4iOiIxaTJidUs2ZnQwWm1IM3J4RG5lTUxTSFo4UnB4aHkxTk5WblZvZWFGQzRKakFwUlVmMHM5TG1CNW5nT0VxbjZYIiwidWluIjoiMTUzMzMyMTAyNyJ9&data=Tcu8GS7PycZtjd4u-xWwffLLQ0RPL6kdWAOqleVb_38_pNXd_2eYbDBehBgG_0oYn9UIaKo8feV3ngebRb1f3g&svctype=4&tempid=h5_group_info', { appLinkingOnly: false });
-    } catch (_) { if(!this.disposed&&this.pageActive&&generation===this.communityLinkGeneration){this.toast(this.t('暂时无法打开QQ群，可复制群号手动搜索'));} }
-    finally{this.communityLinkOpening=false;}
-  }
-  private async copyCommunityQq(): Promise<void> {
-    try { await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, '1072627710')); this.toast(this.t('群号已复制')); }
-    catch (_) { this.toast(this.t('复制失败，请重试')); }
-  }
   private loginChanged(): void {
     if (!this.loginRequest) { this.loginVisible = false; this.loginUrl = ''; this.loginClosing = false; this.controller = undefined; return; }
     // Settings pages share AppStorage. Only the instance whose plugin button
@@ -680,7 +659,6 @@ export struct SettingsContent {
     finally { this.loginClosing = false; }
   }
   aboutToDisappear(): void {
-    this.communityLinkGeneration++;
     this.cancelProfileLoginContinuation();
     this.pageActive = false; this.disposed = true; this.loadGeneration++; this.cancelVoiceSummary();
     this.backGate.handle = (): boolean => false;
@@ -1023,21 +1001,6 @@ export struct SettingsContent {
       Column({ space: 4 }) { Text(this.t(title)).fontSize(16).fontColor(this.tv().text); Text(this.t(subtitle)).fontSize(12).fontColor(this.tv().muted).maxLines(2) }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
     }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 56 }).backgroundColor(this.tv().surface).borderRadius(16).stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } }).onClick(action)
-  }
-  @Builder communityLinks() {
-    Row({ space: 12 }) {
-      Row() { AppIcon({ name: 'list', iconSize: 20, themeKey: this.themeKey }) }.width(36).height(36).justifyContent(FlexAlign.Center)
-      Column({ space: 4 }) {
-        Text(this.t('问题反馈')).fontSize(16).fontColor(this.tv().text)
-        Text('1072627710').fontSize(12).fontColor(this.tv().muted)
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      AppIcon({ name: 'chevron-right', iconSize: 16, themeKey: this.themeKey })
-    }.constraintSize({ minHeight: 56 }).padding({ left: 12, right: 12, top: 10, bottom: 10 }).width('100%').backgroundColor(this.tv().surface).borderRadius(16)
-      .stateStyles({ normal: { .backgroundColor(this.tv().surface) }, pressed: { .backgroundColor(this.tv().surfaceAlt) } })
-      .id('settingsCommunityQqOpen').accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(this.t('问题反馈') + ' 1072627710')
-      .gesture(GestureGroup(GestureMode.Exclusive,
-        LongPressGesture({ repeat: false, duration: 500 }).onAction(() => this.copyCommunityQq()),
-        TapGesture({ count: 1 }).onAction(() => this.openCommunityQq())))
   }
   @Builder previewBook(item: ShelfPreviewShape) {
     Row().width(item.width).height(item.height).borderRadius(2).backgroundColor(this.tv().muted)
@@ -1474,7 +1437,6 @@ export struct SettingsContent {
                   Row() { this.row('settings-2', '应用外观', this.appearanceLabel(this.appearanceMode), () => this.openAppearancePicker()) }.id('appearanceEntry').width('100%')
                   Row() { this.row('settings-2', '其他设置', '随机阅读 · 最近阅读 · 同时播放', () => this.openOtherSettings()) }.id('otherSettingsEntry').width('100%')
                   Row() { this.row('book-open', '关于', '应用信息、隐私与开源许可', () => this.showAbout()) }.id('settingsAbout').width('100%')
-                  this.communityLinks()
                 }.id('personalSettingsList').width('100%').alignItems(HorizontalAlign.Center)
               }
               if (this.status) { Text(this.status).fontSize(12).fontColor(this.statusError ? this.tv().dangerText : this.tv().muted).width('100%').lineHeight(22) }

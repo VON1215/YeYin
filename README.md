@@ -2,7 +2,7 @@
 
 HarmonyOS 原生本地阅读与听书应用。本仓库为 0.2.5（版本号 205）的源码快照，采用 ArkTS / ArkUI，适配 HarmonyOS API 20 及以上，构建 SDK 26.0.1。
 
-[下载页音 0.2.5（ARM64 HAP）](https://github.com/VON1215/YeYin/releases/tag/v0.2.5-yeyin.10) · 源码标签 `v0.2.5-yeyin.10`。应用包名 `com.yeyin.reader`；正式手机包为 ARM64，调试构建支持 ARM64 / x86_64。
+[下载页音 0.2.5（ARM64 HAP）](https://github.com/VON1215/YeYin/releases/tag/v0.2.5-yeyin.11) · 源码标签 `v0.2.5-yeyin.11`。应用包名 `com.yeyin.reader`；正式手机包为 ARM64，调试构建支持 ARM64 / x86_64。
 
 ## 功能
 
